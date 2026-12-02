@@ -414,6 +414,16 @@ const char *fonts_substitute(FontSet *fs, const char *family)
   if (has_family(fs, "Liberation Sans")) return "Liberation Sans";
   return fs->nfaces ? fs->faces[0].family : family;
 }
+/* (WordCraft #2702) is a family one Quill has, or one it stands in for by name (not only by its look) */
+int fonts_known(FontSet *fs, const char *family)
+{
+  if (has_family(fs, family)) return 1;
+  return strcmp(fonts_substitute(fs, family), family) && (str_ieq(family, "Times New Roman") || str_ieq(family, "Times") || str_ieq(family, "Arial") ||
+         str_ieq(family, "Helvetica") || str_ieq(family, "Arial Nova") || str_ieq(family, "Courier New") || str_ieq(family, "Courier") ||
+         str_ieq(family, "Calibri") || str_ieq(family, "Calibri Light") || str_ieq(family, "Aptos") || str_ieq(family, "Cambria") ||
+         str_ieq(family, "Georgia") || str_ieq(family, "Garamond") || str_ieq(family, "Verdana") || str_ieq(family, "Tahoma") ||
+         str_ieq(family, "Segoe UI") || str_ieq(family, "Consolas") || str_ieq(family, "Lucida Console"));
+}
 /* the closest face of a family that hasn't failed to load: matching boldness counts for more
    than matching italics, so bold text in a family without bold italic stays bold */
 static Face *pick(FontSet *fs, const char *family, int bold, int italic)

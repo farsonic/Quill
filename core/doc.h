@@ -681,6 +681,9 @@ typedef struct Doc {
   u8 hidespell, hidegram;
   u16 zoompct;
   u8 zoomfit;
+  /* (WordCraft #2702) word/fontTable.xml: a font's w:altName and whether it is a roman (serif) one,
+     for drawing a font that isn't installed as Word does */
+  struct FontAlt { char name[48], alt[48]; u8 roman; } *falts; int nfalts;
 } Doc;
 enum { ZF_NONE, ZF_BESTFIT, ZF_FULLPAGE, ZF_TEXTFIT };
 enum { TXT_UTF8, TXT_LATIN1, TXT_UTF16LE, TXT_UTF16BE, TXT_BOM = 0x10 };

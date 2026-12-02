@@ -526,8 +526,38 @@ static void cs_bold(void)
   doc_free(e); doc_free(d);
 }
 
+/* WordCraft #2702: a font that isn't here is drawn in its font table's w:altName */
+static void font_alt(void)
+{
+  ZipWriter z;
+  Doc *d = NULL;
+  char err[100];
+  unsigned lost;
+  const char *doc = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
+                    "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"NoSuchFace\" w:hAnsi=\"NoSuchFace\"/></w:rPr><w:t>alt</w:t></w:r></w:p></w:body></w:document>";
+  const char *ft = "<?xml version=\"1.0\"?><w:fonts xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+                   "<w:font w:name=\"NoSuchFace\"><w:altName w:val=\"Courier New\"/><w:family w:val=\"modern\"/></w:font></w:fonts>";
+  Layout *L;
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", doc, strlen(doc));
+  zip_add(&z, "word/fontTable.xml", ft, strlen(ft));
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z);
+  if (!d) { ok("sync font alt: read", 0); return; }
+  L = lay_new(d, &fs);
+  {
+    FaceSize *got = lay_face(L, &d->p[0]->r[0].f), *mono;
+    CharFmt m = d->p[0]->r[0].f;
+    m.font = (u8)doc_font(d, "Liberation Mono");
+    mono = lay_face(L, &m);
+    ok("sync font alt: drawn in its altName's stand-in (WordCraft #2702)", d->nfalts == 1 && got && mono && got->face == mono->face);
+  }
+  lay_free(L); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  font_alt();
   cs_bold();
   word_count_extra();
   pct_widths();

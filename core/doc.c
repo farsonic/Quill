@@ -2873,6 +2873,7 @@ void doc_free(Doc *d)
   doc_story_end(d, 0);
   for (i = 0; i < d->np; i++) para_free(d->p[i]);
   free(d->p);
+  free(d->falts);
   for (i = 0; i < (u32)d->nlinks; i++) free(d->links[i]);
   free(d->links);
   for (i = 0; i < (u32)d->nbmarks; i++) free(d->bmarks[i]);

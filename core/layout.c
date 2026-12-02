@@ -57,6 +57,16 @@ FaceSize *lay_face(Layout *L, const CharFmt *f)
   FaceSize *z;
   for (i = 0; i < L->nfcache; i++) if (L->fcache[i].key == key) return L->fcache[i].z;
   if (f->flags & (CF_SUPER | CF_SUB)) size = (u16)((size * 2 + 2) / 3);
+  if (L->d->nfalts && !fonts_known(L->fs, fam)) {
+    /* (WordCraft #2702) a font that isn't here: its font table's w:altName if that is, else a roman
+       family a serif face, as Word draws it */
+    for (i = 0; i < L->d->nfalts; i++)
+      if (str_ieq(L->d->falts[i].name, fam)) {
+        if (L->d->falts[i].alt[0] && fonts_known(L->fs, L->d->falts[i].alt)) fam = L->d->falts[i].alt;
+        else if (L->d->falts[i].roman) fam = "Times New Roman";
+        break;
+      }
+  }
   z = fonts_size(L->fs, fam, f->flags & CF_BOLD, f->flags & CF_ITALIC, size);
   if (L->nfcache >= 64) L->nfcache = 0;
   L->fcache[L->nfcache].key = key; L->fcache[L->nfcache].z = z;

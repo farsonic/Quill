@@ -71,6 +71,7 @@ int   fonts_families(FontSet *fs, const char **out, int max);
 Face *fonts_face(FontSet *fs, const char *family, int bold, int italic);
 /* the family layout uses for a family a document asks for (Times New Roman -> Liberation Serif...) */
 const char *fonts_substitute(FontSet *fs, const char *family);
+int   fonts_known(FontSet *fs, const char *family);   /* installed, or stood in for by name (not a guess by its look) */
 /* metrics of family (substituted as needed), bold/italic, at size half-points; never NULL as long as
    any face loads; NULL if none can */
 FaceSize *fonts_size(FontSet *fs, const char *family, int bold, int italic, u16 size);

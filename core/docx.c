@@ -3960,6 +3960,31 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
     free(xml);
   }
   path[0] = 0;
+  if (rels) rel_target(rels, rn, "/fontTable", base, path, sizeof path);
+  if (!path[0]) snprintf(path, sizeof path, "%sfontTable.xml", base);
+  if ((xml = part(&z, path, &n))) {
+    /* (WordCraft #2702) each font's w:altName and w:family, for drawing one that isn't installed */
+    Xml x;
+    struct FontAlt *cur = NULL;
+    xml_init(&x, xml, n);
+    while (xml_next(&x) != XT_EOF) {
+      if (x.type != XT_START) continue;
+      if (!strcmp(x.name, "font")) {
+        const char *nm = xml_attr(&x, "name");
+        struct FontAlt *nf;
+        cur = NULL;
+        if (!nm || c.d->nfalts >= 256 || !(nf = (struct FontAlt *)realloc(c.d->falts, (size_t)(c.d->nfalts + 1) * sizeof *nf))) continue;
+        c.d->falts = nf;
+        cur = &nf[c.d->nfalts++];
+        memset(cur, 0, sizeof *cur);
+        strncpy(cur->name, nm, sizeof cur->name - 1);
+      } else if (cur && !strcmp(x.name, "altName")) { const char *v = xml_attr(&x, "val"); if (v) strncpy(cur->alt, v, sizeof cur->alt - 1); }
+      else if (cur && !strcmp(x.name, "family")) { const char *v = xml_attr(&x, "val"); cur->roman = (u8)(v && !strcmp(v, "roman")); }
+    }
+    xml_free(&x);
+    free(xml);
+  }
+  path[0] = 0;
   if (rels) rel_target(rels, rn, "/settings", base, path, sizeof path);
   if (!path[0]) snprintf(path, sizeof path, "%ssettings.xml", base);
   if ((xml = part(&z, path, &n))) {
