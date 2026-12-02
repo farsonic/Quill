@@ -265,8 +265,29 @@ static void arrows(void)
   ok("sync arrows: a short line's head is as long as the line, not longer", ah[0] == 60 && ah[2] == 0 && ah[4] == 0);
 }
 
+/* WordCraft c6d71b82: a numbered list interrupted by a paragraph goes on counting in HTML and Markdown */
+extern const DocFormat fmt_html, fmt_markdown;
+static void list_resumed(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  int l;
+  size_t n;
+  char *h, *m;
+  doc_insert(d, &a, "One\nStill one\nTwo", 17, NULL);
+  l = doc_new_list(d, 1);
+  doc_list_apply(d, 0, 0, l);
+  doc_list_apply(d, 2, 2, l);
+  h = (char *)fmt_html.save(d, &n);
+  m = (char *)fmt_markdown.save(d, &n);
+  ok("sync lists: HTML goes on counting after an interruption (WordCraft c6d71b82)", h && strstr(h, "start=\"2\""));
+  ok("sync lists: so does Markdown", m && strstr(m, "2. Two"));
+  free(h); free(m); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  list_resumed();
   arrows();
   pdf_revisions();
   field_results();

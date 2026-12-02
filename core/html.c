@@ -297,6 +297,18 @@ static void w_para(HW *w, const Para *p, int inli, i32 parent_left)
   w_runs(w, p, 1);
   if (tag) buf_printf(b, "</%s>\n", tag);
 }
+/* items of this list at this level before paragraph i since the last one at a higher level: a list
+   interrupted by other paragraphs goes on counting (WordCraft c6d71b82) */
+static int list_before(Para **p, u32 i, u16 list, int lvl)
+{
+  int n = 0;
+  while (i-- > 0) {
+    if (p[i]->pf.list != list) continue;
+    if (p[i]->pf.level < lvl) break;
+    if (p[i]->pf.level == lvl) n++;
+  }
+  return n;
+}
 /* lists: each paragraph in one, in <ul>/<ol> nested by level; returns the paragraph after them */
 static u32 w_lists(HW *w, Para **p, u32 i, u32 end)
 {
@@ -319,7 +331,10 @@ static u32 w_lists(HW *w, Para **p, u32 i, u32 end)
       if (kd) {
         static const char *const ty[] = { "1", "1", "a", "A", "i", "I", "1" };
         buf_printf(b, "<ol type=\"%s\"", ty[v->fmt <= NF_NONE ? v->fmt : 1]);
-        if (v->start > 1) buf_printf(b, " start=\"%d\"", (int)v->start);
+        {
+          int st = (v->start ? v->start : 1) + (depth == lvl ? list_before(p, i, list, depth) : 0);
+          if (st > 1) buf_printf(b, " start=\"%d\"", st);
+        }
         buf_adds(b, " style=\"margin:0;padding:0\">");
       } else buf_adds(b, v->text[0] && strcmp(v->text, "\xE2\x80\xA2") ? (strcmp(v->text, "o") ? "<ul style=\"margin:0;padding:0;list-style-type:square\">" : "<ul style=\"margin:0;padding:0;list-style-type:circle\">") : "<ul style=\"margin:0;padding:0\">");
       open[depth++] = kd;

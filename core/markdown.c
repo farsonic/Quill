@@ -180,6 +180,18 @@ static void md_runs(MW *w, const Para *p, int intable, int notes)
 static void md_indent(Buf *b, int n) { while (n-- > 0) buf_addc(b, ' '); }
 static int md_table(MW *w, Para **p, u32 i, u32 end);
 /* the blocks of paragraphs a..b */
+/* items of this list at this level before paragraph i since the last one at a higher level: a list
+   interrupted by other paragraphs goes on counting (WordCraft c6d71b82) */
+static int list_before(Para **p, u32 i, u16 list, int lvl)
+{
+  int n = 0;
+  while (i-- > 0) {
+    if (p[i]->pf.list != list) continue;
+    if (p[i]->pf.level < lvl) break;
+    if (p[i]->pf.level == lvl) n++;
+  }
+  return n;
+}
 static void md_blocks(MW *w, Para **p, u32 a, u32 b)
 {
   Doc *d = w->d;
@@ -224,6 +236,14 @@ static void md_blocks(MW *w, Para **p, u32 a, u32 b)
       u16 list = q->pf.list;
       col[0] = 0;
       memset(num, 0, sizeof num);
+      {
+        /* (WordCraft c6d71b82) a list interrupted by other paragraphs goes on counting */
+        int z, lv0 = q->pf.level > 8 ? 8 : q->pf.level;
+        for (z = 0; z <= lv0; z++) {
+          int n = list_before(p, i, list, z);
+          if (n) num[z] = (d->lists[list - 1].lvl[z].start ? d->lists[list - 1].lvl[z].start : 1) + n - 1;
+        }
+      }
       while (i < b && p[i]->pf.list == list && !top_cell(&p[i]->pf)->table) {
         const Para *r = p[i];
         const ListLevel *lv;
