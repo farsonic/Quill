@@ -469,8 +469,23 @@ static void style_resets(void)
   doc_free(d);
 }
 
+/* WordCraft 5bf3ffb9: percentage cell widths size the columns, whichever rows give them */
+static void pct_widths(void)
+{
+  Doc *d = mini("<w:tbl><w:tblPr><w:tblW w:w=\"9000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4500\"/></w:tblGrid>"
+                "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"1250\" w:type=\"pct\"/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>"
+                "<w:tr><w:tc><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"75%\" w:type=\"pct\"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>");
+  ok("sync pct widths: 25% and 75% of a 9000-twip table (WordCraft 5bf3ffb9)", d && d->ntables == 1 && d->tables[0].grid[0] == 2250 && d->tables[0].grid[1] == 6750);
+  doc_free(d);
+  d = mini("<w:tbl><w:tblGrid><w:gridCol w:w=\"4500\"/><w:gridCol w:w=\"4500\"/></w:tblGrid>"
+           "<w:tr><w:tc><w:tcPr><w:tcW w:w=\"1000\" w:type=\"pct\"/></w:tcPr><w:p/></w:tc><w:tc><w:tcPr><w:tcW w:w=\"4500\" w:type=\"dxa\"/></w:tcPr><w:p/></w:tc></w:tr></w:tbl><w:p/>");
+  ok("sync pct widths: a cell in twips keeps the grid", d && d->tables[0].grid[0] == 4500 && d->tables[0].grid[1] == 4500);
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  pct_widths();
   style_resets();
   picture_line();
   keep_with_table();

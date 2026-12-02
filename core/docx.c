@@ -614,14 +614,39 @@ static void write_tcpr_wp21(Buf *o, const Cell *c)
 }
 /* what a tblPr says: borders (into b, TE_N of them), cell margins (set bit 2), and, when t is given,
    the table's indent, alignment, layout, look and style */
+/* (WordCraft 5bf3ffb9) a width with its w:type: 1 pct (*out in fiftieths of a per cent; "50%" too),
+   2 dxa (twips), 0 auto or none */
+static int width_typed(Xml *x, i32 *out)
+{
+  const char *w = xml_attr(x, "w"), *ty = xml_attr(x, "type");
+  i32 v = 0;
+  *out = 0;
+  if (!w) return 0;
+  if (strchr(w, '%')) {                            /* "33.5%": fiftieths, without floating point */
+    const char *s = w;
+    i32 frac = 0, div = 1;
+    while (*s >= '0' && *s <= '9') v = v * 10 + (*s++ - '0');
+    if (*s == '.') for (s++; *s >= '0' && *s <= '9' && div < 1000; s++) { frac = frac * 10 + (*s - '0'); div *= 10; }
+    v = v * 50 + frac * 50 / div;
+    *out = v;
+    return v > 0 ? 1 : 0;
+  }
+  if (!num(w, &v) || v <= 0) return 0;
+  if (ty && !strcmp(ty, "pct")) { *out = v; return 1; }
+  if (!ty || !strcmp(ty, "dxa")) { *out = v; return 2; }
+  return 0;
+}
+static i32 rd_tblw; static int rd_tblw_kind;       /* (the last w:tblW parse_tblpr met) */
 static void parse_tblpr(Xml *x, unsigned *set, TBorder *b, i32 *marl, i32 *marr, Table *t, char *tstyle, int *gotlook)
 {
   int d0 = x->depth;
+  rd_tblw = 0; rd_tblw_kind = 0;
   while (xml_next(x) != XT_EOF) {
     const char *n = x->name, *v;
     if (x->type == XT_END && x->depth < d0) break;
     if (x->type != XT_START) continue;
     v = xml_attr(x, "val");
+    if (!strcmp(n, "tblW")) { rd_tblw_kind = width_typed(x, &rd_tblw); continue; }
     if (!strcmp(n, "tblBorders")) { parse_borders(x, b); *set |= 1; continue; }
     if (!strcmp(n, "tblCellMar")) {
       int d1 = x->depth;
@@ -2394,6 +2419,12 @@ static void parse_table_body(Xml *x, PCtx *pc)
   u32 first = pc->nout;
   u16 row = 0;
   int haverows = 0;
+  /* (WordCraft 5bf3ffb9) cells' percentage widths: each column's largest (one-column cells), the
+     merged cells' (shared out after), and whether any cell gives twips (then the grid stands) */
+  i32 colpct[MAX_COLS], mpct[32], tblw = 0;
+  u8 mcol[32], mspan[32];
+  int nm = 0, anypct = 0, anydxa = 0, tblwk = 0;
+  memset(colpct, 0, sizeof colpct);
   memset(&t, 0, sizeof t);
   memset(tb, 0, sizeof tb);
   t.marl = t.marr = 108;
@@ -2413,6 +2444,7 @@ static void parse_table_body(Xml *x, PCtx *pc)
       i32 ml = t.marl, mr = t.marr;
       wp5_scan(x, c, RK_TBL, id ? id : d->ntables + 1, 0, 0, 0);     /* (WP5: a w:tblPrChange kept) */
       parse_tblpr(x, &set, tb, &ml, &mr, &t, tstyle, &gotlook);
+      tblw = rd_tblw; tblwk = rd_tblw_kind;
       if (set & 2) { t.marl = ml; t.marr = mr; }
       else {                                       /* the style's margins, if it (or one it's based on) has any */
         int ts = tstyle[0] ? doc_tstyle(d, tstyle) : 0, guard = 0;
@@ -2472,6 +2504,7 @@ static void parse_table_body(Xml *x, PCtx *pc)
         }
         if (!strcmp(m, "tc")) {
           int d2 = x->depth, any = 0, shd = 0, valn = 0;
+          i32 cellpct = 0;
           Cell cl;
           TBorder cb[TE_N];
           memset(&cl, 0, sizeof cl);
@@ -2493,6 +2526,12 @@ static void parse_table_body(Xml *x, PCtx *pc)
                 if (x->type != XT_START) continue;
                 val = xml_attr(x, "val");
                 if (!strcmp(x->name, "gridSpan") && num(val, &v) && v > 1 && v < MAX_COLS) cl.span = (u8)v;
+                else if (!strcmp(x->name, "tcW")) {
+                  i32 w;
+                  int kind = width_typed(x, &w);
+                  if (kind == 2) anydxa = 1;
+                  else if (kind == 1) { cellpct = w; anypct = 1; }
+                }
                 else if (!strcmp(x->name, "vMerge")) cl.vmerge = (u8)(val && !strcmp(val, "restart") ? VM_START : VM_CONT);
                 else if (!strcmp(x->name, "vAlign") && val) { cl.valign = (u8)(!strcmp(val, "center") ? 1 : !strcmp(val, "bottom") ? 2 : 0); valn = 1; }
                 else if (!strcmp(x->name, "shd")) {
@@ -2538,6 +2577,10 @@ static void parse_table_body(Xml *x, PCtx *pc)
               if (qo->table == cl.table && qo->row == cl.row && qo->col == cl.col) *qo = cl;   /* a table nested in it */
             }
           }
+          if (cellpct > 0 && cl.col < MAX_COLS) {
+            if (cl.span == 1) { if (cellpct > colpct[cl.col]) colpct[cl.col] = cellpct; }
+            else if (nm < 32) { mcol[nm] = cl.col; mspan[nm] = cl.span; mpct[nm] = cellpct; nm++; }
+          }
           col += cl.span;
           if (col > maxcol) maxcol = col;
           continue;
@@ -2563,6 +2606,35 @@ static void parse_table_body(Xml *x, PCtx *pc)
     if (tt->ncols < maxcol || sum <= 0) {
       for (k = 0; k < maxcol; k++) tt->grid[k] = body / (maxcol ? maxcol : 1);
       tt->ncols = (u8)maxcol;
+    }
+    if (anypct && !anydxa && tt->ncols > 0) {
+      /* (WordCraft 5bf3ffb9) percentage cell widths size the columns, whichever rows give them: a
+         column takes its largest one-column cell's; a merged cell's share goes to the columns under
+         it that have none, by their grid widths; past 100% the columns fill left to right. The
+         table is its own width (w:tblW in twips, or a percentage of the text width), else the
+         grid's. A grid already within rounding of that is kept */
+      i32 pct[MAX_COLS], w[MAX_COLS], W, left = 5000, tol;
+      int m, n = tt->ncols, close = 1;
+      memcpy(pct, colpct, sizeof pct);
+      for (k = 0, sum = 0; k < n; k++) sum += tt->grid[k];
+      for (m = 0; m < nm; m++) {
+        i32 have = 0, gw = 0;
+        int e = mcol[m] + mspan[m] > n ? n : mcol[m] + mspan[m];
+        for (k = mcol[m]; k < e; k++) { if (pct[k]) have += pct[k]; else gw += tt->grid[k] > 0 ? tt->grid[k] : 1; }
+        if (mpct[m] > have && gw > 0)
+          for (k = mcol[m]; k < e; k++) if (!pct[k]) pct[k] = (mpct[m] - have) * (tt->grid[k] > 0 ? tt->grid[k] : 1) / gw;
+      }
+      W = tblwk == 2 ? tblw : tblwk == 1 ? body * tblw / 5000 : sum > 0 ? sum : body;
+      for (k = 0; k < n; k++) {
+        i32 p = pct[k] ? pct[k] : (sum > 0 ? tt->grid[k] * 5000 / sum : 5000 / n);
+        if (p > left) p = left;
+        left -= p;
+        w[k] = W * p / 5000;
+        if (w[k] < 120) w[k] = 120;
+      }
+      tol = W / 100 > 20 ? W / 100 : 20;
+      for (k = 0; k < n; k++) if (tt->grid[k] - w[k] > tol || w[k] - tt->grid[k] > tol) close = 0;
+      if (!close) for (k = 0; k < n; k++) tt->grid[k] = w[k];
     }
   }
 }
