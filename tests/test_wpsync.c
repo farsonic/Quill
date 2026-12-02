@@ -17,6 +17,7 @@
 #include "../core/field.h"
 #include "../core/pdf.h"
 #include "../core/review.h"
+#include "../core/compare.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -285,8 +286,40 @@ static void list_resumed(void)
   free(h); free(m); doc_free(d);
 }
 
+/* WordCraft #6086: Compare finds a picture replaced by another of the same size */
+static Doc *pic_doc(int mutate)
+{
+  Doc *d = doc_new();
+  Pos p = P(0, 0);
+  FILE *f = fopen("tests/data/disc.png", "rb");
+  u8 *b = NULL;
+  long n = 0;
+  char ref[8];
+  int k;
+  if (f) { fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET); b = (u8 *)malloc((size_t)n); if (b && fread(b, 1, (size_t)n, f) != (size_t)n) n = 0; fclose(f); }
+  if (!b || n < 100) { free(b); return d; }
+  if (mutate) b[n - 40] ^= 0x55;
+  doc_insert(d, &p, "pic ", 4, NULL);
+  k = doc_add_image(d, b, (u32)n, 0, 0);
+  pic_utf8(ref, k);
+  doc_insert(d, &p, ref, 4, NULL);
+  doc_insert(d, &p, " end", 4, NULL);
+  doc_clear_undo(d);
+  return d;
+}
+static void compare_pictures(void)
+{
+  CompareOpts o;
+  Doc *a = pic_doc(0), *b = pic_doc(1), *c = pic_doc(0);
+  compare_defaults(&o);
+  ok("sync compare: a picture replaced by one of the same size is a change (WordCraft #6086)", a->nimages == 1 && doc_compare(a, b, &o) >= 1);
+  ok("sync compare: the same picture is none", doc_compare(a, c, &o) == 0);
+  doc_free(a); doc_free(b); doc_free(c);
+}
+
 void test_wpsync(void)
 {
+  compare_pictures();
   list_resumed();
   arrows();
   pdf_revisions();

@@ -83,7 +83,8 @@ static u32 fold(u32 c)
   if (c >= 0x410 && c <= 0x42F) return c + 32;
   return c;
 }
-/* an object's hash: what it is, and for a picture its size and first bytes */
+/* an object's hash: what it is, and for a picture its size and all its bytes (WordCraft #6086: a
+   picture replaced by another of the same size and extents is a change) */
 static u32 obj_hash(Doc *d, const char *t)
 {
   u32 h = 2166136261UL;
@@ -94,7 +95,7 @@ static u32 obj_hash(Doc *d, const char *t)
       const Image *im = &d->images[k];
       h = fnv(h, &im->kind, 1); h = fnv(h, &im->shape, 1);
       h = fnv(h, &im->len, sizeof im->len); h = fnv(h, &im->pw, sizeof im->pw); h = fnv(h, &im->ph, sizeof im->ph);
-      if (im->data) h = fnv(h, im->data, im->len < 64 ? im->len : 64);
+      if (im->data) h = fnv(h, im->data, im->len);
     }
   } else if (IS_NOTE(t)) h = fnv(h, "note", 4);
   else if (IS_ENOTE(t)) h = fnv(h, "enote", 5);
