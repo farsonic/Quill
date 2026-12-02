@@ -397,8 +397,34 @@ static void picture_room(void)
   doc_free(d);
 }
 
+/* WordCraft 3d04c471, fe1cecbb: a caption kept with a table with a heading row: never left at the
+   foot of a page without the heading row and the first row's start */
+static void keep_with_table(void)
+{
+  int n, bad = 0, tried = 0;
+  for (n = 30; n < 70; n++) {
+    Buf b;
+    Doc *d;
+    Layout *L;
+    int i;
+    buf_init(&b);
+    for (i = 0; i < n; i++) buf_adds(&b, PLAIN);
+    buf_adds(&b, "<w:p><w:pPr><w:keepNext/><w:spacing w:after=\"240\"/></w:pPr><w:r><w:t>Caption</w:t></w:r></w:p>"
+                 "<w:tbl><w:tblGrid><w:gridCol w:w=\"4000\"/></w:tblGrid>"
+                 "<w:tr><w:trPr><w:tblHeader/></w:trPr><w:tc><w:p><w:r><w:t>Head</w:t></w:r></w:p></w:tc></w:tr>"
+                 "<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:p><w:r><w:t>Row one</w:t></w:r></w:p><w:p><w:r><w:t>Row one b</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>");
+    d = mini(b.data);
+    L = lay_new(d, &fs); lay_update(L);
+    tried++;
+    if (para_page(L, (u32)n) != para_page(L, (u32)n + 2)) bad++;      /* the caption apart from the first body row */
+    lay_free(L); doc_free(d); buf_free(&b);
+  }
+  ok("sync keep with table: a caption stays with the heading row and the first row", tried && !bad);
+}
+
 void test_wpsync(void)
 {
+  keep_with_table();
   picture_room();
   picture_selected();
   backspace_carry();

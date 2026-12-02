@@ -2535,7 +2535,23 @@ static int paginate(Layout *L)
     /* (WordCraft #6835: keep with next means nothing on a section's last paragraph when the next
        section starts a new page, as in Word: no page holding only it) */
     kn = pf->keepnext && !(pf->sect && pi + 1 < L->npsec && (L->psec[pi + 1]->start != SB_CONT || web));
-    if (kn && pi + 1 < L->npl && L->pl[pi + 1].nlines) need += L->pl[pi + 1].p->pf.before + L->pl[pi + 1].lines[0].height;
+    if (kn && pi + 1 < L->npl && L->pl[pi + 1].nlines) {
+      const ParaFmt *nf = &L->pl[pi + 1].p->pf;
+      Table *nt = in_table(nf) && !is_nested(nf) ? doc_table(d, nf) : NULL;
+      if (nt && !nt->floating && !web) {
+        /* (WordCraft 3d04c471, fe1cecbb, ee424da3) kept with a table: its own space after, the table's
+           heading rows, and the least its first row can start in (all of it if it can't split) */
+        u16 tid = nf->cell.table;
+        u32 j = pi + 1;
+        RowM m;
+        need += pf->after;
+        while (j < L->npl && cell_in(&L->pl[j].p->pf, tid) && cell_in(&L->pl[j].p->pf, tid)->header && measure_row(L, j, nt, tid, &m) && m.next > j) { need += m.rowh; j = m.next; }
+        if (j < L->npl && cell_in(&L->pl[j].p->pf, tid) && measure_row(L, j, nt, tid, &m)) {
+          const Cell *rc = cell_in(&L->pl[j].p->pf, tid);
+          need += rc->cantsplit || rc->rowh < 0 ? m.rowh : m.first;
+        }
+      } else need += nf->before + L->pl[pi + 1].lines[0].height;
+    }
     if (!fl.at_top && fl.y + need > fl.bottom && need <= fl.bottom - fl.coltop &&
         (kn || pf->keeplines || (!pf->nowidow && fl.y + para_height(pl, 0, 2 < pl->nlines ? 2 : pl->nlines) > fl.bottom))) {
       flow_next(L, &fl);                     /* the paragraph starts a new column or page */
