@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pdf.h"
+#include "review.h"   /* (Track Changes Options: rv_ink) */
 #include "field.h"
 #include "pages.h"
 #include "zip.h"
@@ -363,6 +364,21 @@ static void text(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x, 
   }
   if (st < n) text1(p, b, f, s + st, n - st, x, y, w);
 }
+/* (WordCraft #5232) a tracked change as Track Changes Options draw it on the screen: its colour
+   (an author's when "by author"), and its mark as an underline (-1 none, else UL_) and strike (0, 1, 2) */
+static u32 rev_look(Pdf *p, const CharFmt *f, int *ul, int *strike)
+{
+  u32 c;
+  u8 m;
+  *ul = -1; *strike = 0;
+  if (!f->rev) return f->color == COLOR_AUTO ? 0 : f->color & 0xFFFFFF;
+  rv_ink(p->L->d, f, &c, &m);
+  if (m == RVO_UNDERLINE) *ul = UL_SINGLE;
+  else if (m == RVO_DUNDERLINE) *ul = UL_DOUBLE;
+  else if (m == RVO_STRIKE) *strike = 1;
+  else if (m == RVO_DSTRIKE) *strike = 2;
+  return c == COLOR_AUTO ? (f->color == COLOR_AUTO ? 0 : f->color & 0xFFFFFF) : c & 0xFFFFFF;
+}
 static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x, i32 y, i32 w)
 {
   FaceSize *z = lay_face(p->L, f), *zs = NULL;
@@ -370,7 +386,8 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   u8 low[512];
   u32 i = 0, k = 0, j;
   i32 size = f->size * 10, ssize;              /* twips */
-  int small = (f->fx & FX_SMALLCAPS) && !(f->flags & CF_CAPS), synth_b, synth_i;
+  int small = (f->fx & FX_SMALLCAPS) && !(f->flags & CF_CAPS), synth_b, synth_i, rul = -1, rst = 0;
+  u32 rcol = 0;
   if (!z) return;
   if (wp19_pdf_text(p, b, f, s, n, x, y)) return;     /* (WP19) WordArt */
   if (f->flags & (CF_SUPER | CF_SUB)) {
@@ -380,14 +397,14 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   y += f->position * 10;
   if (p->textfn && !p->turned) {
     /* a front end drawing the text itself (pdf_page_rgb_text) */
-    static const u32 revc[] = { 0xC00000, 0x1F4FC8, 0x008040, 0x8A2BB0, 0xB85C00, 0x007A87 };   /* as below */
     PdfTextRun t;
+    int rul, rst;
     memset(&t, 0, sizeof t);
     t.kind = PT_TEXT; t.f = f; t.s = s; t.n = n; t.z = z;
     t.x = x; t.y = y; t.w = w; t.size = size;
-    t.color = f->rev ? revc[f->rid % 6] : f->color == COLOR_AUTO ? 0 : f->color & 0xFFFFFF;
-    t.ul = (f->flags & CF_UNDERLINE) || f->rev == REV_INS ? (f->rev == REV_INS ? UL_SINGLE : f->ul) : -1;
-    t.strike = (f->fx & FX_DSTRIKE) ? 2 : ((f->flags & CF_STRIKE) || f->rev == REV_DEL) ? 1 : 0;
+    t.color = rev_look(p, f, &rul, &rst);
+    t.ul = rul >= 0 ? rul : (f->flags & CF_UNDERLINE) ? f->ul : -1;
+    t.strike = rst ? rst : (f->fx & FX_DSTRIKE) ? 2 : (f->flags & CF_STRIKE) ? 1 : 0;
     t.ulcolor = f->ulcolor && (f->flags & CF_UNDERLINE) && !f->rev ? f->ulcolor & 0xFFFFFF : t.color;
     t.pageh = lay_page(p->L, p->page)->height;
     if (p->textfn(p->textctx, &t)) return;
@@ -406,12 +423,10 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
     cps[k++] = cp;
     i += (u32)used;
   }
-  /* tracked changes as Word prints them: insertions underlined, deletions struck through, in colour */
-  {
-    static const u32 revc[] = { 0xC00000, 0x1F4FC8, 0x008040, 0x8A2BB0, 0xB85C00, 0x007A87 };   /* as the screen shows them */
-    colour(b, f->rev ? revc[f->rid % 6] : f->color, "rg");
-    if ((f->flags & (CF_UNDERLINE | CF_STRIKE)) || f->rev || (f->fx & FX_DSTRIKE)) colour(b, f->rev ? revc[f->rid % 6] : f->color, "RG");
-  }
+  /* tracked changes as Word prints them: in Track Changes Options' colours and marks (WordCraft #5232) */
+  rcol = rev_look(p, f, &rul, &rst);
+  colour(b, f->rev ? rcol : f->color, "rg");
+  if ((f->flags & (CF_UNDERLINE | CF_STRIKE)) || f->rev || (f->fx & FX_DSTRIKE)) colour(b, f->rev ? rcol : f->color, "RG");
   /* a family without a bold or italic face: the regular one, stroked (bold) or slanted (italic) */
   synth_b = (f->flags & CF_BOLD) && !z->face->bold;
   synth_i = (f->flags & CF_ITALIC) && !z->face->italic;
@@ -429,15 +444,15 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
       int last = pass == npass - 1, hollow = last && (f->fx2 & (FX2_OUTLINE | FX2_EMBOSS | FX2_ENGRAVE));
       i32 px = x + dx[pass], py = y + dy[pass];
       if (!last) colour(b, pc[pass], "rg");
-      else if (npass > 1) colour(b, f->rev ? 0xC00000 : f->color, "rg");
+      else if (npass > 1) colour(b, f->rev ? rcol : f->color, "rg");
       if (synth_b || synth_i || hollow) buf_adds(b, "q ");
       if (hollow) {
         /* the letters' outline in the text's colour, white inside (emboss and engrave: white letters, a grey edge) */
-        colour(b, f->fx2 & FX2_OUTLINE ? (f->rev ? 0xC00000 : f->color) : 0x808080, "RG");
+        colour(b, f->fx2 & FX2_OUTLINE ? (f->rev ? rcol : f->color) : 0x808080, "RG");
         buf_printf(b, "%ld w ", (long)(size / 40 + 2));
         colour(b, 0xFFFFFF, "rg");
       }
-      if (synth_b && !hollow) { colour(b, f->rev ? 0xC00000 : f->color, "RG"); buf_printf(b, "%ld w ", (long)(size / 30 + 1)); }
+      if (synth_b && !hollow) { colour(b, f->rev ? rcol : f->color, "RG"); buf_printf(b, "%ld w ", (long)(size / 30 + 1)); }
       buf_printf(b, "BT /F%d %ld Tf ", font_index(p, z->face), (long)size);
       if ((synth_b && last) || hollow) buf_adds(b, "2 Tr ");
       if (f->spacing) buf_printf(b, "%ld Tc ", (long)f->spacing);
@@ -459,9 +474,12 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   }
   if (f->spacing || (f->scale && f->scale != 100)) buf_adds(b, "BT 0 Tc 100 Tz ET\n");
   if (f->ulcolor && (f->flags & CF_UNDERLINE) && !f->rev) { colour(b, f->ulcolor & 0xFFFFFF, "rg"); colour(b, f->ulcolor & 0xFFFFFF, "RG"); }   /* (WP9) */
-  if ((f->flags & CF_UNDERLINE) || f->rev == REV_INS) deco_line(b, f->rev == REV_INS ? UL_SINGLE : f->ul, x, y - size / 9, w, size);
+  if (rul >= 0 || (f->flags & CF_UNDERLINE)) deco_line(b, rul >= 0 ? rul : f->ul, x, y - size / 9, w, size);
   if (f->ulcolor && (f->flags & CF_UNDERLINE) && !f->rev) { colour(b, f->color, "rg"); colour(b, f->color, "RG"); }
-  if ((f->flags & CF_STRIKE) || f->rev == REV_DEL) deco_line(b, UL_SINGLE, x, y + size / 4, w, size);
+  if (rst || (f->flags & CF_STRIKE)) {
+    deco_line(b, UL_SINGLE, x, y + size / 4, w, size);
+    if (rst == 2) deco_line(b, UL_SINGLE, x, y + size / 4 + size / 12, w, size);
+  }
   if (f->fx & FX_DSTRIKE) deco_line(b, UL_DOUBLE, x, y + size / 4, w, size);
 }
 static void pdf_object(Pdf *p, Buf *b, int k, i32 x, i32 y);

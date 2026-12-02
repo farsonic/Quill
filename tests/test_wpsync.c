@@ -15,6 +15,8 @@
 #include "../core/toc.h"
 #include "../core/refs.h"
 #include "../core/field.h"
+#include "../core/pdf.h"
+#include "../core/review.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -227,8 +229,35 @@ static void field_results(void)
   doc_free(d);
 }
 
+/* WordCraft #5232: PDF pages draw tracked changes in Track Changes Options' colours and marks */
+static u32 seen_color;
+static int seen_ul = -9, seen_strike = -9;
+static int grab_run(void *ctx, const PdfTextRun *r)
+{
+  (void)ctx;
+  if (r->kind == PT_TEXT && r->f && r->f->rev == REV_INS) { seen_color = r->color; seen_ul = r->ul; seen_strike = r->strike; }
+  return 0;
+}
+static void pdf_revisions(void)
+{
+  Doc *d = mini("<w:p><w:ins w:id=\"1\" w:author=\"Ann\" w:date=\"2026-12-01T10:00:00Z\"><w:r><w:t>new words</w:t></w:r></w:ins></w:p>");
+  Layout *L = d ? lay_new(d, &fs) : NULL;
+  RvOpts keep = rv_opts;
+  u32 w, h;
+  u8 *rgb;
+  if (!L) { ok("sync pdf revisions: read", 0); doc_free(d); return; }
+  rv_opts.inscolor = 0x0000FF; rv_opts.insmark = RVO_DUNDERLINE;
+  lay_update(L);
+  rgb = pdf_page_rgb_text(L, 0, 20, &w, &h, grab_run, NULL);
+  ok("sync pdf revisions: an insertion in the options' colour and mark (WordCraft #5232)", rgb && seen_color == 0x0000FF && seen_ul == UL_DOUBLE && seen_strike == 0);
+  free(rgb);
+  rv_opts = keep;
+  lay_free(L); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  pdf_revisions();
   field_results();
   settings_kept();
   index_elsewhere();
