@@ -372,7 +372,8 @@ static void line_metrics(Layout *L, Para *p, Work *w, Line *ln)
   u32 k;
   i32 asc = 0, h = 0;
   const ParaFmt *pf = &p->pf;
-  i32 picasc = 0, masc = 0, mdesc = 0;
+  i32 picasc = 0, masc = 0, mdesc = 0, markh = 0;
+  int notext;
   for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
     FaceSize *z;
     if (w->b[k].kind == BX_DROP) continue;            /* it hangs down over the lines */
@@ -396,15 +397,20 @@ static void line_metrics(Layout *L, Para *p, Work *w, Line *ln)
       if (a > asc) asc = a;
     }
   }
+  notext = !h;
   if (!h) {                                 /* no text on the line: the paragraph mark's format */
     FaceSize *z = lay_face(L, &p->r[p->nr - 1].f);
     h = z ? z->height : 276; asc = z ? z->ascent : 220;
+    markh = h;
   }
   if (pf->linerule == LS_EXACT && pf->line > 0) { asc = asc * pf->line / (h ? h : 1); h = pf->line; }
   else if (pf->linerule == LS_ATLEAST && pf->line > h) { asc += pf->line - h; h = pf->line; }
   else if (pf->linerule == LS_AUTO && pf->line > 0 && pf->line != 240) h = h * pf->line / 240;
   /* a picture taller than the text: its bottom on the baseline, the line grows (unless exact) */
   if (picasc > asc && pf->linerule != LS_EXACT) { h += picasc - asc; asc = picasc; }
+  /* (WordCraft ace8f18c) a line of pictures alone in multiple spacing: the picture and the extra
+     leading of the paragraph mark's height, no descent below the picture */
+  if (notext && picasc >= asc && picasc > 0 && pf->linerule == LS_AUTO && pf->line > 240) { h = picasc + markh * (pf->line - 240) / 240; asc = picasc; }
   /* WP14a: an equation taller or deeper than the text: the line grows (unless exact) */
   if (masc > asc && pf->linerule != LS_EXACT) { h += masc - asc; asc = masc; }
   if (mdesc > h - asc && pf->linerule != LS_EXACT) h = asc + mdesc;

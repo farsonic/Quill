@@ -422,8 +422,33 @@ static void keep_with_table(void)
   ok("sync keep with table: a caption stays with the heading row and the first row", tried && !bad);
 }
 
+/* WordCraft ace8f18c: a picture alone on a line in double spacing: the picture and one mark-height
+   of leading, no descent */
+static void picture_line(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  char ref[8];
+  int k = doc_add_shape(d, SH_RECT, 2000, 2000);
+  Layout *L;
+  ParaFmt pf;
+  i32 h1, h2;
+  d->images[k].wrap = WRAP_INLINE;
+  pic_utf8(ref, k);
+  doc_insert(d, &a, ref, 4, NULL);
+  L = lay_new(d, &fs); lay_update(L);
+  h1 = L->pl[0].lines[0].height;
+  memset(&pf, 0, sizeof pf); pf.linerule = LS_AUTO; pf.line = 480;
+  doc_para_format(d, 0, 0, PM_LINE, &pf);
+  lay_update(L);
+  h2 = L->pl[0].lines[0].height;
+  ok("sync picture line: double spacing adds one mark height, no descent (WordCraft ace8f18c)", h1 > 2000 && h2 > h1 && h2 - 2000 < 400);
+  lay_free(L); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  picture_line();
   keep_with_table();
   picture_room();
   picture_selected();
