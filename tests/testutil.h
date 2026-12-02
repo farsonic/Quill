@@ -31,5 +31,6 @@ void test_wp1(void), test_wp2(void), test_wp3(void), test_wp4(void), test_wp5(vo
      test_wp27(void), test_wp28a(void), test_wp28b(void), test_wp28c(void), test_wp28d(void), test_wp28e(void), test_wp29(void),
      test_wp30(void), test_wp31(void);
 void test_wpmac(void);                       /* the classic Mac OS port's (tests/test_wpmac.c) */
+void test_wpsync(void);                      /* the WordCraft sync of 2026-12 (tests/test_wpsync.c) */
 
 #endif

@@ -775,6 +775,15 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
       else if (pf->align == AL_DISTRIBUTE && extra > 0) wp10_distribute(p, &w, ls, ls + lastend, i, extra, &ln);   /* (WP10) */
       if (ln.nbox && w.b[ls].kind == BX_MATH && w.b[ls].nspace) shift = math_line_shift(L->d, math_index(p->t + w.b[ls].off), extra);   /* WP14a */
       if (shift > 0) ln.left += shift;      /* centred and right-aligned lines start further in */
+      /* spaces hanging past the margin stop at it: no selection, squiggle or caret beyond the
+         margin (WordCraft #6434, as Word) */
+      for (k = ls + lastend; k < i; k++)
+        if (w.b[k].kind == BX_SPACE || w.b[k].kind == BX_BREAK) {
+          i32 lim = room - (shift > 0 ? shift : 0);
+          if (lim < 0) lim = 0;
+          if (w.b[k].x > lim) w.b[k].x = lim;
+          if (w.b[k].x + w.b[k].w > lim) w.b[k].w = lim - w.b[k].x;
+        }
     }
     line_metrics(L, p, &w, &ln);
     intl_line(L, pl, p, &w, ls, i, &ln, left + room + pf->right);   /* (WP27: visual order, from the right, the grid) */
@@ -2436,7 +2445,7 @@ static int paginate(Layout *L)
     ParaLay *pl = &L->pl[pi];
     const ParaFmt *pf = &pl->p->pf;
     i32 need, lnd, topx;
-    int ctxprev, ctxnext, gprev, gnext;
+    int ctxprev, ctxnext, gprev, gnext, kn;
     if (!pl->laid) { L->complete = 0; break; }
     if (L->oom) return 0;
     /* a new section: after a page break of its kind, or on the same page below the last (unless its
@@ -2512,9 +2521,12 @@ static int paginate(Layout *L)
     /* keep with next: this paragraph and the next one's first line on one page; keep lines together:
        the whole paragraph; else no orphaned first line */
     need = para_height(pl, 0, pl->nlines);
-    if (pf->keepnext && pi + 1 < L->npl && L->pl[pi + 1].nlines) need += L->pl[pi + 1].p->pf.before + L->pl[pi + 1].lines[0].height;
+    /* (WordCraft #6835: keep with next means nothing on a section's last paragraph when the next
+       section starts a new page, as in Word: no page holding only it) */
+    kn = pf->keepnext && !(pf->sect && pi + 1 < L->npsec && (L->psec[pi + 1]->start != SB_CONT || web));
+    if (kn && pi + 1 < L->npl && L->pl[pi + 1].nlines) need += L->pl[pi + 1].p->pf.before + L->pl[pi + 1].lines[0].height;
     if (!fl.at_top && fl.y + need > fl.bottom && need <= fl.bottom - fl.coltop &&
-        (pf->keepnext || pf->keeplines || (!pf->nowidow && fl.y + para_height(pl, 0, 2 < pl->nlines ? 2 : pl->nlines) > fl.bottom))) {
+        (kn || pf->keeplines || (!pf->nowidow && fl.y + para_height(pl, 0, 2 < pl->nlines ? 2 : pl->nlines) > fl.bottom))) {
       flow_next(L, &fl);                     /* the paragraph starts a new column or page */
     }
     /* its border box: the room for its top line (or the line between it and the paragraph before) */
