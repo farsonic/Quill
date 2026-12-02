@@ -198,6 +198,15 @@ static void t_editing(void)
   ok("brackets: changed to square ones", me_apply(e, &p, MA_DELIM_SQUARE, -1) && lin_is(e, "[a+b]"));
   ok("brackets: an argument added", me_apply(e, &p, MA_DELIM_ADD, -1) && e->line[0]->kid[0]->nkid == 2);
   math_free(e);
+  /* a script's base keeps its brackets, as Word shows (a+b)^2; a fraction's part loses them */
+  e = math_from_linear("(a+b)^2", 0);
+  ok("brackets: a script's base keeps them", e && e->line[0]->nkid == 1 && e->line[0]->kid[0]->kind == MK_SSUP &&
+     e->line[0]->kid[0]->kid[0]->nkid == 1 && e->line[0]->kid[0]->kid[0]->kid[0]->kind == MK_DELIM && lin_is(e, "(a+b)^2"));
+  math_free(e);
+  e = math_from_linear("(a+b)/c", 0);
+  ok("brackets: a fraction's part loses them", e && e->line[0]->kid[0]->kind == MK_FRAC &&
+     e->line[0]->kid[0]->kid[0]->kid[0]->kind != MK_DELIM);
+  math_free(e);
   e = math_from_linear("x_i^2", 0);
   mp_start(e, &p); me_right(e, &p);
   ok("scripts: remove subscript", me_apply(e, &p, MA_SCRIPT_NOSUB, -1) && lin_is(e, "x^2"));

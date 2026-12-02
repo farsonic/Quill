@@ -1052,7 +1052,9 @@ static MNode *lin_scripts(Lin *l, MNode *base)
       }
       s = mn_new(sub && sup ? MK_SSUBSUP : sub ? MK_SSUB : MK_SSUP);
       if (!s) { mn_free(base); mn_free(sub); mn_free(sup); l->oom = 1; return NULL; }
-      mn_insert(s, -1, arg_of(base));
+      /* the base keeps its brackets ((a+b)^2 is shown so, as Word shows it); only 〖 〗, which group and
+         show nothing, are taken off (UnicodeMath drops the outer brackets of arguments, not of a base) */
+      mn_insert(s, -1, base->kind == MK_DELIM && base->ch[0] != 0 ? row_of(base) : arg_of(base));
       if (sub) mn_insert(s, -1, sub);
       if (sup) mn_insert(s, -1, sup);
       base = s;
@@ -1496,7 +1498,11 @@ static void lo_node(Buf *o, const MNode *n)
     lo_arg(o, n->kid[1]);
     break; }
   case MK_SSUB: case MK_SSUP: case MK_SSUBSUP:
-    lo_arg(o, n->kid[0]);
+    /* a bracketed base is written as it is: the reader keeps a base's brackets */
+    if (n->kid[0]->kind == MK_ROW && n->kid[0]->nkid == 1 && n->kid[0]->kid[0]->kind == MK_DELIM && n->kid[0]->kid[0]->ch[0] != 0)
+      lo_row(o, n->kid[0]);
+    else
+      lo_arg(o, n->kid[0]);
     if (n->kind != MK_SSUP) { buf_addc(o, '_'); lo_arg(o, n->kid[1]); }
     if (n->kind != MK_SSUB) { buf_addc(o, '^'); lo_arg(o, n->kid[n->kind == MK_SSUP ? 1 : 2]); }
     break;

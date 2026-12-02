@@ -463,7 +463,7 @@ static void equation(void)
 	}
 	at = sel_hi();
 	qd.anchor = qd.caret = at;
-	if (!doc_insert_math(qd.doc, &at, e, qm_typing_fmt())) {
+	if (doc_insert_math(qd.doc, &at, e, qm_typing_fmt()) < 0) {
 		SysBeep(1);
 		return;
 	}

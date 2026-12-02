@@ -515,11 +515,13 @@ static void pdf_math(Pdf *p, Buf *b, const char *t, const CharFmt *f, i32 x, i32
       Face *fc = ml->faces[it->face];
       int code = cp_code(it->cp), n;
       if (!it->flags && (code != '?' || it->cp == '?') && ttf_glyph(fc, code_cp(code)) == it->glyph) {
-        char one[2];
-        one[0] = (char)code; one[1] = 0;
-        buf_printf(b, "BT /F%d %ld Tf %ld %ld Td ", font_index(p, fc), (long)it->size, (long)(x + it->x), (long)(y - it->y));
-        pdf_string(b, one);
-        buf_adds(b, " Tj ET\n");
+        /* (through show, as the text's letters: an embedded font is shown by its glyphs, which it marks
+           as used; a one-byte string drew nothing from an embedded font) */
+        u32 cp = it->cp;
+        int fi = font_index(p, fc);
+        buf_printf(b, "BT /F%d %ld Tf %ld %ld Td ", fi, (long)it->size, (long)(x + it->x), (long)(y - it->y));
+        show(p, b, fi, &cp, 1);
+        buf_adds(b, "ET\n");
         continue;
       }
       /* the outline */

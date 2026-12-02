@@ -59,6 +59,7 @@ typedef struct {
   u8 *mask;                   /* paragraphs in block fields (their entries aren't listed) */
   PList out;
   u32 bma, bmb;               /* \b: only paragraphs bma..bmb */
+  u32 at;                     /* the table's own paragraph: its section's width is the entries' (not the heading's) */
 } Gen;
 /* a range "1-3" (en dash too) into lo, hi; 0 if s has none */
 static int range(const char *s, int *lo, int *hi)
@@ -218,7 +219,7 @@ static int gen_toc(Gen *g)
     ri_text(p, e[i].text, &cf);
     if (!e[i].nopage && lk) {
       if (has_p) ri_text(p, pv, &cf);
-      else { ri_text(p, "\t", &cf); set_tab(&p->pf, body_width(d, e[i].pi) - p->pf.left, g->leader); }
+      else { ri_text(p, "\t", &cf); set_tab(&p->pf, body_width(d, g->at) - p->pf.left, g->leader); }
       ri_text(p, FIELD_PAGEREF, &pf);
     }
     para_normalise(p);
@@ -547,7 +548,7 @@ static int gen_toa(Gen *g)
         if (!dup && np < 64) pages[np++] = us[k].page;
       }
       if (np) {
-        if (tabsep) set_tab(&p->pf, body_width(d, 0) - p->pf.left, g->leader);
+        if (tabsep) set_tab(&p->pf, body_width(d, g->at) - p->pf.left, g->leader);
         ri_text(p, esep, &base);
         if (passim && np >= 5) ri_text(p, refs_word(refs_lang, RW_PASSIM), &base);
         else {
@@ -677,7 +678,7 @@ int refs_block_update(Doc *d, Pos st, Pos *pen, Layout *L, int leader)
   k = fmark_index(d->p[st.para]->t + st.off);
   if (k >= d->nfields || !(kind = refs_block_kind(d->fields[k].code))) return 0;
   memset(&g, 0, sizeof g);
-  g.d = d; g.L = L; g.code = d->fields[k].code;
+  g.d = d; g.L = L; g.code = d->fields[k].code; g.at = st.para;
   if (leader < 0) leader = refs_block_leader(d, st, en);
   g.leader = leader < 0 ? LEAD_DOT : leader;
   g.mask = ri_block_mask(d);

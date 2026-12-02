@@ -342,6 +342,39 @@ static void test_references(void)
   ok("toc: its entries", found >= 2);
   ok("toc: brought up to date again", ec_toc(d, L, &s));
   lay_free(L);
+  {
+    /* a heading in a landscape section of its own: its entry's tab is the contents' page's width, not
+       the heading's (the entry wrapped and its leader ran past the margin) */
+    Doc *w = doc_new();
+    ESel t;
+    u32 k, e;
+    i32 portrait;
+    memset(&t, 0, sizeof t);
+    ec_text(w, &t, "Contents here\nFirst\nWide heading\nafter");
+    t.anchor = t.caret = P(1, 5);
+    ec_section(w, &t, SB_NEXT);                      /* (after "First") */
+    for (k = 0; k < w->np && strncmp(w->p[k]->t, "Wide", 4); k++) ;
+    ok("toc width: the heading", k < w->np);
+    if (k < w->np) {
+    t.anchor = t.caret = P(k, w->p[k]->len);
+    ec_section(w, &t, SB_NEXT);                      /* (after the heading: its section is not the last) */
+    doc_apply_style(w, 1, 1, doc_style(w, "Heading1"));
+    doc_apply_style(w, k, k, doc_style(w, "Heading1"));
+    t.anchor = t.caret = P(k, 0);
+    e = doc_sect_end(w, k);
+    ok("toc width: a landscape section", ec_sect_page_setup(w, &t, 15840, 12240, 720, 720, 720, 720) && doc_sect(w, e)->haspage);
+    L = lay_new(w, &fs);
+    t.anchor = t.caret = P(0, 0);
+    ec_toc(w, L, &t);
+    lay_free(L);
+    portrait = w->page.width - w->page.left - w->page.right;
+    for (k = 0, found = 0; k < w->np; k++)
+      if (toc_para(w, w->p[k]) && strstr(w->p[k]->t, "Wide"))
+        found = w->p[k]->pf.tabs[0] + w->p[k]->pf.left <= portrait;
+    ok("toc width: the landscape heading's entry fits the contents' page", found);
+    }
+    doc_free(w);
+  }
   /* notes: Next Footnote goes round */
   for (i = 0; i < d->np && strncmp(d->p[i]->t, "Body", 4); i++) ;
   s.anchor = s.caret = P(i, 4);
