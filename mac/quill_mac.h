@@ -220,6 +220,9 @@ void qr_click_corner(void *port, const void *r);       /* ... the next kind */
 void qm_status(void);                                  /* the menus' check marks after the caret moved */
 const CharFmt *qm_typing_fmt(void);                    /* what typing continues with (NULL: the text's) */
 void qm_typing_reset(void);                            /* the caret moved: typing takes the text's format again */
+#ifdef QUILL_DOC_H
+void qm_typing_carry(const CharFmt *f);                /* typing takes this format (a character deleted with Delete) */
+#endif
 void qm_delete(Pos a, Pos b);                          /* a..b deleted, or marked deleted while tracking changes */
 int  qm_tracking(void);                                /* Review > Track Changes is on */
 int  qm_track_rid(void);                               /* this document's revision for the author while tracking, else -1 */

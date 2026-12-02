@@ -113,6 +113,7 @@ const CharFmt *qm_typing_fmt(void)
 	return &t;
 }
 void qm_typing_reset(void) { typing_set = 0; }
+void qm_typing_carry(const CharFmt *f) { typing = *f; typing_set = 1; }
 
 /* ---- the menus ---- */
 static const int sizes[] = { 9, 10, 12, 14, 18, 24, 36 };       /* points: the Size menu (p. 112) */

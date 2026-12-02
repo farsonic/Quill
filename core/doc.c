@@ -1315,6 +1315,40 @@ int doc_delete_comment(Doc *d, int k)
   doc_end(d, hs ? a : b);
   return 1;
 }
+/* see doc.h (WordCraft #4126) */
+int doc_sel_picture(const Doc *d, Pos a, Pos b)
+{
+  const Para *p;
+  int k;
+  if (pos_cmp(b, a) < 0) { Pos t = a; a = b; b = t; }
+  if (a.para != b.para || a.para >= d->np || b.off != a.off + 4) return 0;
+  p = d->p[a.para];
+  if (b.off > p->len || !IS_PIC(p->t + a.off)) return 0;
+  k = pic_index(p->t + a.off);
+  return k >= 0 && k < d->nimages && d->images[k].kind != OBJ_TEXTBOX;
+}
+/* see doc.h (WordCraft #6518) */
+int doc_carry_fmt(const Doc *d, Pos a, Pos b, CharFmt *out)
+{
+  const Para *p;
+  const CharFmt *f;
+  u8 c;
+  int used;
+  u32 cp;
+  if (a.para != b.para || a.para >= d->np || b.off <= a.off) return 0;
+  p = d->p[a.para];
+  if (b.off > p->len) return 0;
+  c = (u8)p->t[a.off];
+  if (c >= 0xEE || c == '\v' || c == '\f' || (c < 0x20 && c != '\t')) return 0;   /* an object, note, mark or field, a break */
+  cp = utf8_get(p->t + a.off, b.off - a.off, &used);
+  if ((u32)used != b.off - a.off || cp == 0xFFFD) return 0;   /* one character */
+  f = para_fmt_at((Para *)p, a.off);
+  if (f->link || f->rev) return 0;
+  if (f->cstyle && f->cstyle < d->nstyles && (!strcmp(d->styles[f->cstyle].name, "footnote reference") || !strcmp(d->styles[f->cstyle].name, "endnote reference"))) return 0;
+  *out = *f;
+  out->link = 0; out->bmark = 0; out->rev = REV_NONE; out->rid = 0; out->frev = 0; out->move = 0;
+  return 1;
+}
 /* a reference to Doc.images[index]: 4 bytes and a NUL */
 void pic_utf8(char *out, int index)
 {

@@ -348,8 +348,44 @@ static void big_lists(void)
   buf_free(&b); doc_free(d);
 }
 
+/* WordCraft #6518: Backspace over one character carries its format to the typing after */
+static void backspace_carry(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  CharFmt cf;
+  char ref[8];
+  doc_insert(d, &a, "ab", 2, NULL);
+  d->p[0]->r[0].f.flags |= CF_BOLD; d->p[0]->r[0].f.link = 3;
+  ok("sync backspace: a linked character carries nothing", !doc_carry_fmt(d, P(0, 1), P(0, 2), &cf));
+  d->p[0]->r[0].f.link = 0;
+  ok("sync backspace: one character's format carried (WordCraft #6518)", doc_carry_fmt(d, P(0, 1), P(0, 2), &cf) && (cf.flags & CF_BOLD) && !cf.link && !cf.rev);
+  ok("sync backspace: two characters (a word) carry nothing", !doc_carry_fmt(d, P(0, 0), P(0, 2), &cf));
+  pic_utf8(ref, 0);
+  a = P(0, 2);
+  doc_insert(d, &a, ref, 4, NULL);
+  ok("sync backspace: an object carries nothing", !doc_carry_fmt(d, P(0, 2), P(0, 6), &cf));
+  doc_free(d);
+}
+
+/* WordCraft #4126: a selected picture is told apart from a text box (Return leaves it be) */
+static void picture_selected(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  char ref[8];
+  int k = doc_add_shape(d, SH_RECT, 1000, 1000), t = doc_add_shape(d, -1, 1000, 1000);
+  pic_utf8(ref, k); doc_insert(d, &a, ref, 4, NULL);
+  pic_utf8(ref, t); doc_insert(d, &a, ref, 4, NULL);
+  ok("sync enter: a shape selected (either way round) counts", doc_sel_picture(d, P(0, 0), P(0, 4)) && doc_sel_picture(d, P(0, 4), P(0, 0)));
+  ok("sync enter: a text box doesn't, nor a caret", !doc_sel_picture(d, P(0, 4), P(0, 8)) && !doc_sel_picture(d, P(0, 0), P(0, 0)));
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  picture_selected();
+  backspace_carry();
   big_lists();
   compare_pictures();
   list_resumed();

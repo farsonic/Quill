@@ -4728,7 +4728,13 @@ static int key(struct Data *d, Object *obj, struct IntuiMessage *im)
         ParaFmt pf = p->pf; pf.list = 0; pf.level = 0; pf.left = doc->styles[pf.style].pf.left; pf.first = doc->styles[pf.style].pf.first;
         doc_para_format(doc, d->caret.para, d->caret.para, PM_LIST | PM_INDENT, &pf);
       } else if (tracking(d) && d->caret.off == 0) { d->caret = d->anchor = pos_left(doc, d->caret); }      /* paragraphs are not joined while tracking */
-      else { Pos a = pos_left(doc, d->caret); vdelete(d, a, d->caret); d->caret = d->anchor = a; }
+      else {
+        Pos a = pos_left(doc, d->caret);
+        CharFmt cf;
+        int carry = doc_carry_fmt(doc, a, d->caret, &cf);      /* (WordCraft #6518: typing goes on in the deleted character's format) */
+        vdelete(d, a, d->caret); d->caret = d->anchor = a;
+        if (carry) { d->pendfmt = cf; d->pending = 1; }
+      }
     }
     edited = 1; break;
   case 0x46:                                              /* Del */
@@ -4746,6 +4752,17 @@ static int key(struct Data *d, Object *obj, struct IntuiMessage *im)
     edited = 1; break;
   case 0x44: case 0x43: {                                 /* Return */
     Para *p = doc->p[d->caret.para];
+    if (has_sel(d) && doc_sel_picture(doc, d->anchor, d->caret)) {
+      /* (WordCraft #4126) a picture selected: Return leaves it be, Shift-Return's break goes in front
+         of it and the picture stays selected */
+      if (shift) {
+        d->caret = d->anchor = sel_lo(d);
+        insert_text(d, "\v", 1);                         /* (the caret after the break, before the picture) */
+        d->anchor = d->caret; d->caret.off += 4;
+        edited = 1;
+      }
+      break;
+    }
     if (shift) insert_text(d, "\v", 1);                  /* Shift-Return: a line break */
     else if (p->pf.list && !p->len) {                     /* Return in an empty list item ends the list */
       ParaFmt pf = p->pf; pf.list = 0; pf.level = 0; pf.left = doc->styles[pf.style].pf.left; pf.first = doc->styles[pf.style].pf.first;

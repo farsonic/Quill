@@ -829,6 +829,13 @@ int  doc_add_sect(Doc *d, const SectFmt *s);
 u32  doc_sect_end(Doc *d, u32 pi);
 
 /* paragraph primitives (no undo; the editing functions below use them) */
+/* (WordCraft #6518) Backspace over [a, b): if that is one ordinary character (not an object, mark,
+   field, break, link, tracked change or note reference), its format for the typing that follows
+   (no link, bookmark or revision); 0 if nothing is carried */
+int  doc_carry_fmt(const Doc *d, Pos a, Pos b, CharFmt *out);
+/* (WordCraft #4126) is a..b (either order) one picture or shape (not a text box) selected: Return
+   then leaves it alone, and Shift-Return's break goes in front of it */
+int  doc_sel_picture(const Doc *d, Pos a, Pos b);
 Para *para_new(const ParaFmt *pf, const CharFmt *cf);   /* empty, its one run in cf; NULL if out of memory */
 void  para_free(Para *p);
 Para *para_copy(const Para *p);                  /* a deep copy; NULL if out of memory */

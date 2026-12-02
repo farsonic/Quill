@@ -1311,19 +1311,41 @@ static void key(struct qv_data *d, Object *obj, int c, UWORD qual)
 		return;
 	case 8:                                 /* Delete: the selection, or the character before */
 	case 0x7F:                              /* forward delete (extended keyboard) */
+	{
+		CharFmt cf;
+		int carry = 0;
 		if (!has_sel()) {
 			Pos q = c == 8 ? (opt ? pos_word_left(qd.doc, p) : pos_left(qd.doc, p))
 			               : (opt ? pos_word_right(qd.doc, p) : pos_right(qd.doc, p));
 			if (pos_cmp(q, p) == 0)
 				return;
+			/* (WordCraft #6518) Delete over one character: typing goes on in its format */
+			carry = c == 8 && !opt && doc_carry_fmt(qd.doc, q, p, &cf);
 			qd.anchor = q;
 		}
 		caret_show(d, obj, 0);
 		delete_sel();
+		if (carry)
+			qm_typing_carry(&cf);
 		qv_changed(obj, 1);
 		return;
+	}
 	case 13:                                /* Return: a new paragraph; Shift-Return a line break */
 	case 3:                                 /* Enter */
+		if (has_sel() && doc_sel_picture(qd.doc, qd.anchor, qd.caret)) {
+			/* (WordCraft #4126) a picture selected: Return leaves it be; Shift-Return's break goes in
+			   front of it, the picture still selected */
+			if (shift) {
+				Pos lo = pos_cmp(qd.anchor, qd.caret) < 0 ? qd.anchor : qd.caret;
+				caret_show(d, obj, 0);
+				qd.caret = lo;
+				doc_insert(qd.doc, &qd.caret, "\v", 1, qm_typing_fmt());
+				qd.anchor = qd.caret;
+				qd.caret.off += 4;
+				qv_changed(obj, 1);
+			}
+			return;
+		}
 		caret_show(d, obj, 0);
 		delete_sel();
 		doc_insert(qd.doc, &qd.caret, shift ? "\v" : "\n", 1, qm_typing_fmt());
