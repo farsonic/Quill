@@ -77,3 +77,20 @@ ci B abc cg L 5 12 8 15 L 8 15 14 8
 Octavo
 Octavo Preferences
 $VER: Octavo 0.15 (19.11.2026)
+# mac/qm_more.c: field codes, names
+ INDEX \c "2" 
+ TOC \h \z \c "Figure" 
+ TOA \h \c "1" \p 
+ XE "%s" 
+ TA \l "%s" \s "%s" \c 1 
+=SUM(ABOVE)
+Amiga
+Workbench
+Boing
+Kickstart
+Lagoon
+Velvet
+Times New Roman / Arial
+Calibri / Cambria
+Cambria / Calibri
+%sOctavo Commands

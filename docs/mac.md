@@ -469,6 +469,51 @@ Tested in the testbed at 512 by 342 and at 1920 by 1080: word.docx and charts.do
 it to the front and "XYZ" typed went into it (its strip showed its Title style, Calibri 26); ⌘W asked to save
 word.docx, Don't Save closed it and left charts.docx and Untitled; ⌘Q asked about Untitled.
 
+## The rest of the ribbon (2 December 2026)
+
+`mac/qm_more.c` brings the Amiga ribbon's other commands that people use most, each a menu item (and in
+the Amiga's words, so most of their translations were there already):
+
+| Menu | New commands |
+|---|---|
+| File | Mail Merge ▸ Select Recipients…, Insert Merge Field…, Preview Results, Merge to New Document (Word 5 had Print Merge… in its File menu) |
+| Format | Styles… (any paragraph style the document has, ten to a page), New Style… (from the paragraph's formatting), Update Style to Match, Delete Style…; the Design tab: Theme ▸, Style Set ▸, Colours ▸, Fonts ▸, Paragraph Spacing ▸, Watermark…, Page Colour ▸, Page Borders ▸ |
+| Insert | Header…, Footer… (one line; {page} and {pages} for the numbers; left, centred or right), Text Box…, Shapes ▸ (ten), Chart ▸ (Column, Bar, Line, Pie: Word's sample data), Equation… (Word's linear format, a/b, x^2…) |
+| Layout | Hyphenation (the document's automatic hyphenation); Table ▸ Sort…, Formula… (=SUM(ABOVE) and the like), All Borders, No Border, Shading…, Table Style…, Repeat as Header Row, Convert Text to Table, Convert Table to Text, Split Table |
+| References | Insert Citation… (a new source: author, title, year; or one the document has), Bibliography, Mark Entry…, Insert Index, Table of Figures, Mark Citation…, Table of Authorities, Update Tables |
+| Review | Thesaurus… (dict:th_en.dat beside Octavo), Compare… (another file's differences as tracked changes, in a new window), Restrict Editing… (read only, comments, tracked changes or forms, with a password; again to stop) |
+| View | Units ▸ As the Page, Inches, Centimetres: what the rulers and the dialogs measure in |
+
+Also: Tab in a table goes to the next cell (Shift-Tab the one before; after the last a new row), Option-Tab
+types a tab there; Spelling's Add keeps the word in dict:User Dictionary; the hyphenation patterns
+(dict:hyph_en_GB.dic) are read at start, for documents that ask for hyphenation. A dict file copied with
+hfsutils has spaces for its underscores ("th en.dat"): Octavo takes either name.
+
+A list longer than a dialog's height (the styles, table styles, a thesaurus's words) is radio buttons ten
+to a page with < and > between pages: the Dialog Manager has no list of its own and the List Manager's
+would need a user item and its own drawing. A choice among a few kinds is a submenu.
+
+The testbed build (`make AURORA68=1`) runs menu commands from a file "Octavo Commands" in Octavo's folder
+(a number a line, the IDs in quill_mac.h), so commands deep in long menus are tested without aiming at
+them; the normal build has no such thing.
+
+Tested in the testbed at 512 by 342 (System 7.1, 1 bit), each command from the file and its dialog answered
+by key or click: a header "Draft page {page} of {pages}" centred on every page; the Kickstart theme; a box
+page border; an oval in front of the text; a column chart; the equation (a+b)/c=x^2 drawn built up; a 3 by
+2 table filled with Tab, all borders, the Table Grid style, Sort, =SUM(ABOVE) in a new row; the thesaurus
+offering blessed, blissful, bright… for "happy" and Replace putting "blessed" in; Mark Entry and Insert
+Index ("written, 1"); a citation "(Knuth, 1968)" and its bibliography; Styles… applying Bibliography and New
+Style… making "My Style"; Restrict Editing (read only: typing does nothing) and stopping it; Spelling's Add
+writing "Octavoo" to the user dictionary; the mail merge with a two-row comma-separated list (Name, City):
+the field, the preview "Dear Anna Berg", the merged document of two pages in a new window; Compare of
+word.docx with itself (a new window, no changes).
+
+Found and fixed on the way: with two windows, a command whose dialog uncovered the other window went on
+with that window's document (the view of the window being drawn took the current document and kept it):
+the thesaurus's word went into the wrong document. A view now takes its window's document only while its
+own method runs. Seen and not fixed: just after a chart goes in, the page can show some of its old text
+over the chart until it is drawn afresh (another zoom, or scrolling the page out of the kept ones).
+
 ## Building
 
     make -f Makefile.mac                     build/mac/Octavo.bin (MacBinary; Quill.bin before the rename)
@@ -640,28 +685,26 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 
 - **Windows**: at most six documents at once (each window keeps a page drawn, 1.4 MB at 100%); no Window
   menu to choose among them (a window behind is reached by its title bar, staggered 20 pixels apart).
-- **About a third of the Amiga's ribbon** on the five strips' tabs (81 of 268; the table under "Switchable
-  strips"). Not on the Mac yet: the styles gallery and the style dialogs (Create, Modify, Manage), headers
-  and footers to edit, text boxes, shapes, charts, SmartArt and equations to insert or edit (the core
-  keeps and draws them), citations, the index and tables of figures and authorities, mail merge, the
-  thesaurus, grammar, compare and combine, restricting editing, the Design and View tabs beyond zoom, and
-  the table tools past rows, columns, merge and split (properties, borders, shading, sort, formulas).
-  The core reads and writes all of them, so a document keeps them.
+- **The ribbon**: since 2 December the commands people use most are on the Mac (the section "The rest of
+  the ribbon"), each from a menu with a dialog where it needs one. Still not on the Mac: the galleries'
+  pictures (styles, themes, table styles are chosen from lists of names), SmartArt, editing an equation,
+  chart or shape once it is in (they are drawn, moved with the text and saved), grammar, Combine,
+  envelopes and labels, Address Block and Greeting Line, the View tab beyond zoom, and the table's
+  properties dialog (widths, alignment, margins). The core reads and writes all of them, so a document
+  keeps them.
 - **Dialogs are modal.** Find and Replace closes to show what it found (Find Again repeats it); a
   modeless one needs Riptide's event loop to pass events to dialogs. Notes and comments are typed in a
   dialog (one paragraph), not edited in place as on the Amiga; comments are shown one at a time in a note,
   not drawn as balloons in the margin.
 - **Spelling** checks British English only (the word list from a dict folder beside Octavo), without
-  grammar; Ignore All lasts for the session (no user dictionary is saved). **Hyphenation** is not offered:
-  the core has it, but the Mac does not load its patterns.
-- **Tracked changes** cover typing, Delete, Cut, Clear and pasted text, and formatting; what Octavo's own
-  commands put in (a table, a field, a picture) is not marked as a tracked insertion.
+  grammar; Add keeps a word in dict:User Dictionary beside Octavo. Hyphenation and the thesaurus are
+  British English too.
+- **Tracked changes** cover typing, Delete, Cut, Clear and pasted text, formatting, and since 2 December
+  pictures, shapes, charts, text boxes, symbols, a formula's result and a thesaurus word; a table, a field,
+  an equation or a citation Octavo puts in is not marked as a tracked insertion.
 - **Page Setup** sets the whole document's page; sections with their own page setup keep theirs.
-- **The ruler's unit** follows the Amiga's rule (inches only on an upright US Letter page): a landscape
-  Letter page gets centimetres. Page Setup's margins follow the same unit.
 - **The strip and rulers**: no Balloon Help for them; the vertical ruler does not drag the margins (nor
-  does the Amiga's); no Show ¶ (the page view has no marks to show); the units follow the page size, as
-  there is no unit preference yet. The Amiga's ruler (amiga/ruler.c) still does its own sums: switching it
+  does the Amiga's); no Show ¶ (the page view has no marks to show). The Amiga's ruler (amiga/ruler.c) still does its own sums: switching it
   to core/ruler.c needs the vbcc build to check, which this machine lacks.
 - **A font chosen but not seen**: in the testbed, Liberation Serif chosen for the bold heading's word was
   in the document (the saved file says so, and the host draws it serif), but the Mac's page kept drawing

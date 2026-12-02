@@ -65,6 +65,24 @@ enum {
 	ID_FONT0 = 220,             /* + the Font menu's family (24) */
 	ID_STYLE0 = 250,            /* + the Paragraph Style submenu's row */
 	ID_STRIP0 = 270,            /* + View > Tool Strip's row: the strip shown (QS_) */
+	/* mac/qm_more.c: the rest of the ribbon */
+	ID_X_STYLES = 280, ID_X_NEWSTYLE, ID_X_UPDSTYLE, ID_X_DELSTYLE, ID_X_WATERMARK,
+	ID_X_HEADER, ID_X_FOOTER, ID_X_TEXTBOX, ID_X_EQUATION,
+	ID_X_SORT, ID_X_FORMULA, ID_X_ALLBORDERS, ID_X_NOBORDERS, ID_X_SHADING, ID_X_TSTYLE, ID_X_HEADERROW,
+	ID_X_TEXT2TABLE, ID_X_TABLE2TEXT, ID_X_SPLITTABLE,
+	ID_X_CITATION, ID_X_BIBLIO, ID_X_MARKINDEX, ID_X_INDEX, ID_X_TOF, ID_X_MARKTOA, ID_X_TOA, ID_X_UPDATE,
+	ID_X_THESAURUS, ID_X_COMPARE, ID_X_RESTRICT,
+	ID_X_RECIPIENTS, ID_X_MERGEFIELD, ID_X_PREVIEW, ID_X_MERGENEW, ID_X_HYPHEN,
+	ID_X_THEME0 = 320,          /* + TH_ (8) */
+	ID_X_SSET0 = 328,           /* + SS_ (6) */
+	ID_X_CSET0 = 334,           /* + CS_ (8) */
+	ID_X_TFONT0 = 342,          /* + TF_ (6) */
+	ID_X_SPACE0 = 348,          /* + PS_ (6) */
+	ID_X_PAGECOL0 = 354,        /* + 8 page colours */
+	ID_X_PBORDER0 = 362,        /* + 4 page borders */
+	ID_X_SHAPE0 = 366,          /* + 10 shapes */
+	ID_X_CHART0 = 376,          /* + 4 charts */
+	ID_UNIT0 = 380,             /* + View > Units' row: as the page, inches, centimetres */
 	ID_LAST = 400
 };
 #define NBREAKS 4
@@ -92,6 +110,25 @@ enum { QA_STOP, QA_NOTE, QA_CAUTION };
 void qm_alert(int level, const char *fmt, const char *arg);
 int  qm_get_file(char *path, int cap);                 /* Standard File's Open dialog: a full Mac path, 0 if cancelled */
 int  mac_alert(int icon, const char *text, const char *const *btn, int n, int def, int cancel);   /* riptide mac_alert.c */
+
+#ifdef QUILL_EDCMD_H
+int  qc_insert_text(ESel *s, const char *text);       /* qm_cmds.c: text over the selection, tracked while changes are */
+#endif
+/* qm_more.c: the rest of the ribbon (styles, Design, headers and footers, objects, table tools,
+   citations and indexes, thesaurus, Compare, Restrict Editing, mail merge), as qc_ for qm_cmds.c */
+unsigned qx_state(unsigned long id, int *mine);
+int  qx_command(unsigned long id);
+const char *qx_label(unsigned long id);
+void qx_menu_format(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_insert(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_table(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_refs(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_layout(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_review(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qx_menu_file(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
+void qm_open_doc(Doc *d);
+void qm_dict_path(const char *name, char *out, int cap);   /* qm_cmds.c: dict:name beside Octavo ('_' or ' ') */
+int  qm_unit_pref(void);                               /* View > Units: -1 as the page, 0 inches, 1 centimetres */                              /* qm_main.c: a document made by a command, in a window of its own */
 
 /* qm_cmds.c: the Insert, Layout, References and Review menus' commands */
 unsigned qc_state(unsigned long id, int *mine);        /* qm_state for its commands (*mine: it is one of them) */

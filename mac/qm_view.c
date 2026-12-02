@@ -37,6 +37,7 @@
 #include "quill_mac.h"
 #include "qm_mac.h"
 #include "../core/pdf.h"
+#include "../core/table.h"
 
 #define GAP      12             /* desk between and around pages, pixels */
 #define BARW     16             /* a scroll bar's width, the Toolbox's standard */
@@ -852,7 +853,7 @@ static void rulers_sync(struct qv_data *d, Object *obj, int force, const Rect *a
 	if (!show_ruler || !d->shown || d->stale || !qd.lay || !mm_win_of(obj) || !(port = mm_win_of(obj)->macwin))
 		return;
 	lay_update(qd.lay);
-	ruler_geom(qd.doc, qd.lay, qd.caret, -1, &g);
+	ruler_geom(qd.doc, qd.lay, qd.caret, qm_unit_pref(), &g);
 	page_at(d, obj, g.page, &x, &y);
 	x = win_x(d, obj, x);
 	y = win_y(d, obj, y);
@@ -908,7 +909,7 @@ static void ruler_press(struct qv_data *d, Object *obj, int x, int y)
 	if (d->stale)
 		refresh(d, obj);
 	lay_update(qd.lay);
-	ruler_geom(qd.doc, qd.lay, qd.caret, -1, &g);
+	ruler_geom(qd.doc, qd.lay, qd.caret, qm_unit_pref(), &g);
 	page_at(d, obj, g.page, &px0, &py0);
 	chrome(obj, NULL, NULL, &h, NULL, NULL, NULL);
 	parts(obj, &pr, NULL, NULL, NULL);
@@ -1239,6 +1240,18 @@ static void key(struct qv_data *d, Object *obj, int c, UWORD qual)
 		return;
 	case 9:
 		caret_show(d, obj, 0);
+		/* in a table: to the next cell (Shift: the one before), a new row after the last, as Word does;
+		   Option-Tab types a tab there */
+		if (!opt && in_table(&qd.doc->p[qd.caret.para]->pf)) {
+			Pos c = qd.caret;
+			if (tbl_next_cell(qd.doc, &c, shift ? -1 : 1) ||
+			    (!shift && tbl_row_insert(qd.doc, &c, 1) && tbl_next_cell(qd.doc, &c, 1))) {
+				qd.caret = qd.anchor = c;
+				qv_changed(obj, 1);
+			} else
+				SysBeep(1);
+			return;
+		}
 		type_char(d, obj, '\t');
 		return;
 	case 27:
@@ -1447,15 +1460,29 @@ static void pointer(Object *obj, int x, int y)
 	}
 }
 
+static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg);
+
+/* A view's methods work on its own window's document: taken up for the method (an update of a window
+   behind, a click), and the one that was current given back after it, so that a command whose dialog
+   uncovered another window goes on with its own document (qm_main.c, "a window per document") */
 DISPATCHER(qv_dispatch)
 {
+	Object *was = qv_obj;
+	ULONG r;
+	if (msg->MethodID == OM_NEW || msg->MethodID == OM_DISPOSE || obj == qv_obj)
+		return qv_methods(cl, obj, msg);
+	if (msg->MethodID == MUIM_QV_Tick && obj != qm_front_view())
+		return 0;                   /* a window behind: no caret blinks there, nothing laid out */
+	qm_view_enter(obj);
+	r = qv_methods(cl, obj, msg);
+	if (was && qv_obj != was)
+		qm_view_enter(was);
+	return r;
+}
+
+static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg)
+{
 	struct qv_data *d;
-	if (msg->MethodID != OM_NEW && msg->MethodID != OM_DISPOSE) {
-		if (msg->MethodID == MUIM_QV_Tick && obj != qm_front_view())
-			return 0;               /* a window behind: no caret blinks there, nothing laid out */
-		if (obj != qv_obj)
-			qm_view_enter(obj);     /* this view's document taken up: qd is its (an update, a click) */
-	}
 	switch (msg->MethodID) {
 	case OM_NEW:
 		if (!(obj = (Object *)DoSuperMethodA(cl, obj, msg)))

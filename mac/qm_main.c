@@ -33,6 +33,7 @@
 #include "../core/docx.h"
 #include "../core/pdf.h"
 #include "../core/edcmd.h"
+#include "../core/hyph.h"
 #include "../amiga/lang.h"
 
 
@@ -144,7 +145,11 @@ static char size_label[NSIZES][8];
 static const char *const strip_names[QS_NSTRIPS] = { "Home", "Insert", "Layout", "References", "Review" };
 
 /* the preferences: what View shows, kept between sessions (Guidelines p. 37) */
-static struct { int ribbon, ruler, strip, smooth; } prefs = { 1, 1, QS_HOME, 0 };
+static struct { int ribbon, ruler, strip, smooth, unit; } prefs = { 1, 1, QS_HOME, 0, -1 };   /* unit: -1 as the page, 0 inches, 1 cm */
+static const char *const unit_names[3] = { "As the Page", "Inches", "Centimetres" };
+
+/* see quill_mac.h */
+int qm_unit_pref(void) { return prefs.unit; }
 
 static void nm_add(UBYTE type, const char *label, const char *key, UWORD flags, ULONG id)
 {
@@ -251,6 +256,7 @@ static void menus_build(void)
 	BAR();
 	nm_add(NM_ITEM, "Page Setup...", NULL, 0, ID_PRSETUP);      /* the printer's: paper and orientation */
 	nm_add(NM_ITEM, "Print...", "P", 0, ID_PRINT);              /* P as the Guidelines have it (p. 128) */
+	qx_menu_file(nm_addc);                                       /* Mail Merge (Word 5's Print Merge... was here) */
 	nm_add(NM_ITEM, "About...", NULL, 0, ID_ABOUT);              /* to the Apple menu */
 	nm_add(NM_ITEM, "Quit", "Q", 0, ID_QUIT);
 	nm_add(NM_TITLE, "Edit", NULL, 0, 0);                        /* after Undo, Cut, Copy, Paste, Clear */
@@ -301,6 +307,7 @@ static void menus_build(void)
 	nm_add(NM_ITEM, "Single", "1", CHECKIT, ID_SINGLE);
 	nm_add(NM_ITEM, "1.5 Lines", "5", CHECKIT, ID_ONEHALF);
 	nm_add(NM_ITEM, "Double", "2", CHECKIT, ID_DOUBLE);
+	qx_menu_format(nm_addc);                                     /* styles and the Design tab (qm_more.c) */
 	if (menu_fold >= 2) {
 		BAR();
 		qc_menu_layout(nm_addc, 0);                          /* (a narrow menu bar) Layout's commands */
@@ -315,6 +322,10 @@ static void menus_build(void)
 	nm_add(NM_ITEM, "Ruler", NULL, CHECKIT | (prefs.ruler ? CHECKED : 0), ID_RULER);
 	/* the text in the Mac's screen fonts (MacWrite's look) unless this is on: as the PDF draws it */
 	nm_add(NM_ITEM, "Smooth Text", NULL, CHECKIT | (prefs.smooth ? CHECKED : 0), ID_SMOOTH);
+	/* what the rulers and the dialogs measure in: the page's way (inches on US Letter), or always one */
+	nm_add(NM_ITEM, "Units", NULL, 0, 0);
+	for (i = 0; i < 3; i++)
+		nm_add(NM_SUB, unit_names[i], NULL, CHECKIT | (prefs.unit == i - 1 ? CHECKED : 0), (ULONG)(ID_UNIT0 + i));
 	BAR();
 	nm_add(NM_ITEM, "Fit Page Width", "0", CHECKIT, ID_ZOOMFIT);
 	BAR();
@@ -342,6 +353,8 @@ const char *qm_label(unsigned long id)
 		return tr(pstyles[id - ID_STYLE0].name);
 	if (id >= ID_STRIP0 && id < ID_STRIP0 + QS_NSTRIPS)
 		return tr(strip_names[id - ID_STRIP0]);
+	if (id >= ID_UNIT0 && id < ID_UNIT0 + 3)
+		return tr(unit_names[id - ID_UNIT0]);
 	{
 		const char *c = qc_label(id);
 		return c ? c : "";
@@ -395,6 +408,8 @@ static void prefs_load(void)
 			prefs.strip = v;
 		else if (sscanf(line, "smooth %d", &v) == 1)
 			prefs.smooth = v != 0;
+		else if (sscanf(line, "unit %d", &v) == 1 && v >= -1 && v <= 1)
+			prefs.unit = v;
 	}
 	fclose(f);
 }
@@ -404,7 +419,7 @@ static void prefs_save(void)
 	FILE *f;
 	if (!prefs_path[0] || !(f = fopen(prefs_path, "w")))
 		return;
-	fprintf(f, "ribbon %d\nruler %d\nstrip %d\nsmooth %d\n", prefs.ribbon, prefs.ruler, prefs.strip, prefs.smooth);
+	fprintf(f, "ribbon %d\nruler %d\nstrip %d\nsmooth %d\nunit %d\n", prefs.ribbon, prefs.ruler, prefs.strip, prefs.smooth, prefs.unit);
 	fclose(f);
 	qm_flush(prefs_path);
 }
@@ -661,6 +676,8 @@ unsigned qm_state(unsigned long id)
 		on = here.size == (int)(id - ID_SIZE0);
 	else if (id >= ID_STRIP0 && id < ID_STRIP0 + QS_NSTRIPS)
 		on = prefs.strip == (int)(id - ID_STRIP0);
+	else if (id >= ID_UNIT0 && id < ID_UNIT0 + 3)
+		on = prefs.unit == (int)(id - ID_UNIT0) - 1;
 	else if (id >= ID_STYLE0 && id < ID_STYLE0 + NPSTYLES) {
 		if (pstyle_at[id - ID_STYLE0] < 0)
 			return 0;               /* the document has no such style: dimmed */
@@ -800,6 +817,18 @@ static void win_show(void)
 		qm_status();
 	} else if (win)
 		mui_set(win, MUIA_Window_Activate, TRUE);
+}
+
+/* see quill_mac.h: d (a merge's result, a comparison) in a new window, Untitled and changed */
+void qm_open_doc(Doc *d)
+{
+	if (slot_for_new() < 0) {
+		doc_free(d);
+		return;
+	}
+	doc_take(d, NULL);
+	d->dirty = 1;
+	win_show();
 }
 
 /* the slot whose window shows the file at path, -1 none */
@@ -1373,6 +1402,14 @@ static void command(ULONG id)
 		char_format(CM_SIZE, &cf);
 		return;
 	}
+	if (id >= ID_UNIT0 && id < ID_UNIT0 + 3) {
+		/* View > Units: the rulers and the dialogs measure in it */
+		prefs.unit = (int)(id - ID_UNIT0) - 1;
+		prefs_save();
+		qv_redraw_all(view);
+		qm_status();
+		return;
+	}
 	if (id >= ID_STRIP0 && id < ID_STRIP0 + QS_NSTRIPS) {
 		/* another strip: shown (with the strip itself, if View > Ribbon had hidden it), remembered */
 		prefs.strip = (int)(id - ID_STRIP0);
@@ -1635,6 +1672,38 @@ static void ae_take(void)
 		qm_ae_process(&ev);
 }
 
+#ifdef AURORA68_LOG
+/* The testbed's build only (make AURORA68=1): commands from a file "Octavo Commands" in Octavo's folder,
+   a number a line (a menu command's ID, quill_mac.h), run as if chosen from the menus, then the file
+   deleted; the remote control pushes it (scratchpad scripts), so commands deep in long menus are tested
+   without aiming at them. Looked for once a second. */
+static void test_commands(void)
+{
+	static unsigned long next;
+	char path[300], line[32];
+	FILE *f;
+	if (qm_ticks() < next)
+		return;
+	next = qm_ticks() + 60;
+	snprintf(path, sizeof path, "%sOctavo Commands", qm_appdir);
+	if (!(f = fopen(path, "r")))
+		return;
+	while (fgets(line, sizeof line, f)) {
+		long id = strtol(line, NULL, 10);
+		if (id <= 0)
+			continue;
+		mm_log("Octavo: test command %ld", id);
+		sync_front();
+		if (id >= ID_WINCLOSE0 && id < ID_WINCLOSE0 + MAXWIN)
+			close_slot((int)(id - ID_WINCLOSE0));
+		else
+			command((ULONG)id);
+	}
+	fclose(f);
+	remove(path);
+}
+#endif
+
 void mm_gfx_lib_init(void);
 void mm_screen_init(void *qd_thePort_addr);
 void mm_paths_init(void);
@@ -1671,6 +1740,13 @@ int main(void)
 	}
 	families();
 	prefs_load();
+	{
+		/* the hyphenation patterns, for documents that ask for automatic hyphenation (as the Amiga's) */
+		char hp[300];
+		qm_dict_path("hyph_en_GB.dic", hp, (int)sizeof hp);
+		if (!hyph_load(hp))
+			mm_log("Octavo: no hyphenation patterns (%s)", hp);
+	}
 	menus_fold(sb[3] - sb[1]);
 	menus_build();
 	mm_edit_action = edit_action;
@@ -1717,6 +1793,9 @@ int main(void)
 		ae_take();
 		id = (LONG)mui_do(app, MUIM_Application_NewInput, (ULONG)&sigs);
 		sync_front();           /* the front window's document is the one the commands are for */
+#ifdef AURORA68_LOG
+		test_commands();
+#endif
 		if (id >= ID_WINCLOSE0 && id < ID_WINCLOSE0 + MAXWIN) {
 			close_slot((int)(id - ID_WINCLOSE0));
 			id = 0;

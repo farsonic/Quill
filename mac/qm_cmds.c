@@ -66,6 +66,26 @@ static void done(const ESel *s, int ok)
 	qv_changed(qm_view(), 1);
 }
 
+/* see quill_mac.h: text (a symbol, an object's reference) over the selection; while changes are
+   tracked, the selection marked deleted and the text the author's insertion (ec_text marks neither) */
+int qc_insert_text(ESel *s, const char *text)
+{
+	Pos a, b, at;
+	int ok;
+	if (qm_track_rid() < 0)
+		return ec_text(qd.doc, s, text);
+	a = es_lo(s);
+	b = es_hi(s);
+	doc_begin(qd.doc, s->caret);
+	if (pos_cmp(a, b))
+		qm_delete(a, b);            /* (marked: the text stays, b with it) */
+	at = pos_clamp(qd.doc, b);
+	ok = doc_insert(qd.doc, &at, text, (u32)strlen(text), qm_typing_fmt());
+	doc_end(qd.doc, at);
+	s->anchor = s->caret = at;
+	return ok;
+}
+
 static int in_table_now(void)
 {
 	return qd.doc && in_table(&qd.doc->p[qd.caret.para]->pf);
@@ -122,6 +142,8 @@ static int text_dialog(const char *prompt, const char *button, char *mac, int ca
 /* the unit people measure in here: centimetres, or inches on a US Letter page (as the ruler) */
 static int unit_now(void)
 {
+	if (qm_unit_pref() >= 0)
+		return qm_unit_pref() ? EU_CM : EU_INCH;      /* View > Units */
 	return qd.doc->page.width != 12240 && qd.doc->page.height != 12240 ? EU_CM : EU_INCH;
 }
 
@@ -392,6 +414,26 @@ static void xref(void)
 static Spell speller;
 static int speller_state;                   /* 0 not read yet, 1 read, -1 couldn't be */
 
+/* see quill_mac.h: a file in the dict folder beside Octavo. Copied to a Mac disk by hfsutils (hcopy)
+   "th_en.dat" becomes "th en.dat": the name with spaces is tried when the one with '_' isn't there */
+void qm_dict_path(const char *name, char *out, int cap)
+{
+	FILE *f;
+	char *q;
+	snprintf(out, (size_t)cap, "%sdict:%s", qm_appdir, name);
+	if ((f = fopen(out, "r"))) {
+		fclose(f);
+		return;
+	}
+	for (q = strrchr(out, ':') + 1; *q; q++)
+		if (*q == '_')
+			*q = ' ';
+	if ((f = fopen(out, "r")))
+		fclose(f);
+	else
+		snprintf(out, (size_t)cap, "%sdict:%s", qm_appdir, name);
+}
+
 /* text of the document as Mac Roman (a word, a comment) */
 static void doc_text_mac(Pos a, Pos b, char *out, int cap)
 {
@@ -416,6 +458,20 @@ static void spelling(void)
 		set_watch_cursor(1);
 		snprintf(path, sizeof path, "%sdict:british-english", qm_appdir);
 		speller_state = spell_load(&speller, path) ? 1 : -1;
+		if (speller_state > 0) {
+			/* the words added with Add, a line each (UTF-8), in dict:User Dictionary */
+			FILE *f;
+			char w[80];
+			snprintf(path, sizeof path, "%sdict:User Dictionary", qm_appdir);
+			if ((f = fopen(path, "r"))) {
+				while (fgets(w, sizeof w, f)) {
+					size_t n = strcspn(w, "\r\n");
+					if (n)
+						spell_add(&speller, w, (u32)n);
+				}
+				fclose(f);
+			}
+		}
 		set_watch_cursor(0);
 	}
 	if (speller_state < 0) {
@@ -449,10 +505,26 @@ static void spelling(void)
 			it[m].label = labels[k]; it[m].raw = 1; it[m].value = &pick; it[m++].ord = k;
 		}
 		b0 = 69 + 18 * (n ? n : 1) + 14;
-		it[m].kind = DI_BUTTON; it[m].x = 13; it[m].y = b0; it[m].w = 90; it[m++].label = "Ignore All";
+		it[m].kind = DI_BUTTON; it[m].x = 108; it[m].y = b0; it[m].w = 60; it[m++].label = "Add";
+		it[m].kind = DI_BUTTON; it[m].x = 13; it[m].y = b0; it[m].w = 85; it[m++].label = "Ignore All";
 		it[m].kind = DI_BUTTON; it[m].x = 176; it[m].y = b0; it[m].w = 70; it[m++].label = "_Cancel";
 		it[m].kind = DI_BUTTON; it[m].x = 258; it[m].y = b0; it[m].w = 70; it[m].off = !n; it[m++].label = "Change";
 		hit = qdlg_run(340, b0 + 33, it, m, n ? m - 1 : m - 3, m - 2);
+		if (hit == m - 4) {
+			/* Add: known from now on, and kept in the user dictionary for next time */
+			char path[300];
+			FILE *f;
+			u32 len = b.off - a.off;
+			spell_add(&speller, qd.doc->p[a.para]->t + a.off, len);
+			snprintf(path, sizeof path, "%sdict:User Dictionary", qm_appdir);
+			if ((f = fopen(path, "a"))) {
+				fwrite(qd.doc->p[a.para]->t + a.off, 1, len, f);
+				fputc('\n', f);
+				fclose(f);
+				qm_flush(path);
+			}
+			from = b;
+		}
 		if (hit == m - 1 && n) {
 			/* (the label shown is Mac Roman; the word put in is the core's UTF-8 suggestion) */
 			ec_text(qd.doc, &s, sug[pick]);
@@ -534,12 +606,25 @@ static void insert_picture(void)
 		fclose(f);
 	}
 	set_watch_cursor(0);
-	if (!data || ec_picture(qd.doc, &s, data, (u32)n) < 0) {
-		/* (ec_picture frees what it can't use) */
-		qm_alert(QA_STOP, "%s\nis not a PNG or JPEG picture Octavo can read.", path);
-		return;
+	{
+		/* (doc_add_image frees what it can't use) */
+		int k = data ? doc_add_image(qd.doc, data, (u32)n, 0, 0) : -1;
+		char ref[8];
+		if (k < 0) {
+			qm_alert(QA_STOP, "%s\nis not a PNG or JPEG picture Octavo can read.", path);
+			return;
+		}
+		{
+			Image *im = &qd.doc->images[k];
+			i32 w = ec_text_width(qd.doc, es_lo(&s).para);
+			if (im->cx > w) {
+				im->cy = (i32)((long)im->cy * w / im->cx);       /* not wider than the column */
+				im->cx = w;
+			}
+		}
+		pic_utf8(ref, k);
+		done(&s, qc_insert_text(&s, ref));
 	}
-	done(&s, 1);
 }
 
 static void insert_note(int end)
@@ -556,6 +641,9 @@ static void insert_note(int end)
 
 unsigned qc_state(unsigned long id, int *mine)
 {
+	unsigned st = qx_state(id, mine);
+	if (*mine)
+		return st;
 	*mine = 1;
 	if (id >= ID_SYM0 && id < ID_SYM0 + NSYMBOLS)
 		return QS_ENABLED;
@@ -597,8 +685,10 @@ unsigned qc_state(unsigned long id, int *mine)
 int qc_command(unsigned long id)
 {
 	ESel s = sel_now();
+	if (qx_command(id))
+		return 1;
 	if (id >= ID_SYM0 && id < ID_SYM0 + NSYMBOLS) {
-		done(&s, ec_text(qd.doc, &s, symbols[id - ID_SYM0].utf8));
+		done(&s, qc_insert_text(&s, symbols[id - ID_SYM0].utf8));
 		return 1;
 	}
 	if (id >= ID_BREAK0 && id < ID_BREAK0 + NBREAKS) {
@@ -665,6 +755,9 @@ int qc_popup(int which, unsigned long *first)
 
 const char *qc_label(unsigned long id)
 {
+	const char *x = qx_label(id);
+	if (x)
+		return x;
 	if (id >= ID_SYM0 && id < ID_SYM0 + NSYMBOLS)
 		return symbols[id - ID_SYM0].mac;
 	if (id >= ID_BREAK0 && id < ID_BREAK0 + NBREAKS)
@@ -697,6 +790,7 @@ void qc_menu_layout(QcAdd add, int titled)
 	for (i = 0; i < 4; i++)
 		add(NM_SUB, linenum_names[i], NULL, CHECKIT, ID_LINENUM0 + (unsigned long)i);
 	add(NM_ITEM, "Paragraph...", NULL, 0, ID_PARAGRAPH);
+	qx_menu_layout(add);
 	add(NM_ITEM, (const char *)NM_BARLABEL, NULL, 0, 0);
 	add(NM_ITEM, "Table", NULL, 0, 0);
 	add(NM_SUB, "Insert Rows Above", NULL, 0, ID_ROW_ABOVE);
@@ -710,6 +804,7 @@ void qc_menu_layout(QcAdd add, int titled)
 	add(NM_SUB, (const char *)NM_BARLABEL, NULL, 0, 0);
 	add(NM_SUB, "Merge Cells", NULL, 0, ID_MERGE);
 	add(NM_SUB, "Split Cells", NULL, 0, ID_SPLIT);
+	qx_menu_table(add);
 }
 
 /* Insert, Layout (unless layout_in_format), References (in Insert's menu when refs_in_insert), Review */
@@ -730,6 +825,7 @@ void qc_menus(QcAdd add, int refs_in_insert, int layout_in_format)
 	add(NM_ITEM, "Symbol", NULL, 0, 0);
 	for (i = 0; i < NSYMBOLS; i++)
 		add(NM_SUB, symbols[i].mac, NULL, 0, ID_SYM0 + (unsigned long)i);
+	qx_menu_insert(add);
 	if (!refs_in_insert) {
 		if (!layout_in_format)
 			qc_menu_layout(add, 1);
@@ -746,6 +842,7 @@ void qc_menus(QcAdd add, int refs_in_insert, int layout_in_format)
 	add(NM_ITEM, "Caption...", NULL, 0, ID_CAPTION);
 	add(NM_ITEM, "Bookmark...", NULL, 0, ID_BOOKMARK);
 	add(NM_ITEM, "Cross-reference...", NULL, 0, ID_XREF);
+	qx_menu_refs(add);
 	if (refs_in_insert && !layout_in_format)
 		qc_menu_layout(add, 1);
 	/* Review: proofing, comments and tracked changes */
@@ -765,4 +862,5 @@ void qc_menus(QcAdd add, int refs_in_insert, int layout_in_format)
 	add(NM_ITEM, "Reject Change", NULL, 0, ID_REJECT);
 	add(NM_ITEM, "Accept All Changes", NULL, 0, ID_ACCEPTALL);
 	add(NM_ITEM, "Reject All Changes", NULL, 0, ID_REJECTALL);
+	qx_menu_review(add);
 }
