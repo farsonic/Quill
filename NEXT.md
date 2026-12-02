@@ -8,6 +8,25 @@ The full gap list, with every WordCraft command marked ✅/🟨/⬜/➖ and evid
 How work packages plug in (id blocks, wp_*.c files, hooks, lang rows, tests, file formats) is at the top
 of `amiga/wphooks.h` and in "WP0 conventions" at the end of the gap document.
 
+## WordCraft sync of 2026-12-02 (branch `wcsync-1202`, on top of `octavo-gaps`)
+
+`docs/wordcraft-gap.md` compared again with WordCraft's `main` at `e862c6a` (426 commits after `22a73d9`, each
+looked at; four reviewers' notes went commit by commit through layout, formats, editing, Compare and the rest).
+The catalogue's only new command, Review › Delete All Resolved Comments, is in on the Amiga (Delete is now a split
+button with Delete All Comments in Document and Delete All Resolved Comments) and in Octavo's Review menu. Of the
+fidelity changes, the gap document's "(new 2026-12)" lines say what Quill already did, what the branch added
+(about thirty: see its header and tests/test_wpsync.c, 2756 tests now) and what is still open. Every core change
+reaches both front ends; front-end changes were made in both where both have the command (Delete All, Word
+Count, Backspace's format, Return on a picture, the table of contents' caret, a second index, Save As's folder).
+
+Not verified here: the Amiga build (no vbcc or NDK in this container: amiga/ changes are read, not compiled;
+Octavo builds and its core is the same). On an Amiga check: Review's Delete split button and its list, the
+Borders presets on selected cells, Word Count's second button, Manage Styles opening on the caret's style, the
+Read Mode table clamp. Still open from this sync (larger): hidden paragraph marks, tracked paragraph marks in
+Compare and editing, pasting tables into tables, justified lines shrinking spaces (needs the compatibility mode
+kept), widows in balanced columns, turned text in at-least rows, the frame preset shape, a content control's own
+rPr, smart quotes in Replace with, custom.dic, Compare of notes by their references, TIFF, Hindi.
+
 ## Octavo's gaps closed (branch `octavo-gaps` off `mac-port`, 2 December 2026)
 
 docs/mac.md has each part ("Printing", "Several documents", "The rest of the ribbon", "Smaller gaps closed")

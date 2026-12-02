@@ -728,6 +728,26 @@ wrote them as "Octavo Preferences" (type `pref`, creator `OCTV`), deleting the o
 word.docx found nothing; with "Speling" typed in a heading it asked about it with Spelling, Spieling
 and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 
+## WordCraft sync of 2 December 2026
+
+Octavo shares Quill's core, so every core change of the sync with WordCraft `e862c6a` (docs/wordcraft-gap.md,
+"(new 2026-12)") is in it: keep-with-next rules, hanging spaces, percentage cell widths, w:cs bold, a missing
+font's altName, settings kept, PDF revision colours, arrowheads, HTML/Markdown lists, Compare of pictures,
+paragraph styles resetting direct formatting, new cells' language, pasted text boxes, pictures fitting their
+column, and the rest. In Octavo's own interface:
+
+- Review › Delete All Comments in Document and Delete All Resolved Comments (`ID_X_DELALLCOMM`, `ID_X_DELRESCOMM`).
+- Review › Word Count gives characters too, says whether text boxes, footnotes and endnotes are counted, and has a
+  button to count the other way; the choice is kept in Octavo Preferences (`wcnotes`).
+- Delete over one character: typing goes on in its format. Return with a picture selected leaves it; Shift-Return
+  puts the line break in front of it.
+- References › Table of Contents leaves the caret after the new table; Insert Index says so when the document's
+  index is in a text box, header or footer.
+- File › Save As... opens in the folder the document came from or was last saved to.
+- A recipient list too big for Octavo is refused with the reason.
+
+Built with `make -f Makefile.mac`; these were not run in the testbed this time.
+
 ## Not done yet
 
 - **Windows**: at most six documents at once (each window keeps a page drawn, 1.4 MB at 100%).

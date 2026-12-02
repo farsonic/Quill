@@ -4,12 +4,14 @@ WordCraft (github.com/storytold/wordcraft, the Rust word processor, MIT OR Apach
 
 **Brought up to date on 2026-11-18** against WordCraft's `main` at commit `22a73d9` (2026-11-17 21:31 UTC; the 2026-10-29 list was made from `aadb077`), after the 110 pull requests merged in between (artcraft-sync report quill-2026-11-18). Its catalogue grew by two commands (Home › Font › Emphasis Mark `format.emphasisMark`, Layout › Page Setup › Fit One Page `layout.fitOnePage`, now 522), and its ribbon by ten that are not in the catalogue: Home › Paragraph Tools (nine `para.*` commands, #5043) and View › Markdown Source (`view.markdownSource`); View Side by Side and Synchronous Scrolling, listed before as ones WordCraft lacked, it now has (#322). These twelve new lines are marked `(new 2026-11)` below; section 2 gained the features of the same pull requests (marked the same way). Branch `wcsync` added to Quill: Paragraph Tools, Fit One Page, View Side by Side and Synchronous Scrolling, screen paper colours, removing documents from the recent list, RTF comments, line numbers in the Line Number style.
 
+**Brought up to date on 2026-12-02** against WordCraft's `main` at commit `e862c6a` (2026-12-02; 426 commits after `22a73d9`, reviewed commit by commit: its tests read for the exact behaviour, Quill's code read and, where cheap, tried). The catalogue grew by two commands, both in Review › Comments › Delete (#7818): Delete All Comments in Document (Quill had it) and Delete All Resolved Comments (added). Its ribbon otherwise moved onto WordCraft's own UI framework (#7101) with no other new commands; `edit.pasteNestedTable` and `shape.size`/`shape.rotation` joined its engine. Most of the rest is Word fidelity in layout, formats and editing, marked `(new 2026-12)` in section 2. Branch `wcsync-1202` (on top of `octavo-gaps`, so the Amiga and the Mac version, Octavo, share every core change) added: Delete All Resolved Comments (both front ends), keep-with-next rules at section ends and before tables, hanging spaces stopped at the margin, Read Mode tables kept in the column, ODT header room, picture lines in multiple spacing, percentage cell widths, w:cs bold and italic, a missing font drawn in its altName, settings kept (proofing marks hidden, zoom), PAGEREF's missing-bookmark error, SEQ in deletions, PDF revision colours and marks, arrowheads, HTML/Markdown lists counting on, Compare of replaced pictures, oversized lists refused, Word Count with text boxes and notes (both), paragraph styles resetting direct formatting, Backspace keeping its character's format and Return keeping a selected picture (both), new cells' language and font, pasted text boxes made copies, the table of contents leaving the caret after it and no second index (both), borders on selected cells, pictures fitting their column, Manage Styles on the caret's style, and Octavo's Save As starting in the document's folder. Tests: tests/test_wpsync.c (and a few in test_wp5.c, test_wp28b.c).
+
 Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing · ➖ left out on purpose (printing, as Quill exports PDF; ARexx/MCP/control protocols and macros; anything needing a network or cloud service), or WordCraft doesn't have it either (its catalogue lists 15 commands it hasn't built; they are ➖ here too). `[WPn]` after a missing item names the work package below that closes it.
 
 ## Summary
 
-- **Ribbon commands:** 543 in WordCraft (its catalogue, the Zotero and Help tabs plus the Paragraph Tools and Markdown Source of its ribbon), 515 of them applicable to Quill. Quill has **512** (✅), **3** partly (🟨) and lacks **0** (⬜); 28 are ➖. So Quill covers 99% of the applicable commands fully and 100% at least in part.
-- **Beyond the ribbon (section 2):** 162 features: ✅ 87, 🟨 40, ⬜ 16, ➖ 19 (2026-11: nine added from WordCraft's new work).
+- **Ribbon commands:** 545 in WordCraft (its catalogue, the Zotero and Help tabs plus the Paragraph Tools and Markdown Source of its ribbon), 517 of them applicable to Quill. Quill has **514** (✅), **3** partly (🟨) and lacks **0** (⬜); 28 are ➖. So Quill covers 99% of the applicable commands fully and 100% at least in part.
+- **Beyond the ribbon (section 2):** 210 features: ✅ 115, 🟨 50, ⬜ 25, ➖ 20 (2026-11: nine added from WordCraft's new work; 2026-12: 48 lines from its work since `22a73d9`, marked `(new 2026-12)`).
 - **Strongest:** Home (formatting, lists, styles), Table Layout, Header & Footer, Layout, Design, the views and the core editing keys.
 - **Missing whole:** nothing: every ribbon tab is covered (References, Mailings and Developer since WP2, WP3, WP4 and WP16). No ribbon command is missing any more (Drawing Canvas and Markdown Source were the last, 2026-11).
 - **Biggest risks for documents people send:** OLE objects and VML-only pictures; .doc files' pictures and text boxes (WP28d reads text, formatting, tables, notes, headers and fields, WP28e bookmarks and comments).
@@ -27,7 +29,7 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 | Layout | 23 | 23 | 0 | 0 | 0 |
 | References | 25 | 24 | 0 | 0 | 1 |
 | Mailings | 23 | 22 | 0 | 0 | 1 |
-| Review | 31 | 28 | 1 | 0 | 2 |
+| Review | 33 | 30 | 1 | 0 | 2 |
 | View | 30 | 28 | 0 | 0 | 2 |
 | Read Mode | 3 | 2 | 0 | 0 | 1 |
 | Developer | 11 | 11 | 0 | 0 | 0 |
@@ -44,22 +46,22 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 | Chart Design | 5 | 5 | 0 | 0 | 0 |
 | Editing | 41 | 41 | 0 | 0 | 0 |
 | Tools | 7 | 7 | 0 | 0 | 0 |
-| **All** | **543** | **512** | **3** | **0** | **28** |
+| **All** | **545** | **514** | **3** | **0** | **28** |
 
 | Area | ✅ | 🟨 | ⬜ | ➖ |
 |---|---|---|---|---|
-| 2.1 File formats | 11 | 4 | 1 | 3 |
-| 2.2 DOCX features | 17 | 13 | 7 | 1 |
-| 2.3 Layout | 21 | 2 | 3 | 0 |
-| 2.4 Editing | 18 | 9 | 3 | 7 |
-| 2.5 Interface: panes, toolbars and the window | 16 | 2 | 1 | 3 |
+| 2.1 File formats | 14 | 5 | 1 | 3 |
+| 2.2 DOCX features | 23 | 14 | 8 | 1 |
+| 2.3 Layout | 28 | 3 | 7 | 0 |
+| 2.4 Editing | 26 | 14 | 5 | 7 |
+| 2.5 Interface: panes, toolbars and the window | 20 | 3 | 1 | 4 |
 | 2.6 The Options dialog | 1 | 7 | 0 | 1 |
 | 2.7 Keyboard shortcuts | 3 | 0 | 1 | 0 |
-| 2.8 Interface and proofing languages | 0 | 3 | 0 | 1 |
+| 2.8 Interface and proofing languages | 0 | 4 | 2 | 1 |
 | 2.9 Zotero | 0 | 0 | 0 | 1 |
 | 2.10 Control protocol, MCP, command line, scripting | 0 | 0 | 0 | 1 |
 | 2.11 Network and cloud features (left out on purpose) | 0 | 0 | 0 | 1 |
-| **All** | **87** | **40** | **16** | **19** |
+| **All** | **115** | **50** | **25** | **20** |
 
 ## Work packages
 
@@ -473,7 +475,7 @@ The tab fits 640 pixels in all five languages: Start Mail Merge, Preview Results
 - ✅ Finish & Merge (Finish) `mailings.finish` — WP4: Edit Individual Documents (all, current record, from-to) makes a new document with each record from a new page (a section each, as Word; merge fields replaced by their text, other fields kept), Merge to PDF writes one PDF or one for each record named from a column (core/mergepdf.c); Print Documents and Send Email ➖ [WP4]
 - ➖ Print Documents (Finish) `mailings.printDocuments` — printing left out on purpose (merging to a new document or PDF is part of Finish & Merge)
 
-### Review (31: ✅ 28 · 🟨 1 · ⬜ 0 · ➖ 2)
+### Review (33: ✅ 30 · 🟨 1 · ⬜ 0 · ➖ 2)
 
 - ✅ Spelling & Grammar (Proofing) `review.spelling` — `ID_SPELL`/F7: the Spelling and Grammar window (amiga/wp_proof.c `wp8_spelling()`): each word by its own language's dictionary, English grammar by core/grammar.c, Ignore Once/All, Add, Change, Change All, AutoCorrect, grammar and style switches [WP8]
 - ✅ Thesaurus (Proofing) `review.thesaurus` — Review > Proofing and Shift-F7: the Thesaurus window (meanings, synonyms, look up, insert), core/thesaurus.c with dict/th_en.dat (WordNet); Synonyms on the right-click menu [WP8]
@@ -484,7 +486,9 @@ The tab fits 640 pixels in all five languages: Start Mail Merge, Preview Results
 - ➖ Translate (Language) `review.translate` — needs an online service; WordCraft doesn't have it either
 - ✅ Language (Language) `review.language` — Review > Language: Set Proofing Language (the Language window, amiga/wp_proflang.c) and Do Not Check Spelling or Grammar; a language on each run (`CharFmt.lang`, `w:lang` read and written), Hunspell dictionaries from the Dict drawer [WP31]
 - ✅ New Comment (Comments) `review.newComment` — `ID_COMMENT`
-- ✅ Delete (Comments) `review.deleteComment` — `ID_DELCOMMENT`
+- ✅ Delete (Comments) `review.deleteComment` — `ID_DELCOMMENT`; (2026-12) a split button `ID_DELCOMMENTDD` whose list has Delete, Delete All Comments in Document and Delete All Resolved Comments, as WordCraft's (#7818)
+- ✅ Delete All Comments in Document (Comments) `review.deleteComment {all}` — (new 2026-12, #7818) Quill had it: `ID_RV_DELALL`, Review menu › Comments › Delete All Comments, now also in Delete's list; `rv_delete_all_comments()`. Octavo: Review › Delete All Comments in Document (`ID_X_DELALLCOMM`) [WP5]
+- ✅ Delete All Resolved Comments (Comments) `review.deleteComment {resolved}` — (new 2026-12, #7818) `ID_RV_DELRES` (Delete's list and the Review menu), core/review.c `rv_delete_resolved_comments()`: each resolved comment with the replies below it, the open ones kept, one undo step; Octavo: Review › Delete All Resolved Comments (`ID_X_DELRESCOMM`). Tests: tests/test_wp5.c "delete resolved" [WP5]
 - ✅ Previous (Comments) `review.previousComment` — `ID_PREVCOMMENT`
 - ✅ Next (Comments) `review.nextComment` — `ID_NEXTCOMMENT`
 - ✅ Show Comments (Comments) `review.comments` — `ID_SHOWCOMMENTS`
@@ -806,6 +810,11 @@ Same marks as above. WordCraft's side comes from its docs (file-format-parity.md
 - 🟨 **Picture formats for Insert › Picture** — Quill: PNG and JPEG (baseline, progressive, CMYK; core/image.c); WP17: GIF, BMP and IFF ILBM (EHB, HAM6/8, deep, PBM; readers from Easel in core/picfmt.c), GIF and BMP saved as they are, ILBM as PNG. Not yet: WebP, WMF and EMF (WordCraft has them).
 - ➖ **.json document model** — WordCraft's format for agents (control protocol, left out on purpose).
 
+- ✅ **HTML and Markdown lists that go on counting** — (new 2026-12, c6d71b82) a numbered list interrupted by a paragraph (an item's later paragraphs, an ODT list item's) goes on counting: `<ol start="N">` and Markdown's `N.` (core/html.c, core/markdown.c `list_before()`). Test: test_wpsync.c `list_resumed`.
+- ✅ **ODT header and footer bands** — (new 2026-12, #5806) a header as tall as the page leaves the text half an inch: the smaller band whole, the other what is left (core/odt.c `master_page()`). Test: test_wp28b.c.
+- 🟨 **TIFF pictures** — (new 2026-12, #6704) WordCraft reads strip TIFF; Quill doesn't (PNG, JPEG, GIF, BMP, ILBM).
+- ✅ **Oversized lists refused, not cut** — (new 2026-12, #4053) Insert Spreadsheet refuses more than 4,000 rows or 64 columns and says which (core/tblquick.c `tbl_csv_refused`); a recipient list over 100,000 records or 256 fields is refused while it is read (core/mergedata.c `md_refused`), with a message on the Amiga and in Octavo. Test: test_wpsync.c `big_lists`.
+
 ### 2.2 DOCX features
 
 - 🟨 **Run and paragraph properties, styles, numbering, sections** — Quill reads and writes the common set (core/docx.c). Complex-script properties (`w:rtl`, `w:cs`, `w:szCs`, `w:bCs`, `w:iCs`, the `w:cs` font) and East Asian font slots (`w:eastAsia`, `w:hint`) ✅ (WP27). Missing: every `ST_NumberFormat` beyond decimal/letters/roman (`NF_` in doc.h), indents in characters, more than 8 tab stops a paragraph (`ParaFmt.tabs[8]`), hidden, emboss, imprint, outline, shadow, underline colour, `w:outlineLvl`.
@@ -847,6 +856,15 @@ Same marks as above. WordCraft's side comes from its docs (file-format-parity.md
 - ✅ **Document defaults (`w:docDefaults`)** — read and written (docx.c `pPrDefault`/`rPrDefault`).
 - 🟨 **Preserving what isn't modelled** — WordCraft keeps unknown parts, settings and custom XML through a save; Quill writes only what it models, so anything else in a file is dropped on save (it warns about tables, pictures, notes and comments it couldn't read, not about content controls, charts' data or settings). Fields are kept since WP1.
 
+- ✅ **Complex-script bold and italic (`w:cs`)** — (new 2026-12, #4852) a run marked `w:cs` is bold and italic only by `w:bCs`/`w:iCs` (a doubled one kept as its own value); right-to-left text without `w:cs` still borrows `w:b`/`w:i` (core/intl.c `intl_look`, core/docx_intl.c). Built-in styles already wrote the pairs (cbf93700 etc.). Test: test_wpsync.c `cs_bold`.
+- ✅ **Font table `w:altName` and `w:family`** — (new 2026-12, #2702) word/fontTable.xml read (`Doc.falts`); a font Quill neither has nor stands in for by name is drawn in its altName, else a roman family in a serif face (core/layout.c `lay_face`). The table isn't written back. Test: test_wpsync.c `font_alt`.
+- ✅ **Settings kept: hidden proofing marks, zoom** — (new 2026-12, 4c913ffd, 7fa77df5) `w:hideSpellingErrors`, `w:hideGrammaticalErrors` (the Amiga view hides its squiggles then) and `w:zoom` (percent, bestFit/fullPage/textFit) read and written; the mail-merge data source's relationship was kept already. Test: test_wpsync.c `settings_kept`.
+- ✅ **Percentage cell widths (`w:tcW w:type="pct"`)** — (new 2026-12, 5bf3ffb9) each column takes its largest one-column cell's percentage, a merged cell's share goes to the columns under it without one, past 100% left to right, against `w:tblW` or the grid; a grid within rounding, or any cell in twips, keeps the grid (core/docx.c `parse_table_body`). Test: test_wpsync.c `pct_widths`.
+- ⬜ **Frame preset shape (`prst="frame"`)** — (new 2026-12, 8d257954) read as a rectangle and saved as one; adjust values (`a:avLst`) not kept.
+- ✅ **Text boxes in nested, hyperlinked groups** — (new 2026-12, 1f6cf160, 3c8a1eeb) survive an edit; shape ids are numbered afresh on each save. `a:hlinkClick` on shapes is not kept (separate gap).
+- ✅ **Tracked changes dated in local time** — (new 2026-12, #6851) Quill stamps new changes with the Amiga's local DateStamp (Octavo: the Mac's clock), as Word reads `w:date`.
+- 🟨 **Date pictures** — (new 2026-12, c2cb17cb) quoted literals, a bare `a` and `hh` are right; a doubled quote inside quotes isn't a literal apostrophe.
+
 ### 2.3 Layout
 
 - ✅ **Justification** — `AL_JUSTIFY`.
@@ -875,6 +893,19 @@ Same marks as above. WordCraft's side comes from its docs (file-format-parity.md
 - ⬜ **Character effects in layout and drawing** — hidden text (and showing it with marks), outline/shadow/emboss/engrave, enclosed characters, WordArt transforms.
 - ✅ **Equations, charts, SmartArt drawn on the page** — charts and SmartArt ✅ [WP15a] (see 2.2); equations ✅ (WP14a: TeX build-up rules with Quill's fonts, glyphs the fonts lack drawn as outlines or from look-alike glyphs, growing delimiters, radicals, braces and arrows drawn; inline equations in the line, display ones on lines of their own as their justification says; on screen from the fonts' outlines, in PDFs as text or outlines).
 - ✅ **Metric-compatible fonts** — Liberation, Carlito, Caladea measured from their TrueType metrics, as WordCraft does (WordCraft also ships its own substitutes for more families).
+
+- ✅ **Keep with next at a section's end** — (new 2026-12, #6835) means nothing when the next section starts a new page (no page holding only that paragraph) (core/layout.c paginate). Test: test_wpsync.c `keepnext_sections`.
+- ✅ **A paragraph kept with a table** — (new 2026-12, 3d04c471, fe1cecbb, ee424da3) needs its own space after, the table's heading rows and the least the first row can start in (all of it if it can't split). Test: test_wpsync.c `keep_with_table`.
+- ✅ **Hanging spaces stop at the margin** — (new 2026-12, #6434) trailing spaces' boxes end at the margin, so no selection, squiggle or caret past it (core/layout.c `layout_para`). Test: test_wpsync.c `hanging_spaces`.
+- ✅ **Picture lines in multiple spacing** — (new 2026-12, ace8f18c) a line of pictures alone: the picture and (multiple − 1) mark heights, no descent; with text: the text's descent and leading (Quill did that already). 🟨 the leading may not yet run into the bottom margin at a page's foot (c7bb6f6d). Test: test_wpsync.c `picture_line`.
+- ✅ **Read Mode keeps tables in its column** — (new 2026-12, #8020) a negatively indented or too wide table moved inside the reflowed column (`Layout.reading`, core/layout.c `table_x`). Test: test_wpsync.c `reading_tables`.
+- ✅ **Arrowheads** — (new 2026-12, #6767) a thick line stops inside its head (`shape_arrow_stop`: PDF, Amiga view, wrap outline); a short line's head is no longer than the line. Arrowhead kinds and sizes aren't modelled (one head). Test: test_wpsync.c `arrows`.
+- ✅ **Floating pictures over later paragraphs' shading, closed border corners, a row of hyphens wrapping, rows split across pages, page-anchored frames in cells, line breaks in URLs, header logos in older documents, index numbering lookups** — (new 2026-12: ff0d3270, 7831216b, 05fe5c05, f44b2e41, f438ec29, 6574fedb/26b805a4, e15a3f98, 303c80a2) checked: Quill already lays these out as WordCraft now does.
+- 🟨 **Justified lines with tabs** — (new 2026-12, #5847) the stretch is only after the last tab, as WordCraft's; Word 2013's shrinking of spaces to fit more text on a justified line isn't done (needs the compatibility mode kept: Quill reads it but doesn't store it).
+- ⬜ **Hidden paragraph marks** — (new 2026-12, #3986) a paragraph whose mark is hidden (Word's style separator) should run on one line with the next; Quill lays it out alone.
+- ⬜ **Widows and orphans in balanced columns** — (new 2026-12, #6828) balancing before a continuous break shares lines by height only.
+- ⬜ **A paragraph of only a page break that doesn't fit** — (new 2026-12, #3198) Word moves it (a blank page); Quill turns it into a page break before the next paragraph.
+- ⬜ **Turned text in at-least and merged rows** — (new 2026-12, c37ee263, 07e4b515) wraps to the row's least height in Word; Quill uses the exact height or no limit.
 
 ### 2.4 Editing
 
@@ -916,6 +947,22 @@ Same marks as above. WordCraft's side comes from its docs (file-format-parity.md
 - ✅ **Spike, Go Back, Extend Selection (F8), column (block) selection, Alt+X** — WP12 (amiga/wp_find.c): Spike and Insert Spike (Ctrl-F3, Ctrl-Shift-F3), Go Back (Shift-F5), Extend Selection (F8, Shift-F8 shrinks), Column Selection (Ctrl-Shift-F8, `fx_block`), Toggle Unicode Character (Ctrl-X: Alt types characters on the Amiga); see the Editing tab.
 - 🟨 **Right-click menus** — Quill (`ID_CTXPICK`): misspelled word, picture/shape/group, text (with table Insert/Delete/Merge/Split/Properties), link, field (Update Field, Edit Field, Toggle Field Codes: WP1). Synonyms ✅ (WP8, with grammar suggestions and an AutoCorrect submenu). Missing against WordCraft: Paste options on the text menu, table of contents menu (Update, Remove), picture menu's Change Picture, Reset Picture, Insert Caption, table menu's Distribute, AutoFit, Text Direction and Insert Caption, equation menu. (the equation menu has Edit Equation... since WP14a)
 
+- ✅ **A paragraph style resets direct formatting** — (new 2026-12, #5947) each of bold, italic, underline, strike, double strike, caps, small caps, font, size, colour, spacing, position and the relief effects set directly on at least half of the first paragraph (its mark counted as one) goes to the new style's look; highlight, super/subscript, scale, shading, borders, underline colour, language and character styles stay (core/doc.c `doc_apply_style`, both front ends). 🟨 a selection inside one paragraph decides by the whole paragraph, and complex-script and East Asian fonts stay. Test: test_wpsync.c `style_resets`.
+- ✅ **Typing after Backspace keeps the deleted character's format** — (new 2026-12, #6518) one ordinary character's (not a link's, a change's, an object's, a note reference's): core/doc.c `doc_carry_fmt`, Amiga and Octavo. Test: test_wpsync.c `backspace_carry`.
+- ✅ **Return with a picture selected** — (new 2026-12, #4126) leaves it be; Shift-Return puts the line break in front of it with the picture still selected (`doc_sel_picture`, both front ends; a text box unchanged). Test: test_wpsync.c `picture_selected`.
+- ✅ **New table cells** — (new 2026-12, #6013, #6326) a new table's cells in the text's language; a new row's in the row's font and size, not its link (core/table.c). Test: test_wpsync.c `table_cells`.
+- ✅ **Pasted text boxes** — (new 2026-12, #5859) a text box, shape or group pasted in its own document is a copy of its own (core/doc.c `paste_runs`). Test: test_wpsync.c `textbox_paste`.
+- 🟨 **Pictures fit where they go** — (new 2026-12, #5428) a new picture is scaled to its cell, its indents and now its section's text column (`sect_column_width`, both front ends); a picture pasted from another document isn't scaled. Test: test_wpsync.c `picture_room`.
+- 🟨 **Home › Borders on selected cells** — (new 2026-12, #7874) whole cells selected: the lines go on the cells (all, outside, inside, none, one edge) through `tbl_borders` (Amiga, amiga/main.c `border_preset`); one edge isn't toggled off yet.
+- ✅ **Table of contents: the caret after it** — (new 2026-12, a552c4bd, 1a86fd08) after a new one the caret goes to the paragraph after it (one added at the document's end or before a table), both front ends (`toc_exists`). Test: test_wpsync.c `toc_caret`.
+- ✅ **No second index** — (new 2026-12, #3670) Insert Index finds one in a text box, header or footer and says so (`refs_block_elsewhere`, both front ends). Test: test_wpsync.c `index_elsewhere`.
+- ✅ **Change to level 1-9, Paragraph's Special box, indents in points, Left/Right into equations, linked headers' sections, citations of the source just edited, Accept/Reject All keeping referenced revisions** — (new 2026-12: 0f30f776, 32b4ab57, f28896ac, #4138, #3639, #7443, #8129) checked: Quill already does these.
+- ⬜ **Copy and paste of tables into tables** — (new 2026-12, #5906, #6742) Quill pastes a copied table's text, not its cells; pasting into a table doesn't insert rows or overwrite cells.
+- 🟨 **A content control's chosen entry or date** — (new 2026-12, 60785247) takes the content's format without the placeholder style; the control's own `w:sdtPr/w:rPr` isn't applied yet.
+- ⬜ **Smart quotes in Replace with** — (new 2026-12, 1b75d8df) a quote typed in Replace with isn't curled.
+- 🟨 **Format Shape: line cap and dash kinds** — (new 2026-12, #5896) Quill has No/Solid/Dotted/Dashed/Double, weight, colour, size, rotation, vertical alignment and text direction; Word's line caps and other dash kinds aren't kept.
+- 🟨 **Paragraph spacing presets** — (new 2026-12, #1913) Quill sets Normal's spacing; WordCraft also sets every built-in paragraph style's (to be checked against Word).
+
 ### 2.5 Interface: panes, toolbars and the window
 
 - ✅ **Ribbon with contextual tabs, split buttons, galleries, bubble help** — amiga/ribbon.c. (Quill also has an Amiga menu bar, and a Header & Footer and an Edit Text contextual tab where WordCraft puts those tools on Insert.)
@@ -940,6 +987,13 @@ Same marks as above. WordCraft's side comes from its docs (file-format-parity.md
 - ✅ **Interface text size** — Normal/Large (WordCraft has a size scale).
 - ➖ **Caret animation** — WordCraft's gliding caret is cosmetic and costly on a 68040.
 - ➖ **"Make default for Word documents"** — OS registration; on the Amiga the installer's icons cover it.
+
+- ✅ **Word Count with text boxes and notes** — (new 2026-12, #7941, #8139) Word's "Include textboxes, footnotes and endnotes": `doc_count()`; Amiga and Octavo say which they counted, with a button to count the other way, the choice kept in the preferences. Test: test_wpsync.c `word_count_extra`.
+- ✅ **Manage Styles on the caret's style** — (new 2026-12, 13f5e970) (amiga/wp_styles.c `open_manage`).
+- ✅ **Save As in the document's folder** — (new 2026-12, #4143) the Amiga's ASL requester started there already; Octavo's Standard File dialog now does (SFSaveDisk/CurDirStore from the reply kept with the document).
+- ✅ **Copy with a bare caret beside an object** — (new 2026-12, ca8feb71) disabled, as Cut (Quill: `RB_SELECTION`).
+- 🟨 **A picture too large to decode** — (new 2026-12, 73b999ec) Quill draws a crossed box without saying why.
+- ➖ **Window controls, title-bar search, egui and screen-reader plumbing** — (2026-12) WordCraft's own interface port (#7101) and AccessKit announcements; nothing in them for Quill's MUI or Mac interfaces.
 
 ### 2.6 The Options dialog
 
@@ -970,6 +1024,10 @@ WordCraft binds 126 commands to keys (counted from the `.key(...)` of every `Com
 - 🟨 **Menus follow the language change only after a restart** — README 0.2 (WordCraft changes everything at once).
 - ➖ **Language packs** — (new 2026-11, CP4.3-CP4.5) WordCraft downloads and installs proofing packs (Options › Language packs, the missing-pack bar); Quill takes dictionaries put in its Dict drawer (WP31) and has no network features. SCOWL 2026 for English (#5205): Quill's British English list is an older SCOWL build (core/spell.c).
 - 🟨 **Proofing languages** — Quill (WP31): a language on each run (`w:lang`, its eastAsia and bidi kept; `w:noProof`), the Language window, the status bar showing the caret's language; British English built in and any Hunspell dictionary (.aff/.dic: SET, FLAG char/long/num/UTF-8, AF, PFX/SFX with conditions, cross products, two suffixes, NEEDAFFIX, FORBIDDENWORD, KEEPCASE, ONLYINCOMPOUND, compounds with COMPOUNDFLAG/BEGIN/MIDDLE/END, TRY/REP suggestions; checked against LibreOffice's en_US, de_DE_frami, es_ES, it_IT, pt_PT, nl_NL and pl_PL); hyphenation for eight languages. WordCraft: the same Hunspell idea, grammar rules per language and Russian/Turkish hyphenation, which Quill lacks (grammar is English only).
+
+- ⬜ **Hindi interface** — (new 2026-12, 5ad1c48b) WordCraft's 28th interface language. Quill's interface is Latin-1 (Amiga screen fonts, MUI text); Devanagari needs shaping and fonts Quill lacks (WP30).
+- ⬜ **Freestanding custom.dic user dictionaries** — (new 2026-12, #5840) WordCraft takes a chosen custom.dic (UTF-16 or UTF-8, its encoding kept); Quill's user words are its own Quill.words file.
+- 🟨 **Latin text in right-to-left lines** — (new 2026-12, #2150) combining marks and explicit embeddings already right (plain UAX #9); "برای مثال 2-naphthol" style runs (Latin with digits and punctuation kept together) not yet.
 
 ### 2.9 Zotero
 
