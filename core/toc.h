@@ -17,6 +17,8 @@ int  toc_para(Doc *d, const Para *p);
    memory. An old table (a run of "toc N" paragraphs without the field) becomes the field. *again is
    always 0 now (the numbers follow the pages by themselves) */
 int  doc_toc(Doc *d, Layout *L, Pos *at, int *again);
+/* is there a table of contents (doc_toc would update it rather than insert one) */
+int  toc_exists(Doc *d);
 /* the table of contents taken out, its title too (one undo step); *at (if given) where it was.
    0 if there is none */
 int  doc_toc_remove(Doc *d, Pos *at);

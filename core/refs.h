@@ -101,6 +101,9 @@ enum { BK_NONE, BK_TOC, BK_TOF, BK_INDEX, BK_TOA };
 int  refs_block_kind(const char *code);       /* BK_ (BK_TOF: a TOC with \c or \a, a table of figures) */
 /* the next block field of kind (BK_NONE: any) from paragraph from on: its record, its marks; -1 none */
 int  refs_block_find(Doc *d, int kind, u32 from, Pos *st, Pos *en);
+/* is there a block of this kind (BK_) outside the body: in a text box, a header or a footer (so a
+   second one is not inserted: WordCraft #3670) */
+int  refs_block_elsewhere(Doc *d, int kind);
 /* the block field whose marks are st..en made afresh (L: laid out, for the index's and
    authorities' pages; leader: LEAD_ for the entries' tab, -1 as they had it). One undo step;
    *en (if given) moved to its new end mark. 0 if it couldn't be */

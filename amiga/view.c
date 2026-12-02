@@ -3358,15 +3358,17 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     break;
   case CMD_TOC: {
     /* page numbers move as the table grows: done again (one undo step) until they settle */
-    int again = 0, n = 0;
+    int again = 0, n = 0, isnew = !toc_exists(doc), done = 0;
     Pos at = sel_lo(d);
     Layout *pl;
     doc_begin(doc, d->caret);
     do {
       if (!(pl = paged_layout(d)) || !doc_toc(doc, pl, &at, &again)) { if (!n) DisplayBeep(NULL); break; }
+      done = 1;
     } while (again && ++n < 3);
     doc_end(doc, d->caret);
-    d->caret = d->anchor = pos_clamp(doc, d->caret);
+    /* (WordCraft a552c4bd) a new table: the caret after it, not in its title */
+    d->caret = d->anchor = pos_clamp(doc, isnew && done ? at : d->caret);
     break; }
   case CMD_NEXTNOTE: {
     /* from the caret on, wrapping round once */

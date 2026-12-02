@@ -148,4 +148,5 @@ W = [
 ("Use passim", "Passim verwenden", "Utiliser passim", "Usar passim", "Usa passim"),
 ("Keep original formatting", "Originalformatierung beibehalten", "Conserver la mise en forme d'origine", "Mantener formato original", "Mantieni formattazione originale"),
 ("Mar_k Citation...", "Zitat _markieren...", "_Marquer citation...", "_Marcar cita...", "Se_gna citazione..."),
+("The document already has an index, in a text box, header or footer: update it there.", "Das Dokument enthält bereits einen Index in einem Textfeld, einer Kopf- oder Fußzeile: aktualisieren Sie ihn dort.", "Le document contient déjà un index, dans une zone de texte, un en-tête ou un pied de page : mettez-le à jour là.", "El documento ya tiene un índice, en un cuadro de texto, un encabezado o un pie de página: actualícelo allí.", "Il documento contiene già un indice, in una casella di testo, un'intestazione o un piè di pagina: aggiornalo lì."),
 ]

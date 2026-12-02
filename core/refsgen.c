@@ -40,6 +40,30 @@ int refs_block_find(Doc *d, int kind, u32 from, Pos *st, Pos *en)
   }
   return -1;
 }
+/* (WordCraft #3670) a block of this kind in a story: a text box's, a header's or a footer's */
+static int story_has(Doc *d, const Story *s, int kind)
+{
+  u32 pi, o;
+  if (!s) return 0;
+  for (pi = 0; pi < s->np; pi++) {
+    Para *q = s->p[pi];
+    for (o = ri_next_mark(q, 0); o < q->len; o = ri_next_mark(q, o + 4)) {
+      int k;
+      if (IS_FSTART(q->t + o) && (k = fmark_index(q->t + o)) < d->nfields && refs_block_kind(d->fields[k].code) == kind) return 1;
+    }
+  }
+  return 0;
+}
+int refs_block_elsewhere(Doc *d, int kind)
+{
+  int i, k;
+  if (d->edit.kind) return 0;               /* (a story being edited is in the body's place) */
+  for (i = 0; i < d->nimages; i++) if (story_has(d, d->images[i].text, kind)) return 1;
+  for (k = 0; k < HF_N; k++) if (story_has(d, &d->hdr[k], kind) || story_has(d, &d->ftr[k], kind)) return 1;
+  for (i = 0; i < d->nsects; i++)
+    if (d->sects[i].hf) for (k = 0; k < 2 * HF_N; k++) if (story_has(d, &d->sects[i].hf[k], kind)) return 1;
+  return 0;
+}
 int refs_mark_field(const Doc *d, int k)
 {
   char nm[8];

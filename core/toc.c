@@ -59,9 +59,28 @@ int doc_toc(Doc *d, Layout *L, Pos *at, int *again)
     return r;
   }
   w = at ? *at : doc_start(d);
+  doc_begin(d, w);
   r = refs_block_insert(d, &w, d->finfo && d->finfo->toccode ? d->finfo->toccode : def_code, refs_word(refs_lang, RW_CONTENTS), L, -1) >= 0;
+  /* (WordCraft a552c4bd, 1a86fd08) a paragraph after the table for the caret, where it would end the document
+     or a table follows it: the caret goes there, past the table, not into its title */
+  if (r && (w.para + 1 >= d->np || in_table(&d->p[w.para + 1]->pf))) {
+    ParaFmt pf = d->styles[0].pf;
+    Para *np;
+    pf.style = 0;
+    if ((np = para_new(&pf, &d->styles[0].cf))) {
+      Pos e = w;
+      doc_replace(d, w.para + 1, 0, &np, 1, e);          /* (taken over even on failure) */
+    }
+  }
+  doc_end(d, w);
   if (at && r) { at->para = w.para + 1 < d->np ? w.para + 1 : w.para; at->off = 0; }
   return r;
+}
+int toc_exists(Doc *d)
+{
+  Pos st, en;
+  u32 a, b;
+  return refs_block_find(d, BK_TOC, 0, &st, &en) >= 0 || old_table(d, &a, &b);
 }
 /* see toc.h: the TOC field with its paragraphs and title, or the old run of "toc N" paragraphs */
 int doc_toc_remove(Doc *d, Pos *at)

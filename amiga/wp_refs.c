@@ -176,6 +176,11 @@ static void put_block(int kind, const char *code, const char *title, int leader,
   int found = -1;
   sel(&lo, &hi);
   c = lo;
+  /* (WordCraft #3670) not a second index beside one in a text box, header or footer */
+  if (kind == BK_INDEX && refs_block_find(d, kind, 0, &st, &en) < 0 && refs_block_elsewhere(d, kind)) {
+    wp_ask("_OK", "%s", tr("The document already has an index, in a text box, header or footer: update it there."));
+    return;
+  }
   while (refs_block_find(d, kind, from, &st, &en) >= 0) {
     char a[64];
     const char *cd = d->fields[fmark_index(d->p[st.para]->t + st.off)].code;

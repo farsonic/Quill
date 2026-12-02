@@ -1491,6 +1491,7 @@
   { { "Use passim", "Passim verwenden", "Utiliser passim", "Usar passim", "Usa passim" } },
   { { "Keep original formatting", "Originalformatierung beibehalten", "Conserver la mise en forme d'origine", "Mantener formato original", "Mantieni formattazione originale" } },
   { { "Mar_k Citation...", "Zitat _markieren...", "_Marquer citation...", "_Marcar cita...", "Se_gna citazione..." } },
+  { { "The document already has an index, in a text box, header or footer: update it there.", "Das Dokument enth\344lt bereits einen Index in einem Textfeld, einer Kopf- oder Fu\337zeile: aktualisieren Sie ihn dort.", "Le document contient d\351j\340 un index, dans une zone de texte, un en-t\352te ou un pied de page : mettez-le \340 jour l\340.", "El documento ya tiene un \355ndice, en un cuadro de texto, un encabezado o un pie de p\341gina: actual\355celo all\355.", "Il documento contiene gi\340 un indice, in una casella di testo, un'intestazione o un pi\350 di pagina: aggiornalo l\354." } },
 /* ---- end WP2 */
 /* ---- begin WP3 (tools/lang/wp3.py) */
   { { "Citations & Bibliography", "Zitate und Literaturverzeichnis", "Citations et bibliographie", "Citas y bibliograf\355a", "Citazioni e bibliografia" } },

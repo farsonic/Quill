@@ -12,6 +12,9 @@
 #include "../core/layout.h"
 #include "../core/table.h"
 #include "../core/proflang.h"
+#include "../core/toc.h"
+#include "../core/refs.h"
+#include "../core/field.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -152,8 +155,42 @@ static void textbox_paste(void)
   doc_free(d);
 }
 
+/* WordCraft a552c4bd, 1a86fd08: after a new table of contents the caret is past it */
+static void toc_caret(void)
+{
+  Doc *d = doc_new();
+  Layout *L = lay_new(d, &fs);
+  Pos at = P(0, 0), st, en;
+  int again;
+  lay_update(L);
+  ok("sync toc: inserted in an empty document", !toc_exists(d) && doc_toc(d, L, &at, &again) && toc_exists(d));
+  ok("sync toc: the caret on a paragraph after it (WordCraft a552c4bd)", refs_block_find(d, BK_TOC, 0, &st, &en) >= 0 && at.para > en.para && at.para < d->np && !in_table(&d->p[at.para]->pf));
+  doc_undo(d, &at);
+  ok("sync toc: one undo step", d->np == 1 && d->p[0]->len == 0 && !toc_exists(d));
+  lay_free(L); doc_free(d);
+}
+
+/* WordCraft #3670: an index in a text box is found, so a second one isn't put in */
+static void index_elsewhere(void)
+{
+  Doc *d = doc_new();
+  int k = doc_add_shape(d, -1, 3000, 2000), f;
+  char m[8];
+  Story *s = d->images[k].text;
+  ok("sync index: none anywhere", !refs_block_elsewhere(d, BK_INDEX));
+  if (s && !s->np && (s->p = (Para **)malloc(sizeof(Para *)))) { s->p[0] = para_new(&d->styles[0].pf, &d->styles[0].cf); s->np = 1; }   /* (a new box's story is empty) */
+  if (!s || !s->np) { ok("sync index: the text box has a story", 0); doc_free(d); return; }
+  f = field_new(d, " INDEX \\c \"2\" ", 0);
+  fmark_utf8(m, f, 0); para_append(s->p[0], m, 4, &s->p[0]->r[0].f);
+  fmark_utf8(m, f, 1); para_append(s->p[0], m, 4, &s->p[0]->r[0].f);
+  ok("sync index: one in a text box is found (WordCraft #3670)", f >= 0 && refs_block_elsewhere(d, BK_INDEX) && !refs_block_elsewhere(d, BK_TOA));
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  index_elsewhere();
+  toc_caret();
   table_cells();
   textbox_paste();
   reading_tables();

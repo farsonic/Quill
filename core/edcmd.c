@@ -331,10 +331,11 @@ u32 ec_replace_all(Doc *d, ESel *s, const char *what, const char *with, unsigned
 int ec_toc(Doc *d, struct Layout *L, ESel *s)
 {
   Pos at = es_lo(s);
-  int again = 0, ok;
+  int again = 0, ok, isnew = !toc_exists(d);
   lay_update(L);
   ok = doc_toc(d, L, &at, &again);
-  s->caret = s->anchor = pos_clamp(d, s->caret);
+  /* (WordCraft a552c4bd) a new table: the caret after it, not in its title */
+  s->caret = s->anchor = pos_clamp(d, isnew && ok ? at : s->caret);
   return ok;
 }
 

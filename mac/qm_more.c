@@ -739,6 +739,11 @@ static void mark_toa(void)
 static void put_block(int kind, const char *code)
 {
 	Pos st, en, c = sel_lo();
+	/* (WordCraft #3670) not a second index beside one in a text box, header or footer */
+	if (kind == BK_INDEX && refs_block_find(qd.doc, kind, 0, &st, &en) < 0 && refs_block_elsewhere(qd.doc, kind)) {
+		qm_alert(QA_NOTE, "The document already has an index, in a text box, header or footer: update it there.", NULL);
+		return;
+	}
 	doc_begin(qd.doc, c);
 	if (refs_block_find(qd.doc, kind, 0, &st, &en) >= 0) {
 		refs_block_update(qd.doc, st, NULL, qd.lay, 1);
