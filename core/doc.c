@@ -1014,26 +1014,69 @@ int doc_para_format(Doc *d, u32 pa, u32 pb, unsigned mask, const ParaFmt *val)
   close_auto(d);
   return 1;
 }
+/* (WordCraft #5947) the direct character formatting applying a paragraph style resets, as Word
+   does: each of these fields set directly (unlike the old style's look, or the run's character
+   style's) on at least half of the first paragraph's characters, its mark counted as one. Word keeps
+   highlight, superscript and subscript, scale, shading, borders, the underline's colour, language,
+   no-proof and the character style whatever they cover */
+static int cf_same(const CharFmt *a, const CharFmt *b, unsigned f);
+static const CharFmt *run_base(const Doc *d, const CharFmt *c, const CharFmt *pstyle, unsigned f)
+{
+  int cs = c->cstyle;
+  if (cs && cs < d->nstyles && d->styles[cs].type == ST_CHAR && (d->styles[cs].ecmask & f)) return &d->styles[cs].cf;
+  return pstyle;
+}
+static const unsigned reset_fl[] = { CM_BOLD, CM_ITALIC, CM_UNDERLINE, CM_UL, CM_STRIKE, CM_DSTRIKE, CM_CAPS, CM_SMALLCAPS, CM_FONT, CM_SIZE, CM_COLOR, CM_SPACING, CM_POSITION, CM_FX2 };
+#define fl reset_fl
+static unsigned reset_mask(const Doc *d, const Para *p, const CharFmt *pstyle)
+{
+  u32 cnt[sizeof fl / sizeof fl[0]], total = 1, r, o, from = 0;
+  unsigned m = 0, i;
+  memset(cnt, 0, sizeof cnt);
+  for (r = 0; r < p->nr; r++) {
+    u32 n = 0;
+    for (o = from; o < p->r[r].end; o++) if (((u8)p->t[o] & 0xC0) != 0x80) n++;   /* (characters, not bytes) */
+    from = p->r[r].end;
+    total += n;
+    for (i = 0; i < sizeof fl / sizeof fl[0]; i++) if (!cf_same(&p->r[r].f, run_base(d, &p->r[r].f, pstyle, fl[i]), fl[i])) cnt[i] += n;
+  }
+  for (i = 0; i < sizeof fl / sizeof fl[0]; i++) {     /* the mark: the last run's look */
+    const CharFmt *mk = p->nr ? &p->r[p->nr - 1].f : NULL;
+    if (mk && !cf_same(mk, run_base(d, mk, pstyle, fl[i]), fl[i])) cnt[i]++;
+    if (cnt[i] * 2 >= total) m |= fl[i];
+  }
+  return m;
+}
+#undef fl
 /* see doc.h. The paragraph's formatting becomes the style's, except its table cell, section break
    and drop cap, which stay. One undo step; 0 if style isn't a paragraph style */
 int doc_apply_style(Doc *d, u32 pa, u32 pb, int style)
 {
   u32 i, k;
+  unsigned reset;
   if (style < 0 || style >= d->nstyles || d->styles[style].type != ST_PARA) return 0;
   if (!prot_style_ok(d, style)) return 0;        /* (WP7: a locked style while formatting is limited) */
   if (pa > pb) { u32 t = pa; pa = pb; pb = t; }
   if (pb >= d->np) pb = d->np - 1;
   if (pa > pb || !rec(d, pa, pb - pa + 1, para_pos(pa))) { close_auto(d); return 0; }
+  reset = reset_mask(d, d->p[pa], &d->styles[d->p[pa]->pf.style < d->nstyles ? d->p[pa]->pf.style : 0].cf);
   for (i = pa; i <= pb; i++) {
     Para *p = d->p[i];
     const Style *os = &d->styles[p->pf.style < d->nstyles ? p->pf.style : 0], *ns = &d->styles[style];
-    /* the text: the old style's look becomes the new one's (character styles and direct formatting stay) */
+    /* the text: the old style's look becomes the new one's (character styles and direct formatting
+       stay, but for what most of the first paragraph had directly: WordCraft #5947) */
     for (k = 0; k < p->nr; k++) {
       CharFmt *c = &p->r[k].f;
       int cs = c->cstyle;
       const CharFmt *csf = cs && cs < d->nstyles && d->styles[cs].type == ST_CHAR ? &d->styles[cs].cf : NULL;
-      unsigned em = csf ? d->styles[cs].ecmask : 0;
+      unsigned em = csf ? d->styles[cs].ecmask : 0, j;
       restyle_run(c, &os->cf, &ns->cf, csf, em, csf, em);
+      for (j = 0; j < sizeof reset_fl / sizeof reset_fl[0]; j++)
+        if (reset & reset_fl[j]) {
+          unsigned f = reset_fl[j];
+          const CharFmt *n = run_base(d, c, &ns->cf, f);
+          if (f <= CM_CAPS) c->flags = (u8)((c->flags & ~f) | (n->flags & f)); else cf_apply(c, f, n);
+        }
     }
     para_normalise(p);
     {

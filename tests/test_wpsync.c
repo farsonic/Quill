@@ -446,8 +446,32 @@ static void picture_line(void)
   lay_free(L); doc_free(d);
 }
 
+/* WordCraft #5947: a paragraph style resets direct formatting most of the paragraph has, keeps the rest */
+static void style_resets(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  int h1 = doc_style(d, "Heading1");
+  doc_insert(d, &a, "All bold here\nOne bold word", 27, NULL);
+  d->p[0]->r[0].f.flags |= CF_STRIKE;                      /* the whole first paragraph, and its mark */
+  d->p[0]->r[0].f.hl = HL_ON | 0xFFFF00;                   /* highlight stays whatever it covers */
+  {
+    CharFmt b = d->p[1]->r[0].f;
+    b.flags |= CF_STRIKE;
+    doc_format(d, P(1, 4), P(1, 8), CM_STRIKE, &b);
+  }
+  if (h1 < 0) h1 = doc_style(d, "heading 1");
+  ok("sync style reset: Heading 1 found", h1 > 0);
+  doc_apply_style(d, 0, 0, h1);
+  ok("sync style reset: strike on the whole paragraph goes (WordCraft #5947), highlight stays", !(d->p[0]->r[0].f.flags & CF_STRIKE) && d->p[0]->r[0].f.hl == (HL_ON | 0xFFFF00));
+  doc_apply_style(d, 1, 1, h1);
+  ok("sync style reset: one struck word in a paragraph stays struck", (para_fmt_at(d->p[1], 5)->flags & CF_STRIKE) && !(para_fmt_at(d->p[1], 1)->flags & CF_STRIKE));
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  style_resets();
   picture_line();
   keep_with_table();
   picture_room();
