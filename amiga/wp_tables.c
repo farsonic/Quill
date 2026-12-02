@@ -453,6 +453,8 @@ static void spreadsheet(void)
   if (!(data = file_read(path, &n))) { wp_ask("_OK", "%s can't be read.", path); return; }
   if (at.para >= d->np) at = doc_start(d);
   if (tbl_from_csv(d, &at, (const char *)data, n, table_room(d, at.para))) wp21_changed(at);
+  else if (tbl_csv_refused == TQ_ROWS) wp_ask("_OK", "%s has more than 4,000 rows: a table can't hold them all.", path);
+  else if (tbl_csv_refused == TQ_COLS) wp_ask("_OK", "%s has more than 64 columns: a table can't hold them all.", path);
   else wp_ask("_OK", "%s has no table in it (or a table can't go here).", path);
   free(data);
 }

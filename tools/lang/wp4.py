@@ -331,4 +331,7 @@ W = [
 ("Phonetic Guide for Last Name", "Phonetischer Nachname", "Guide phonétique (nom)", "Guía fonética de los apellidos", "Guida fonetica cognome"),
 ("Address 3", "Adresse 3", "Adresse 3", "Dirección 3", "Indirizzo 3"),
 ("Department", "Abteilung", "Service", "Departamento", "Reparto"),
+("The list has more than 100,000 recipients: Quill can't take it.", "Die Liste hat mehr als 100.000 Empfänger: Quill kann sie nicht übernehmen.", "La liste compte plus de 100 000 destinataires : Quill ne peut pas la prendre.", "La lista tiene más de 100.000 destinatarios: Quill no puede usarla.", "L'elenco ha più di 100.000 destinatari: Quill non può usarlo."),
+("The list has more than 256 columns: Quill can't take it.", "Die Liste hat mehr als 256 Spalten: Quill kann sie nicht übernehmen.", "La liste compte plus de 256 colonnes : Quill ne peut pas la prendre.", "La lista tiene más de 256 columnas: Quill no puede usarla.", "L'elenco ha più di 256 colonne: Quill non può usarlo."),
+("The file has no recipients.", "Die Datei enthält keine Empfänger.", "Le fichier ne contient aucun destinataire.", "El archivo no tiene destinatarios.", "Il file non contiene destinatari."),
 ]

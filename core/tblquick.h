@@ -27,7 +27,10 @@ int month_days(int year, int month);
 /* CSV text (n bytes; UTF-8, or Latin-1 if it isn't valid UTF-8) as a table width twips wide: fields
    separated by commas, semicolons or tabs (whichever the first line has most of outside quotes),
    "quoted" fields may hold separators, line ends and "" for a quote. Numbers are set to the right.
-   At most MAX_COLS columns and 4000 rows */
+   At most MAX_COLS columns and 4000 rows: more is refused (0, tbl_csv_refused saying which), not cut
+   short (WordCraft #4053) */
 int tbl_from_csv(Doc *d, Pos *at, const char *csv, size_t n, i32 width);
+enum { TQ_OK, TQ_ROWS, TQ_COLS };
+extern int tbl_csv_refused;                       /* why the last tbl_from_csv refused: TQ_ */
 
 #endif

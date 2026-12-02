@@ -108,4 +108,6 @@ W = [
 ("Point", "Punkt", "Point", "Punto", "Punto"),
 ("Needed", "Benötigt", "Nécessaire", "Necesario", "Necessari"),
 ("Subheading", "Unterüberschrift", "Sous-titre", "Subtítulo", "Sottotitolo"),
+("%s has more than 4,000 rows: a table can't hold them all.", "%s hat mehr als 4.000 Zeilen: Eine Tabelle kann sie nicht alle aufnehmen.", "%s compte plus de 4 000 lignes : un tableau ne peut pas toutes les contenir.", "%s tiene más de 4.000 filas: una tabla no puede contenerlas todas.", "%s ha più di 4.000 righe: una tabella non può contenerle tutte."),
+("%s has more than 64 columns: a table can't hold them all.", "%s hat mehr als 64 Spalten: Eine Tabelle kann sie nicht alle aufnehmen.", "%s compte plus de 64 colonnes : un tableau ne peut pas toutes les contenir.", "%s tiene más de 64 columnas: una tabla no puede contenerlas todas.", "%s ha più di 64 colonne: una tabella non può contenerle tutte."),
 ]

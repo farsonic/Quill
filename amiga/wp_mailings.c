@@ -1298,7 +1298,7 @@ static void select_existing(void)
   set(wp_app(), MUIA_Application_Sleep, TRUE);
   md = md_load_file(path, err, sizeof err);
   set(wp_app(), MUIA_Application_Sleep, FALSE);
-  if (!md) { wp_ask("OK", "%s", err); return; }
+  if (!md) { wp_ask("OK", "%s", tr(err)); return; }
   snprintf(m->src, sizeof m->src, "%s", path);
   m->dtype[0] = 0; m->connect[0] = 0;
   dot = strrchr(path, '.');

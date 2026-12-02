@@ -18,6 +18,8 @@
 #include "../core/pdf.h"
 #include "../core/review.h"
 #include "../core/compare.h"
+#include "../core/tblquick.h"
+#include "../core/merge.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -317,8 +319,38 @@ static void compare_pictures(void)
   doc_free(a); doc_free(b); doc_free(c);
 }
 
+/* WordCraft #4053: lists too big are refused, not cut short */
+static void big_lists(void)
+{
+  Buf b;
+  Doc *d = doc_new();
+  Pos at = P(0, 0);
+  MergeData *m;
+  int i;
+  buf_init(&b);
+  for (i = 0; i < 70; i++) buf_adds(&b, "x,");
+  buf_adds(&b, "x\n");
+  ok("sync csv: a table of more than 64 columns refused", !tbl_from_csv(d, &at, b.data, b.len, 9000) && tbl_csv_refused == TQ_COLS && d->np == 1);
+  b.len = 0;
+  for (i = 0; i < 4001; i++) buf_adds(&b, "a,b\n");
+  ok("sync csv: a table of more than 4000 rows refused", !tbl_from_csv(d, &at, b.data, b.len, 9000) && tbl_csv_refused == TQ_ROWS && d->np == 1);
+  b.len = 0;
+  for (i = 0; i < 300; i++) buf_adds(&b, "f,");
+  buf_adds(&b, "f\n");
+  m = md_load_text((const u8 *)b.data, b.len);
+  ok("sync recipients: more than 256 fields refused while read", !m && md_refused == MDR_COLS);
+  md_free(m);
+  b.len = 0;
+  buf_adds(&b, "Name,Town\nAnn,Leeds\n");
+  m = md_load_text((const u8 *)b.data, b.len);
+  ok("sync recipients: a small list still read", m && m->nrows == 1 && md_refused == MDR_OK);
+  md_free(m);
+  buf_free(&b); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  big_lists();
   compare_pictures();
   list_resumed();
   arrows();

@@ -1920,6 +1920,9 @@
   { { "Phonetic Guide for First Name", "Phonetischer Vorname", "Guide phon\351tique (pr\351nom)", "Gu\355a fon\351tica del nombre", "Guida fonetica nome" } },
   { { "Phonetic Guide for Last Name", "Phonetischer Nachname", "Guide phon\351tique (nom)", "Gu\355a fon\351tica de los apellidos", "Guida fonetica cognome" } },
   { { "Address 3", "Adresse 3", "Adresse 3", "Direcci\363n 3", "Indirizzo 3" } },
+  { { "The list has more than 100,000 recipients: Quill can't take it.", "Die Liste hat mehr als 100.000 Empf\344nger: Quill kann sie nicht \374bernehmen.", "La liste compte plus de 100 000 destinataires : Quill ne peut pas la prendre.", "La lista tiene m\341s de 100.000 destinatarios: Quill no puede usarla.", "L'elenco ha pi\371 di 100.000 destinatari: Quill non pu\362 usarlo." } },
+  { { "The list has more than 256 columns: Quill can't take it.", "Die Liste hat mehr als 256 Spalten: Quill kann sie nicht \374bernehmen.", "La liste compte plus de 256 colonnes : Quill ne peut pas la prendre.", "La lista tiene m\341s de 256 columnas: Quill no puede usarla.", "L'elenco ha pi\371 di 256 colonne: Quill non pu\362 usarlo." } },
+  { { "The file has no recipients.", "Die Datei enth\344lt keine Empf\344nger.", "Le fichier ne contient aucun destinataire.", "El archivo no tiene destinatarios.", "Il file non contiene destinatari." } },
 /* ---- end WP4 */
 /* ---- begin WP5 (tools/lang/wp5.py) */
   { { "Simple Markup", "Einfaches Markup", "Marques simples", "Marcas simples", "Revisioni semplici" } },
@@ -3732,6 +3735,8 @@
   { { "Point", "Punkt", "Point", "Punto", "Punto" } },
   { { "Needed", "Ben\366tigt", "N\351cessaire", "Necesario", "Necessari" } },
   { { "Subheading", "Unter\374berschrift", "Sous-titre", "Subt\355tulo", "Sottotitolo" } },
+  { { "%s has more than 4,000 rows: a table can't hold them all.", "%s hat mehr als 4.000 Zeilen: Eine Tabelle kann sie nicht alle aufnehmen.", "%s compte plus de 4 000 lignes : un tableau ne peut pas toutes les contenir.", "%s tiene m\341s de 4.000 filas: una tabla no puede contenerlas todas.", "%s ha pi\371 di 4.000 righe: una tabella non pu\362 contenerle tutte." } },
+  { { "%s has more than 64 columns: a table can't hold them all.", "%s hat mehr als 64 Spalten: Eine Tabelle kann sie nicht alle aufnehmen.", "%s compte plus de 64 colonnes : un tableau ne peut pas toutes les contenir.", "%s tiene m\341s de 64 columnas: una tabla no puede contenerlas todas.", "%s ha pi\371 di 64 colonne: una tabella non pu\362 contenerle tutte." } },
 /* ---- end WP21a */
 /* ---- begin WP21b (tools/lang/wp21b.py) */
   { { "Click the line between two cells to merge them (Esc when done)", "Die Linie zwischen zwei Zellen anklicken, um sie zu verbinden (Esc: fertig)", "Cliquer sur le trait entre deux cellules pour les fusionner (\311chap : termin\351)", "Haga clic en la l\355nea entre dos celdas para combinarlas (Esc: terminar)", "Fai clic sulla linea tra due celle per unirle (Esc: fine)" } },

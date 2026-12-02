@@ -851,7 +851,7 @@ static void compare(void)
 	rev = doc_load_file(path, &lost, err, sizeof err);
 	if (!rev) {
 		set_watch_cursor(0);
-		qm_alert(QA_STOP, "%s couldn't be read.", path);
+		qm_alert(QA_STOP, "%s", tr(err));
 		return;
 	}
 	compare_defaults(&o);

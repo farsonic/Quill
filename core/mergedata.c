@@ -162,6 +162,7 @@ static char *as_utf8(const u8 *d, size_t n, size_t *outn)
   *outn = b.len - 1;
   return buf_take(&b);
 }
+int md_refused;
 MergeData *md_load_text(const u8 *data, size_t len)
 {
   size_t n, i;
@@ -171,6 +172,7 @@ MergeData *md_load_text(const u8 *data, size_t len)
   char **cells = NULL;
   int ncells = 0, ccap = 0;
   Buf f;
+  md_refused = MDR_OK;
   if (!s) return NULL;
   /* the delimiter: the commonest of tab, ';' and ',' on the first line (outside quotes) */
   for (i = 0; i < n && (q || (s[i] != '\n' && s[i] != '\r')); i++) {
@@ -195,6 +197,8 @@ MergeData *md_load_text(const u8 *data, size_t len)
     else if (c == '\r' || c == '\n') { endf = endr = 1; if (c == '\r' && i + 1 < n && s[i + 1] == '\n') i++; }
     else buf_addc(&f, c);
     if (endf) {
+      /* (WordCraft #4053) refused while it is read, not cut short (nor all of it held in memory) */
+      if (ncells >= MD_MAXCOLS) { md_refused = MDR_COLS; goto oom; }
       if (ncells == ccap) {
         char **nc = (char **)realloc(cells, (size_t)(ccap = ccap ? ccap * 2 : 16) * sizeof(char *));
         if (!nc) goto oom;
@@ -215,7 +219,8 @@ MergeData *md_load_text(const u8 *data, size_t len)
         }
       } else if (!blank) {
         while (ncells > m->ncols) if (md_add_col(m, NULL) < 0) goto oom;
-        { const char *rc[MD_MAXCOLS]; for (j = 0; j < m->ncols; j++) rc[j] = j < ncells ? cells[j] : ""; if (md_add_row(m, rc) < 0) break; }
+        if (m->nrows >= MD_MAXROWS) { md_refused = MDR_ROWS; goto oom; }
+        { const char *rc[MD_MAXCOLS]; for (j = 0; j < m->ncols; j++) rc[j] = j < ncells ? cells[j] : ""; if (md_add_row(m, rc) < 0) goto oom; }
       }
       for (j = 0; j < ncells; j++) free(cells[j]);
       ncells = 0;
@@ -605,7 +610,8 @@ MergeData *md_load_file(const char *path, char *err, size_t errcap)
   } else if (n >= 8 && data[0] == 0xD0 && data[1] == 0xCF) snprintf(err, errcap, "Old Excel (.xls) and Access files can't be read: save the list as .xlsx or CSV.");
   else {
     m = md_load_text(data, n);
-    if (!m) snprintf(err, errcap, "The file has no recipients.");
+    if (!m) snprintf(err, errcap, "%s", md_refused == MDR_ROWS ? "The list has more than 100,000 recipients: Quill can't take it." :
+                                         md_refused == MDR_COLS ? "The list has more than 256 columns: Quill can't take it." : "The file has no recipients.");
   }
   free(data);
   return m;

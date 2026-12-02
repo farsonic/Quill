@@ -236,6 +236,7 @@ static int numeric(const char *s)
   return digits > 0 && dots <= 3;
 }
 typedef struct { char **f; int n, cap; } Row;
+int tbl_csv_refused;
 int tbl_from_csv(Doc *d, Pos *at, const char *csv, size_t n, i32 width)
 {
   char *text = NULL;
@@ -265,7 +266,9 @@ int tbl_from_csv(Doc *d, Pos *at, const char *csv, size_t n, i32 width)
   }
   buf_init(&fb);
   i = 0;
-  while (i < n && nrows < 4000) {
+  tbl_csv_refused = TQ_OK;
+  while (i < n) {
+    if (nrows >= 4000) { tbl_csv_refused = TQ_ROWS; goto done; }    /* (refused, not cut: WordCraft #4053) */
     Row row;
     int endrow = 0;
     memset(&row, 0, sizeof row);
@@ -312,7 +315,7 @@ int tbl_from_csv(Doc *d, Pos *at, const char *csv, size_t n, i32 width)
     goto done;
   }
   if (!nrows) goto done;
-  if (ncols > MAX_COLS) ncols = MAX_COLS;
+  if (ncols > MAX_COLS) { tbl_csv_refused = TQ_COLS; goto done; }
   doc_begin(d, *at);
   if (tbl_insert(d, at, nrows, ncols, width)) {
     Pos in = *at;

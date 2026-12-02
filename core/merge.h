@@ -49,6 +49,10 @@ int  md_col(const MergeData *m, const char *name);       /* by name (case and '_
    sheet); a .docx (its first table). md_load: by the file's first bytes, else its name. NULL (err says
    why) if it can't be read */
 MergeData *md_load_text(const u8 *data, size_t len);
+/* why md_load_text last gave NULL: MDR_ROWS more than 100,000 records, MDR_COLS more than 256 fields
+   in a record (refused while read, not cut short: WordCraft #4053), else MDR_OK */
+enum { MDR_OK, MDR_ROWS, MDR_COLS };
+extern int md_refused;
 MergeData *md_load_xlsx(const u8 *data, size_t len, char *err, size_t errcap);
 MergeData *md_load_docx(const u8 *data, size_t len, char *err, size_t errcap);
 MergeData *md_load_file(const char *path, char *err, size_t errcap);
