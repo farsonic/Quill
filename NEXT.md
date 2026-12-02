@@ -15,7 +15,7 @@ looked at; four reviewers' notes went commit by commit through layout, formats, 
 The catalogue's only new command, Review › Delete All Resolved Comments, is in on the Amiga (Delete is now a split
 button with Delete All Comments in Document and Delete All Resolved Comments) and in Octavo's Review menu. Of the
 fidelity changes, the gap document's "(new 2026-12)" lines say what Quill already did, what the branch added
-(about thirty: see its header and tests/test_wpsync.c, 2756 tests now) and what is still open. Every core change
+(about thirty: see its header and tests/test_wpsync.c, 2754 tests now) and what is still open. Every core change
 reaches both front ends; front-end changes were made in both where both have the command (Delete All, Word
 Count, Backspace's format, Return on a picture, the table of contents' caret, a second index, Save As's folder).
 
