@@ -132,6 +132,7 @@ typedef struct Layout {
   int oom;
   i32 webw;                   /* web layout: 0 for pages; else one long page, text this wide (twips), no page breaks,
                                  headers, footers or footnotes */
+  u8 reading;                 /* reflowed Read Mode (with webw): tables kept inside the column (WordCraft #8020) */
   u32 laid;                   /* paragraphs laid out afresh by the last update (for tests and timing) */
   struct { u32 key; FaceSize *z; } fcache[64];      /* format -> metrics (font substitution is slow) */
   int nfcache;

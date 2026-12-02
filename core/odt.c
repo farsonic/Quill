@@ -2585,6 +2585,19 @@ static void master_page(R *r, int mi, PageSetup *pg, int *li_out)
   if (li < 0) return;
   *pg = r->pl[li].page;
   for (k = 0; k < HF_N; k++) { if (r->mp[mi].has[k]) hh = 1; if (r->mp[mi].has[HF_N + k]) ff = 1; }
+  {
+    /* (WordCraft #5806) the bands grow the margins only while the text keeps half an inch: the
+       smaller band whole, the other what is left */
+    i32 hb = hh && r->pl[li].hmin > 0 ? r->pl[li].hmin : 0, fb = ff && r->pl[li].fmin > 0 ? r->pl[li].fmin : 0;
+    i32 fit = pg->height - pg->top - pg->bottom - 720;
+    if (fit < 0) fit = 0;
+    if (hb + fb > fit) {
+      if (hb <= fb) { if (hb > fit) hb = fit; fb = fit - hb; }
+      else { if (fb > fit) fb = fit; hb = fit - fb; }
+      if (hh && r->pl[li].hmin > 0) r->pl[li].hmin = hb;
+      if (ff && r->pl[li].fmin > 0) r->pl[li].fmin = fb;
+    }
+  }
   if (hh && r->pl[li].hmin >= 0) { pg->header = pg->top; pg->top += r->pl[li].hmin; }
   else if (r->pl[li].hmin > 0 && r->pl[li].hmin < pg->top) pg->header = pg->top - r->pl[li].hmin;     /* (no header: Quill's distance) */
   else if (pg->top < pg->header) pg->header = pg->top / 2;

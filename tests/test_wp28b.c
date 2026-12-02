@@ -552,6 +552,19 @@ static void odt_details(void)
     doc_free(d);
   }
   {
+    /* (WordCraft #5806) a header as tall as the page leaves the text half an inch, the footer whole */
+    static const char *const styles = "<?xml version=\"1.0\"?><office:document-styles xmlns:office=\"o\" xmlns:text=\"t\" xmlns:style=\"s\" xmlns:fo=\"f\">"
+      "<office:automatic-styles><style:page-layout style:name=\"pm1\"><style:page-layout-properties fo:page-width=\"21cm\" fo:page-height=\"29.7cm\" fo:margin-top=\"1cm\" fo:margin-bottom=\"2cm\" "
+      "fo:margin-left=\"2cm\" fo:margin-right=\"2cm\"/><style:header-style><style:header-footer-properties fo:min-height=\"28cm\"/></style:header-style>"
+      "<style:footer-style><style:header-footer-properties fo:min-height=\"1cm\"/></style:footer-style></style:page-layout></office:automatic-styles>"
+      "<office:master-styles><style:master-page style:name=\"Standard\" style:page-layout-name=\"pm1\"><style:header><text:p>logo</text:p></style:header>"
+      "<style:footer><text:p>foot</text:p></style:footer></style:master-page></office:master-styles></office:document-styles>";
+    d = odt_str(C0 "<office:body><office:text><text:p>body</text:p></office:text></office:body></office:document-content>", styles, &lost);
+    ok("odt: a header as tall as the page leaves the text half an inch, the footer kept (WordCraft #5806)",
+       d && d->page.height - d->page.top - d->page.bottom >= 700 && d->page.height - d->page.top - d->page.bottom <= 740 && d->page.bottom >= 1134 + 560);
+    doc_free(d);
+  }
+  {
     /* MathML as other programs write it */
     static const char *const m = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mrow><mfrac><mi>a</mi><mn>2</mn></mfrac><msqrt><mi>x</mi></msqrt>"
       "<mroot><mi>y</mi><mn>3</mn></mroot><munderover><mo>&#x2211;</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover><msub><mi>x</mi><mi>i</mi></msub>"

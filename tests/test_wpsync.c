@@ -90,8 +90,27 @@ static void hanging_spaces(void)
   lay_free(L); doc_free(d); buf_free(&b);
 }
 
+/* WordCraft #8020: Read Mode's column holds a negatively indented table */
+static void reading_tables(void)
+{
+  Doc *d = mini("<w:tbl><w:tblPr><w:tblInd w:w=\"-1440\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/></w:tblGrid>"
+                "<w:tr><w:tc><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>");
+  Layout *L = lay_new(d, &fs);
+  i32 x0, x1;
+  L->webw = 5040;
+  lay_update(L);
+  x0 = L->ncells ? L->cells[0].x : 0;
+  L->reading = 1;
+  { u32 i; for (i = 0; i < L->npl; i++) L->pl[i].laid = 0; }
+  lay_update(L);
+  x1 = L->ncells ? L->cells[0].x : 0;
+  ok("sync read mode: a negatively indented table moved into the column", L->ncells && d->ntables && d->tables[0].indent < 0 && x1 == x0 - d->tables[0].indent);
+  lay_free(L); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  reading_tables();
   keepnext_sections();
   hanging_spaces();
 }

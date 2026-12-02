@@ -128,7 +128,10 @@ static void ww_prepare(struct Data *d)
   if (!L) return;
   if (ww_reflow(d)) L->webw = s->rd.col == 0 ? 5040 : 9360;      /* 3.5 and 6.5 inches */
   pct = (u16)(s && s->reading && s->rd.space ? 150 : 0);
-  if (pct != L->linepct) { L->linepct = pct; for (i = 0; i < L->npl; i++) L->pl[i].laid = 0; }
+  if (pct != L->linepct || (u8)ww_reflow(d) != L->reading) {
+    L->linepct = pct; L->reading = (u8)(ww_reflow(d) != 0);       /* (tables kept in the column: WordCraft #8020) */
+    for (i = 0; i < L->npl; i++) L->pl[i].laid = 0;
+  }
 }
 /* (get_pens, after it) Read Mode's sepia page */
 static void ww_pens(struct Data *d, Object *obj)

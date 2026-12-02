@@ -858,15 +858,19 @@ static i32 para_height(ParaLay *pl, u32 from, u32 to)
    alignment puts it */
 static const Table *flt_t;               /* WP21b: the floating table being placed, and its left edge */
 static i32 flt_x;
+static int lay_reading;      /* (the layout being made is reflowed Read Mode's) */
 static i32 table_x(const Table *t, i32 avail)
 {
-  i32 sum = 0;
+  i32 sum = 0, x;
   int k;
   if (t == flt_t) return flt_x;
   if (t->bidivisual) return intl_table_x(t, avail);        /* (WP27: a right-to-left table, from the right) */
-  if (!t->jc) return t->indent;
   for (k = 0; k < t->ncols; k++) sum += t->grid[k];
-  return t->jc == AL_CENTER ? (avail - sum) / 2 : avail - sum;
+  x = !t->jc ? t->indent : t->jc == AL_CENTER ? (avail - sum) / 2 : avail - sum;
+  /* (WordCraft #8020) Read Mode's column holds the table: one wider than it from its left edge,
+     else moved in so none of it is outside (a negative indent too) */
+  if (lay_reading) x = sum >= avail ? 0 : x < 0 ? 0 : x > avail - sum ? avail - sum : x;
+  return x;
 }
 /* a table cell's columns: its left edge from the text area's left (in a column avail wide), and its width */
 static void cell_geom(Doc *d, const ParaFmt *pf, i32 avail, i32 *x, i32 *w)
@@ -2764,6 +2768,7 @@ int lay_update_part(Layout *L, u32 budget)
   u32 notes = 0, enotes = 0, fshown = 0, eshown = 0;
   int ohead = 0, othid = 0;             /* (WP11) Outline view: the last heading's level; a table's first paragraph hidden */
   L->laid = 0;
+  lay_reading = L->reading && L->webw > 0;
   if (!(npl = (ParaLay *)calloc(d->np ? d->np : 1, sizeof(ParaLay)))) return 0;
   if (d->nlists && !(cnt = (u32 *)calloc((size_t)d->nlists * 9, sizeof(u32)))) { free(npl); return 0; }
   /* footnotes are numbered in the order the text refers to them */
