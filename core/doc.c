@@ -2144,10 +2144,13 @@ static int paste_runs(Doc *d, Para *q, const Fragment *f, const Para *s, const C
         if (IS_PIC(s->t + m) && mode != PASTE_TEXT) {
           int n = pic_index(s->t + m), j = frag_has_img(f, n);
           char ref[8];
-          if (!same && j >= 0) {
+          /* (WordCraft #5859) a text box, shape or group pasted in its own document is a copy of
+             its own (its text, size and place apart from the original's), as from another */
+          if (j >= 0 && (!same || f->imgs[j].kind != OBJ_PICTURE)) {
             if (imgmap[j] < 0) {
               Image im;
               if (!img_clone(&im, &f->imgs[j], 1)) return 0;     /* (its own copy) */
+              if (same) { im.fx.link = 0; im.fx.seq = 0; }            /* (not in the original's chain of linked boxes) */
               if ((imgmap[j] = doc_take_object(d, &im)) < 0) { img_release(&im); return 0; }
             }
             n = imgmap[j];

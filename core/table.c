@@ -98,8 +98,11 @@ static Para *empty_cell(Doc *d, u32 like, const Cell *c)
 {
   ParaFmt pf = d->p[like]->pf;
   if (cur && pf.outer.table == cur) memset(&pf.outer, 0, sizeof pf.outer);   /* a paragraph of the cell itself, not of a table in it */
+  CharFmt cf = d->p[like]->r[0].f;
   pf.cell = *c; pf.list = 0; pf.level = 0; pf.pagebreak = 0;
-  return para_new(&pf, &d->p[like]->r[0].f);
+  /* (WordCraft #6326: the row's font and size, not its link, revision or bookmark) */
+  cf.link = 0; cf.bmark = 0; cf.rev = REV_NONE; cf.rid = 0; cf.frev = 0; cf.move = 0;
+  return para_new(&pf, &cf);
 }
 /* put l in place of paragraphs [a, b) with doc_replace (one undo step) and free the list; the caret
    goes to the start of new paragraph at (clamped to the document's last paragraph). 0 if l ran out
@@ -128,9 +131,11 @@ static int tbl_insert_(Doc *d, Pos *at, int rows, int cols, i32 width)
   u32 idx;
   int r, k, id, ok;
   Cell outer;
+  CharFmt herecf;
   /* in a cell: a table nested in it (one level deep) */
   if (rows < 1 || cols < 1 || cols > MAX_COLS || rows > 32767 || at->para >= d->np || is_nested(&d->p[at->para]->pf)) return 0;
   outer = d->p[at->para]->pf.cell;
+  herecf = *para_fmt_before(d->p[at->para], at->off);
   memset(&t, 0, sizeof t);
   t.ncols = (u8)cols; t.marl = t.marr = 108;
   t.tstyle = (u8)tstyle_use_builtin(d, 0);           /* Table Grid, as Word's new tables */
@@ -148,12 +153,20 @@ static int tbl_insert_(Doc *d, Pos *at, int rows, int cols, i32 width)
   for (k = 0; k < 4; k++) c.bcolor[k] = COLOR_AUTO;
   pf = d->styles[0].pf; pf.style = 0;
   pf.outer = outer;
-  for (r = 0; r < rows; r++)
-    for (k = 0; k < cols; k++) {
-      c.row = (u16)r; c.col = (u8)k;
-      pf.cell = c;
-      pl_add(&l, para_new(&pf, &d->styles[0].cf));
-    }
+  {
+    /* (WordCraft #6013) the cells in the language of the text the table goes in */
+    CharFmt cf = d->styles[0].cf;
+    if (herecf.lang) cf.lang = herecf.lang;
+    if (herecf.langea) cf.langea = herecf.langea;
+    if (herecf.langbidi) cf.langbidi = herecf.langbidi;
+    cf.noproof = herecf.noproof;
+    for (r = 0; r < rows; r++)
+      for (k = 0; k < cols; k++) {
+        c.row = (u16)r; c.col = (u8)k;
+        pf.cell = c;
+        pl_add(&l, para_new(&pf, &cf));
+      }
+  }
   /* a paragraph after it: at the document's end, or in the cell (Word ends a cell with one) */
   if (outer.table ? !(idx < d->np && !is_nested(&d->p[idx]->pf) && same_cell(&d->p[idx]->pf, &d->p[at->para]->pf)) : idx >= d->np) {
     pf.cell = outer; memset(&pf.outer, 0, sizeof pf.outer);

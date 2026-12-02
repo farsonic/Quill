@@ -10,6 +10,8 @@
 #include "testutil.h"
 #include "../core/zip.h"
 #include "../core/layout.h"
+#include "../core/table.h"
+#include "../core/proflang.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -108,8 +110,52 @@ static void reading_tables(void)
   lay_free(L); doc_free(d);
 }
 
+/* WordCraft #6326, #6013: new cells take the row's font (not its link) and the text's language */
+static void table_cells(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0), c;
+  CharFmt *f;
+  doc_insert(d, &a, "Bonjour", 7, NULL);
+  doc_set_lang(d, P(0, 0), P(0, 7), 1234, 0);
+  a = P(0, 7);
+  ok("sync table: inserted", tbl_insert(d, &a, 1, 2, 8000));
+  f = para_fmt_at(d->p[1], 0);
+  ok("sync table: the new cells in the text's language (WordCraft #6013)", in_table(&d->p[1]->pf) && f->lang == 1234);
+  /* a bold, linked first cell: a row below it takes bold, not the link */
+  c = P(1, 0);
+  doc_insert(d, &c, "x", 1, NULL);
+  d->p[1]->r[0].f.flags |= CF_BOLD; d->p[1]->r[0].f.size = 32; d->p[1]->r[0].f.link = 1;
+  c = P(1, 0);
+  ok("sync table: a row inserted", tbl_row_insert(d, &c, 1));
+  f = &d->p[c.para]->r[0].f;
+  ok("sync table: the new row's cells keep the row's font, not its link (WordCraft #6326)", (f->flags & CF_BOLD) && f->size == 32 && !f->link);
+  doc_free(d);
+}
+
+/* WordCraft #5859: a text box pasted in its own document is a box of its own */
+static void textbox_paste(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  int k = doc_add_shape(d, -1, 2000, 1000), k2;
+  char ref[8];
+  Fragment *fr;
+  pic_utf8(ref, k);
+  doc_insert(d, &a, ref, 4, NULL);
+  fr = doc_fragment(d, P(0, 0), P(0, 4));
+  a = P(0, 4);
+  ok("sync paste: a text box pasted", fr && doc_paste(d, &a, fr, PASTE_KEEP));
+  k2 = d->p[0]->len >= 8 ? pic_index(d->p[0]->t + 4) : -1;
+  ok("sync paste: the copy is an object of its own (WordCraft #5859)", k2 >= 0 && k2 != k && d->images[k2].kind == OBJ_TEXTBOX && d->images[k2].text != d->images[k].text);
+  fragment_free(fr);
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  table_cells();
+  textbox_paste();
   reading_tables();
   keepnext_sections();
   hanging_spaces();
