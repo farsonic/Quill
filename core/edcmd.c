@@ -20,12 +20,22 @@ Pos es_hi(const ESel *s) { return pos_cmp(s->anchor, s->caret) <= 0 ? s->caret :
 
 static const PageSetup *para_page(Doc *d, u32 pi) { return sect_page(d, doc_sect(d, pi), doc_last_sect(d, pi)); }
 
+/* (WordCraft #5428) the width of one of a section's text columns (the narrowest of its own widths) */
+i32 sect_column_width(const SectFmt *s, i32 body)
+{
+  i32 w = body;
+  int k, n = s ? s->cols : 1;
+  if (n <= 1) return body;
+  if (s->colunequal) { for (k = 0, w = 0; k < n && k < MAX_SECT_COLS; k++) if (s->colw[k] > 0 && (!w || s->colw[k] < w)) w = s->colw[k]; return w > 0 ? w : body; }
+  w = (body - (n - 1) * s->colgap) / n;
+  return w > 0 ? w : body;
+}
 i32 ec_text_width(Doc *d, u32 pi)
 {
   const Para *p = d->p[pi];
   Table *t = doc_table(d, &p->pf);
   const PageSetup *ps = para_page(d, pi);
-  i32 w = ps->width - ps->left - ps->right;
+  i32 w = sect_column_width(doc_sect(d, pi), ps->width - ps->left - ps->right);   /* (its column: WordCraft #5428) */
   if (t) {
     int c;
     w = -t->marl - t->marr;

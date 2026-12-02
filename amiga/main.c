@@ -2325,13 +2325,40 @@ static void set_borders(ParaFmt *pf, unsigned edges, u8 style, u8 width, u32 col
 /* the ribbon's Borders list: none (0), bottom, top, left, right (1-4, added to the edges the
    paragraph has), outside (5) or all, between too (6), and inside (7: a line between paragraphs,
    added too) */
+/* (WordCraft #7874) whole table cells selected: the list's lines go on the cells (all, the block's
+   outside, inside, none, or one edge), as Word does, not a box round each paragraph */
+static int whole_cells(Pos *a, Pos *b)
+{
+  Pos *c = NULL, *n = NULL, lo, hi;
+  u16 t;
+  int r0, r1, c0, c1;
+  get(view, MUIA_Quill_Caret, &c); get(view, MUIA_Quill_Anchor, &n);
+  if (!c || !n || !doc || !pos_cmp(*c, *n)) return 0;
+  lo = pos_cmp(*c, *n) < 0 ? *c : *n; hi = pos_cmp(*c, *n) < 0 ? *n : *c;
+  *a = lo; *b = hi;
+  if (lo.para >= doc->np || hi.para >= doc->np || !in_table(&doc->p[lo.para]->pf)) return 0;
+  if (tbl_block(doc, lo, hi, &t, &r0, &r1, &c0, &c1)) return 1;
+  /* one cell, all of it */
+  return lo.off == 0 && (lo.para == 0 || !same_cell(&doc->p[lo.para - 1]->pf, &doc->p[lo.para]->pf)) &&
+         hi.off == doc->p[hi.para]->len && (hi.para + 1 >= doc->np || !same_cell(&doc->p[hi.para + 1]->pf, &doc->p[hi.para]->pf)) &&
+         same_cell(&doc->p[lo.para]->pf, &doc->p[hi.para]->pf);
+}
 static void border_preset(int v)
 {
   static const unsigned edges[8] = { 0, 1u << PE_BOTTOM, 1u << PE_TOP, 1u << PE_LEFT, 1u << PE_RIGHT,
                                      (1u << PE_TOP) | (1u << PE_BOTTOM) | (1u << PE_LEFT) | (1u << PE_RIGHT), 31, 1u << PE_BETWEEN };
+  static const int cellwhich[8] = { TB_NONE, TB_BOTTOM_ONLY, TB_TOP_ONLY, TB_LEFT_ONLY, TB_RIGHT_ONLY, TB_OUTSIDE, TB_ALL, TB_INSIDE };
   struct QParaFmt q;
   const ParaFmt *pf = caret_pf();
+  Pos ca, cb;
   if (!pf || v < 0 || v > 7) return;
+  if (whole_cells(&ca, &cb)) {
+    static struct QBorders qb;
+    qb.which = cellwhich[v]; qb.style = v ? PB_SINGLE : PB_NONE; qb.width = 4; qb.color = COLOR_AUTO;
+    if (v == 0) qb.which = TB_ALL;            /* (no lines anywhere) */
+    DoMethod(view, MUIM_Quill_Command, CMD_TBORDERS, (ULONG)&qb);
+    return;
+  }
   memset(&q, 0, sizeof q);
   q.pf = *pf;
   if (v == 0) set_borders(&q.pf, 0, 0, 0, 0);

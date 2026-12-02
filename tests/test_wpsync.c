@@ -20,6 +20,7 @@
 #include "../core/compare.h"
 #include "../core/tblquick.h"
 #include "../core/merge.h"
+#include "../core/edcmd.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -382,8 +383,23 @@ static void picture_selected(void)
   doc_free(d);
 }
 
+/* WordCraft #5428: a picture's room is its text column's width */
+static void picture_room(void)
+{
+  Doc *d = doc_new();
+  ESel s;
+  i32 one, two;
+  s.anchor = s.caret = P(0, 0);
+  one = ec_text_width(d, 0);
+  ok("sync picture room: two columns made", ec_columns(d, &s, 2));
+  two = ec_text_width(d, 0);
+  ok("sync picture room: in two columns, one column's width (WordCraft #5428)", two < one / 2 + 10 && two > one / 2 - 720);
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  picture_room();
   picture_selected();
   backspace_carry();
   big_lists();

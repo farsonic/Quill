@@ -805,6 +805,7 @@ int   doc_delete_comment(Doc *d, int k);
 Table *doc_table(Doc *d, const ParaFmt *pf);     /* a paragraph's table, NULL if none */
 /* the format of the section paragraph pi is in */
 const SectFmt *doc_sect(Doc *d, u32 pi);
+i32  sect_column_width(const SectFmt *s, i32 body);   /* one of a section's text columns (the narrowest), body wide in all (core/edcmd.c; WordCraft #5428) */
 /* the section paragraph pi is in is the document's last */
 int  doc_last_sect(Doc *d, u32 pi);
 /* a section's page setup, header or footer (footer, HF_ which), and whether its first page has its

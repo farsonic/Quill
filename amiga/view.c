@@ -3126,7 +3126,7 @@ static i32 column_width(Doc *doc, u32 pi)
 {
   Para *p = doc->p[pi];
   Table *t = doc_table(doc, &p->pf);
-  i32 w = para_page(doc, pi)->width - para_page(doc, pi)->left - para_page(doc, pi)->right;
+  i32 w = sect_column_width(doc_sect(doc, pi), para_page(doc, pi)->width - para_page(doc, pi)->left - para_page(doc, pi)->right);   /* (its column: WordCraft #5428) */
   if (t) {
     int c;
     w = -t->marl - t->marr;
