@@ -3309,16 +3309,29 @@ u32 shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
 /* SH_ARROW's head: xy gets three points, the tip at (w, h) and then the two barbs */
 void shape_arrowhead(i32 w, i32 h, i32 lw, i32 *xy)
 {
-  /* a triangle three line widths (6 points at least) long and wide, its point at the end, along the line (by its length) */
+  /* a triangle three line widths (6 points at least) long and wide, its point at the end, along the line
+     (by its length); on a line shorter than that, as long as the line (WordCraft #6767) */
   long len, dx = w, dy = h, s = lw * 3 < 120 ? 120 : lw * 3, ux, uy;
   /* the length by Newton's way from a fair guess */
   len = labs(dx) + labs(dy);
   if (len) { int k; for (k = 0; k < 8; k++) len = (len + (dx * dx + dy * dy) / len) / 2; }
   if (!len) len = 1;
+  if (s > len) s = len;
   ux = dx * 1000 / len; uy = dy * 1000 / len;
   xy[0] = w; xy[1] = h;
   xy[2] = (i32)(w - (ux * s + uy * s / 2) / 1000); xy[3] = (i32)(h - (uy * s - ux * s / 2) / 1000);
   xy[4] = (i32)(w - (ux * s - uy * s / 2) / 1000); xy[5] = (i32)(h - (uy * s + ux * s / 2) / 1000);
+}
+/* (WordCraft #6767) where an arrow's stroke ends: lw back from the tip, where the head is as wide as
+   the stroke, so a thick line's square end doesn't show past the head's sides */
+void shape_arrow_stop(i32 w, i32 h, i32 lw, i32 *x, i32 *y)
+{
+  long len, dx = w, dy = h, back = lw;
+  len = labs(dx) + labs(dy);
+  if (len) { int k; for (k = 0; k < 8; k++) len = (len + (dx * dx + dy * dy) / len) / 2; }
+  if (!len) { *x = w; *y = h; return; }
+  if (back > len) back = len;
+  *x = (i32)(w - dx * back / len); *y = (i32)(h - dy * back / len);
 }
 /* see layout.h: the new place kept as offsets from the margin across, and from the paragraph's top
    (or the margin) down, alignment cleared so the object stays where it was dropped */

@@ -927,6 +927,7 @@ static void pdf_leaf(Pdf *p, Buf *b, const ObjPart *pt, i32 cx, i32 cy)
     int closed, i;
     u32 n = shape_points(im->kind == OBJ_TEXTBOX ? SH_RECT : im->shape, w, h, xy, SHAPE_MAXPTS, &closed);
     int fill = closed && im->fill != COLOR_AUTO;
+    if (im->shape == SH_ARROW && im->kind == OBJ_SHAPE && n == 2) shape_arrow_stop(w, h, lw, &xy[2], &xy[3]);   /* (the line ends inside its head) */
     if (fill || outline) {
       for (i = 0; i < (int)n; i++) buf_printf(b, "%ld %ld %s ", (long)(xy[2 * i] - w / 2), (long)(h / 2 - xy[2 * i + 1]), i ? "l" : "m");
       if (closed) buf_adds(b, "h ");

@@ -499,6 +499,7 @@ int objfx_render(const Image *im, long num, long den, ObjRaster *r)
     np = 0;
   } else {
     np = shape_points(shape, im->cx, im->cy, pts, SHAPE_MAXPTS, &closed);
+    if (im->kind == OBJ_SHAPE && shape == SH_ARROW && np == 2) shape_arrow_stop(im->cx, im->cy, im->lwidth * 5 / 2, &pts[2], &pts[3]);   /* (the line ends inside its head) */
     for (i = 0; i < (int)np; i++) { xy[2 * i] = SC((long)pts[2 * i] * 16) + m * 16L; xy[2 * i + 1] = SC((long)pts[2 * i + 1] * 16) + m * 16L; }
     if (closed) mask_poly(mask, cw, ch, xy, (int)np, 0);
     if (lw) {

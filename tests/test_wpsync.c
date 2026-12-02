@@ -255,8 +255,19 @@ static void pdf_revisions(void)
   lay_free(L); doc_free(d);
 }
 
+/* WordCraft #6767: an arrow's line stops inside its head; a short line's head is no longer than it */
+static void arrows(void)
+{
+  i32 x, y, ah[6];
+  shape_arrow_stop(3000, 0, 100, &x, &y);
+  ok("sync arrows: a thick line stops where the head is as wide as it", x == 2900 && y == 0);
+  shape_arrowhead(60, 0, 20, ah);
+  ok("sync arrows: a short line's head is as long as the line, not longer", ah[0] == 60 && ah[2] == 0 && ah[4] == 0);
+}
+
 void test_wpsync(void)
 {
+  arrows();
   pdf_revisions();
   field_results();
   settings_kept();

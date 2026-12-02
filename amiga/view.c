@@ -1170,6 +1170,12 @@ static void draw_leaf(struct Data *d, Object *obj, struct RastPort *rp, const Ob
       xy[2 * i] = x * 16 + (LONG)((long)X * 16 * d->zoom / 2000); xy[2 * i + 1] = y * 16 + (LONG)((long)Y * 16 * d->zoom / 2000);
     }
     if (closed && src->fill != COLOR_AUTO) { SetAPen(rp, pen_bg(d, obj, src->fill == 0 ? 0x010101 : src->fill)); fill_poly(rp, xy, (int)n); }
+    if (src->kind == OBJ_SHAPE && src->shape == SH_ARROW && n == 2) {      /* (the line ends inside its head) */
+      i32 sx, sy, X, Y;
+      shape_arrow_stop(t.cx, t.cy, src->lwidth * 5 / 2, &sx, &sy);
+      obj_point(&t, sx, sy, &X, &Y);
+      xy[2] = x * 16 + (LONG)((long)X * 16 * d->zoom / 2000); xy[3] = y * 16 + (LONG)((long)Y * 16 * d->zoom / 2000);
+    }
     if (outline) {
       SetAPen(rp, pen_for(d, obj, src->lcolor));
       for (i = 0; i + 1 < (int)n + closed; i++) thick_line(rp, xy[2 * i], xy[2 * i + 1], xy[2 * ((i + 1) % n)], xy[2 * ((i + 1) % n) + 1], th);
