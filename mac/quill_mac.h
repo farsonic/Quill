@@ -194,6 +194,8 @@ void qs_update(void *port);                            /* the items whose state 
 int  qs_click(void *port, int x, int y);               /* a click on it: tracked, the command run; 1 if taken */
 void qs_select(int strip);                             /* the strip shown (QS_): laid out again when next drawn */
 /* each document window's strip as laid out and drawn: saved when another window's document is taken up */
+const char *qs_help_at(int x, int y);                 /* the strip item's words at x, y (a balloon's), NULL none */
+void qs_help_box(void *rect);                         /* the box (a Rect) of the item qs_help_at named last */
 unsigned qs_state_size(void);
 void qs_save(void *buf);
 void qs_load(const void *buf);

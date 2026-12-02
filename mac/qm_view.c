@@ -1535,12 +1535,77 @@ static void tick(struct qv_data *d, Object *obj)
 	}
 }
 
+/* the Help Manager's HMGetBalloons (_Pack14, selector 3): Show Balloons chosen in the Help menu */
+static int balloons_on(void)
+{
+	unsigned char r;
+	__asm__ volatile("subq.l #2,%%sp\n\tmoveq #3,%%d0\n\t.short 0xA830\n\tmove.b (%%sp)+,%0"
+	                 : "=d"(r) : : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
+	return r != 0;
+}
+
+/* the Help Manager (_Pack14): HMShowBalloon with a string (khmmString) at tip, alt the hot rectangle (global
+   coordinates); HMRemoveBalloon */
+static short hm_show(const void *msg, long tip, const Rect *alt)
+{
+	short r;
+	__asm__ volatile("subq.l #2,%%sp\n\t"
+	                 "move.l %1,-(%%sp)\n\t"          /* aHelpMsg */
+	                 "move.l %2,-(%%sp)\n\t"          /* tip */
+	                 "move.l %3,-(%%sp)\n\t"          /* alternateRect */
+	                 "clr.l -(%%sp)\n\t"              /* tipProc */
+	                 "clr.w -(%%sp)\n\t"              /* theProc */
+	                 "clr.w -(%%sp)\n\t"              /* variant */
+	                 "clr.w -(%%sp)\n\t"              /* method: kHMRegularWindow */
+	                 "move.w #0x0B01,%%d0\n\t"
+	                 ".short 0xA830\n\t"
+	                 "move.w (%%sp)+,%0"
+	                 : "=d"(r) : "d"(msg), "d"(tip), "d"(alt) : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
+	return r;
+}
+static void hm_remove(void)
+{
+	__asm__ volatile("subq.l #2,%%sp\n\tmove.w #0x0002,%%d0\n\t.short 0xA830\n\taddq.l #2,%%sp"
+	                 : : : "d0", "d1", "d2", "a0", "a1", "cc", "memory");
+}
+
+/* Balloon Help over the strip (Guidelines pp. 316-325): while Show Balloons is on, the item under the
+   pointer named in a balloon, taken away when the pointer leaves it */
+static void strip_balloon(Object *obj, int x, int y)
+{
+	static Rect shown_box;
+	static int shown;
+	struct { short type; unsigned char s[256]; } msg;
+	const char *t;
+	Rect r;
+	Point g;
+	if (shown && x >= shown_box.left && x < shown_box.right && y >= shown_box.top && y < shown_box.bottom)
+		return;                     /* (still over the same item) */
+	if (shown) {
+		hm_remove();
+		shown = 0;
+	}
+	if (!show_strip || !balloons_on() || !(t = qs_help_at(x, y)))
+		return;
+	qs_help_box(&shown_box);
+	msg.type = 1;                   /* khmmString */
+	mac_pstr(msg.s, t);
+	SetPort(mm_win_of(obj)->macwin);
+	r = shown_box;
+	LocalToGlobal((Point *)&r.top);
+	LocalToGlobal((Point *)&r.bottom);
+	g.h = (short)((r.left + r.right) / 2);
+	g.v = (short)(r.bottom - 2);
+	shown = hm_show(&msg, (long)g.v << 16 | (unsigned short)g.h, &r) == 0;
+}
+
 /* the pointer: the I-beam over the pages (Guidelines p. 286), the arrow elsewhere */
 static void pointer(Object *obj, int x, int y)
 {
 	static int ibeam = -1;
 	Rect pr;
 	int want;
+	strip_balloon(obj, x, y);
 	parts(obj, &pr, NULL, NULL, NULL);
 	want = x >= pr.left && x < pr.right && y >= pr.top && y < pr.bottom;
 	if (want != ibeam) {
@@ -1553,6 +1618,7 @@ static void pointer(Object *obj, int x, int y)
 }
 
 static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg);
+
 
 /* A view's methods work on its own window's document: taken up for the method (an update of a window
    behind, a click), and the one that was current given back after it, so that a command whose dialog
@@ -1721,6 +1787,7 @@ static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg)
 	case MUIM_QV_Tick:
 		tick(INST_DATA(cl, obj), obj);
 		return 0;
+
 	}
 	return DoSuperMethodA(cl, obj, msg);
 }

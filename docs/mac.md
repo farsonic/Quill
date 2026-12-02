@@ -525,6 +525,10 @@ over the chart until it is drawn afresh (another zoom, or scrolling the page out
   already, so it is one, with two fields, Match case, Whole words only, and Replace All, Replace and Find
   Next (Return in a field); it searches the document window that was in front last. Find Again ⌘G repeats
   its last search.
+- **Balloon Help for the strip**: with Help › Show Balloons on, the System's own balloon names the strip
+  item under the pointer (its menu command's words, or what a pop-up chooses), through the Help Manager
+  (`HMShowBalloon`, mac/qm_view.c), and goes when the pointer leaves it. The menus themselves have no
+  balloons of their own yet ('hmnu' resources).
 - **The font chosen but not seen** (Liberation Serif on a word showing sans) is gone: with the text in the
   Mac's own fonts since 23 November, Select All and Font › Liberation Serif showed Times throughout.
 - **The selection hugs the text**: each line from its first selected character to its last, a paragraph's
@@ -618,7 +622,7 @@ or **left** (and why).
 | Progress (pp. 185, 206) | **Left.** Opening a long document shows the watch, not a movable modal dialog with a Stop button; nothing in Octavo can be stopped part way yet. |
 | Fonts (pp. 23, 60, 207) | **Changed:** the strip and rulers use Geneva 9, as Cornerstone asks for palettes. Menus and alerts are the system font; the page box uses Riptide's Geneva 9 or 10 (10 on screens taller than 600 lines). Since 23 November the page's text is the System's own screen fonts (Times, Helvetica, Courier, bitmap sizes favoured). **Left:** the Font menu does not show families in their own faces: they are Quill's TrueType fonts (what the layout measures with), which the Font Manager does not have. |
 | Colour and one bit (pp. 258, 263-264) | **Conforms.** Everything was laid out on one bit first: the strip is white with black frames and inverted "on" buttons, the ruler's margins a light pattern. Colour from four bits up is only the icons' accents and light greys; the selection takes the Color control panel's highlight colour. |
-| Balloon Help (pp. 316-325) | **Left.** No `hmnu` or `hrct` balloons yet. Quill's help texts are written for the Amiga's ribbon bubbles (`amiga/ribbon.c`), and Riptide's layer shows its own bubbles only for MUI objects with `MUIA_ShortHelp`, which the strip, drawn by the view, is not. Generating `hmnu` resources from the strings table is the way. |
+| Balloon Help (pp. 316-325) | **Changed (2 December):** the strip's items have the System's balloons (Help Manager `HMShowBalloon`) while Show Balloons is on. **Left:** the menus' items have no `hmnu` balloons yet; generating them from the strings table is the way. |
 | Keyboard (pp. 277, 282-283) | **Conforms** for moving and selecting: arrows, Option-arrows by words, Shift extending, Home, End, Page Up and Page Down. **Left:** Option-Up and Option-Down go to the line's ends, the Amiga's habit, where many Mac programs used Command-Left and Command-Right; the Guidelines leave Command-arrows to keyboard scripts. |
 | Strings and localisation (pp. 15-24) | **Conforms:** every word through `tr()` from `tools/lang/`, five languages, the System's region choosing, Mac Roman throughout. **Changed:** the Style menu was "Formatvorlage" (a paragraph style) in German; it is now "Stil", as the Mac's German system calls it (`menu:Style` in `tools/lang/mac.py`). |
 
@@ -722,7 +726,7 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 - **Tracked changes** cover typing, Delete, Cut, Clear and pasted text, formatting, and since 2 December
   pictures, shapes, charts, text boxes, symbols, a formula's result and a thesaurus word; a table, a field,
   an equation or a citation Octavo puts in is not marked as a tracked insertion.
-- **The strip and rulers**: no Balloon Help for them; the vertical ruler does not drag the margins (nor
+- **The strip and rulers**: the vertical ruler does not drag the margins (nor
   does the Amiga's); no Show ¶ (the page view has no marks to show). The Amiga's ruler (amiga/ruler.c) still does its own sums: switching it
   to core/ruler.c needs the vbcc build to check, which this machine lacks.
 - **Selection** hugs each line's text since 2 December (and a table's cells side by side); in newspaper

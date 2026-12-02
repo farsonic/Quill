@@ -362,7 +362,14 @@ const char *qm_label(unsigned long id)
 		return tr(unit_names[id - ID_UNIT0]);
 	{
 		const char *c = qc_label(id);
-		return c ? c : "";
+		int i;
+		if (c)
+			return c;
+		/* an ordinary item: its words in the menu table (as the menu shows them, translated) */
+		for (i = 0; i < nmenu; i++)
+			if ((ULONG)menu[i].nm_UserData == id && menu[i].nm_Label && menu[i].nm_Label != (STRPTR)NM_BARLABEL)
+				return tr((const char *)menu[i].nm_Label);
+		return "";
 	}
 }
 

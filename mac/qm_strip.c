@@ -33,6 +33,7 @@
 #include <stdio.h>
 #include "mui/mm.h"
 #include "quill_mac.h"
+#include "../amiga/lang.h"
 
 /* item kinds: a pop-up menu with its value in a box; an icon button that is on or off (a menu item
    with a check mark); an icon button; an icon button that opens a pop-up menu of a submenu's items */
@@ -567,6 +568,43 @@ int qs_click(void *port, int x, int y)
 	if (in)
 		qm_command(IT(k)->id);
 	return 1;
+}
+
+/* see quill_mac.h: the words of the strip item at x, y (window coordinates): its menu command's, or for
+   a pop-up what it chooses; NULL off the items */
+static int help_k = -1;
+const char *qs_help_at(int x, int y)
+{
+	static const char *const popups[] = { "Paragraph Style", "Font", "Size", "Tool Strip", "Breaks", "Symbol", "Columns", "Line Numbers" };
+	static char t[96];
+	int k;
+	if (band.right <= band.left)
+		return NULL;
+	for (k = 0; k < nitems(); k++) {
+		const SItem *it = IT(k);
+		char *e;
+		if (!shown[k] || x < box[k].left || x >= box[k].right || y < box[k].top || y >= box[k].bottom)
+			continue;
+		if (it->kind == SK_POPUP || (it->kind == SK_MENU && !it->id))
+			snprintf(t, sizeof t, "%s", it->which < sizeof popups / sizeof popups[0] ? tr(popups[it->which]) : "");
+		else
+			snprintf(t, sizeof t, "%s", qm_label(it->id));
+		/* (a menu's "..." is the dialog to come: not wanted in a balloon) */
+		if ((e = strstr(t, "...")) != NULL && !e[3])
+			*e = 0;
+		if ((e = strchr(t, '\xC9')) != NULL && !e[1])
+			*e = 0;
+		help_k = k;
+		return t[0] ? t : NULL;
+	}
+	return NULL;
+}
+
+/* see quill_mac.h: the box of the item qs_help_at last named */
+void qs_help_box(void *r)
+{
+	if (help_k >= 0 && help_k < MAXITEMS)
+		*(Rect *)r = box[help_k];
 }
 
 void qs_select(int strip)
