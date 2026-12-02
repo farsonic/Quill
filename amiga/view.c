@@ -1650,7 +1650,7 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
     }
     else if (b->kind == BX_TEXT) {
       draw_text(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base);
-      Spell *lsp = d->tb && proof_live_spelling ? proof_spell((Spell *)d->tb->spell, &b->f) : NULL;   /* (WP31: the run's language's dictionary, none if not checked) */
+      Spell *lsp = d->tb && proof_live_spelling && !L->d->hidespell ? proof_spell((Spell *)d->tb->spell, &b->f) : NULL;   /* (hidden by the document's w:hideSpellingErrors) */   /* (WP31: the run's language's dictionary, none if not checked) */
       if (lsp && !b->f.rev && !(k > 0 && (pl->boxes[k - 1].kind == BX_DROP || (pl->boxes[k - 1].kind == BX_TEXT && pl->boxes[k - 1].nspace)))) {   /* not the rest of a hyphenated word, nor the word a drop cap opens */
         /* words not in the dictionary: a red wavy line (not the word being typed) */
         u32 ws, we, o = b->off, end = b->off + b->len;
@@ -1693,7 +1693,7 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
       SetAPen(rp, pen_for(d, obj, b->f.color));
       if ((b->f.flags & CF_UNDERLINE) && b->f.ul != UL_WORDS) deco_line(rp, b->f.ul, x, base - tx(d, b->f.position * 10) + 1 + d->zoom / 150, w);
     }
-    if ((b->kind == BX_TEXT || b->kind == BX_SPACE) && !b->f.rev && d->tb) {
+    if ((b->kind == BX_TEXT || b->kind == BX_SPACE) && !b->f.rev && d->tb && !L->d->hidegram) {
       /* (WP8) grammar issues: a blue double line under them, style issues a dotted gold one (not the one being typed) */
       const GramIssue *gi;
       int ng = wp8_issues(pl->p, &gi), g;

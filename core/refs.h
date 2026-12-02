@@ -41,7 +41,7 @@ int  refs_lang_lcid(int l);                   /* 1033, 1031, 1036, 3082, 1040 */
 int  refs_lang_of_lcid(int lcid);             /* back (RL_EN for others) */
 const char *refs_word(int l, int w);          /* a word in language l (UTF-8): RW_ */
 enum { RW_ABOVE, RW_BELOW, RW_ONPAGE, RW_SEE, RW_SEEALSO, RW_PASSIM, RW_NOTOC, RW_NOTOF, RW_NOINDEX, RW_NOTOA,
-       RW_CONTENTS, RW_INDEX, RW_AUTHORITIES, RW_NOSTYLE, RW_SYMBOLS, RW_N };
+       RW_CONTENTS, RW_INDEX, RW_AUTHORITIES, RW_NOSTYLE, RW_SYMBOLS, RW_NOBOOKMARK, RW_N };
 
 /* ---- the document's caption labels and authority categories (Doc.refs) */
 enum { CP_BELOW, CP_ABOVE };

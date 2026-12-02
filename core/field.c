@@ -894,6 +894,7 @@ static void seq_walk(Doc *d, Paras s, SeqState *ss, const Pos *stop, void (*cb)(
       if (!IS_FSTART(q->t + o) || (k = fmark_index(q->t + o)) >= d->nfields) continue;
       field_name(d->fields[k].code, nm, sizeof nm);
       if (strcmp(nm, "SEQ")) continue;
+      if (para_fmt_at(q, o)->rev == REV_DEL) continue;     /* (a tracked deletion's doesn't count, as Word: WordCraft layout-parity) */
       at.para = pi; at.off = o;
       { long v = seq_step(ss, d->fields[k].code); if (cb) cb(arg, at, v); }
     }

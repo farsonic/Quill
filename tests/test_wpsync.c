@@ -187,8 +187,50 @@ static void index_elsewhere(void)
   doc_free(d);
 }
 
+/* WordCraft 4c913ffd, 7fa77df5: hidden proofing marks and the zoom kept through a save */
+static void settings_kept(void)
+{
+  Doc *d = doc_new(), *e;
+  unsigned lost;
+  d->hidespell = 1; d->hidegram = 1; d->zoompct = 140; d->zoomfit = ZF_BESTFIT;
+  e = docx_again(d, &lost);
+  ok("sync settings: hideSpellingErrors, hideGrammaticalErrors and w:zoom kept", e && e->hidespell && e->hidegram && e->zoompct == 140 && e->zoomfit == ZF_BESTFIT);
+  doc_free(e);
+  d->hidespell = d->hidegram = 0; d->zoompct = 0; d->zoomfit = 0;
+  e = docx_again(d, &lost);
+  ok("sync settings: none written when not set", e && !e->hidespell && !e->hidegram && !e->zoompct && !e->zoomfit);
+  doc_free(e); doc_free(d);
+}
+
+/* WordCraft 1e1bd7e0: a PAGEREF to a bookmark the document hasn't shows Word's error; a SEQ in a
+   tracked deletion doesn't count */
+static void field_results(void)
+{
+  Doc *d = mini("<w:p><w:r><w:t xml:space=\"preserve\">See page </w:t></w:r><w:fldSimple w:instr=\" PAGEREF nosuch \\h \"><w:r><w:t>3</w:t></w:r></w:fldSimple></w:p>");
+  Layout *L = d ? lay_new(d, &fs) : NULL;
+  char out[LAY_FIELD_TEXT];
+  u32 k;
+  int found = 0;
+  out[0] = 0;
+  if (L) {
+    lay_update(L);
+    for (k = 0; k < L->pl[0].nboxes; k++) if (L->pl[0].boxes[k].kind == BX_FIELD) { lay_field_text(L, d->p[0], &L->pl[0].boxes[k], 0, out); found = 1; }
+  }
+  ok("sync fields: a PAGEREF to a missing bookmark shows Word's error (WordCraft 1e1bd7e0)", found && !strcmp(out, "Error! Bookmark not defined."));
+  if (L) lay_free(L);
+  doc_free(d);
+  d = mini("<w:p><w:del w:id=\"1\" w:author=\"A\"><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r><w:r><w:delInstrText> SEQ Figure </w:delInstrText></w:r>"
+           "<w:r><w:fldChar w:fldCharType=\"separate\"/></w:r><w:r><w:delText>1</w:delText></w:r><w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:del></w:p>"
+           "<w:p><w:fldSimple w:instr=\" SEQ Figure \"><w:r><w:t>2</w:t></w:r></w:fldSimple></w:p>");
+  if (d) field_update_all(d, NULL);
+  ok("sync fields: a SEQ in a tracked deletion doesn't count", d && d->np == 2 && strstr(d->p[1]->t, "1") && !strstr(d->p[1]->t, "2"));
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  field_results();
+  settings_kept();
   index_elsewhere();
   toc_caret();
   table_cells();

@@ -25,21 +25,21 @@ int refs_lang_of_lcid(int lcid)
 static const char *const words[RL_N][RW_N] = {
   { "above", "below", "on page", "See", "See also", "passim", "No table of contents entries found.", "No table of figures entries found.",
     "No index entries found.", "No table of authorities entries found.", "Contents", "Index", "Table of Authorities",
-    "Error! No text of specified style in document.", "Symbols" },
+    "Error! No text of specified style in document.", "Symbols", "Error! Bookmark not defined." },
   { "oben", "unten", "auf Seite", "Siehe", "Siehe auch", "passim", "Es wurden keine Eintr\xC3\xA4ge f\xC3\xBCr das Inhaltsverzeichnis gefunden.",
     "Es konnten keine Eintr\xC3\xA4ge f\xC3\xBCr ein Abbildungsverzeichnis gefunden werden.", "Keine Indexeintr\xC3\xA4ge gefunden.",
     "Keine Eintr\xC3\xA4ge f\xC3\xBCr ein Rechtsgrundlagenverzeichnis gefunden.", "Inhalt", "Index", "Rechtsgrundlagenverzeichnis",
-    "Fehler! Kein Text mit angegebener Formatvorlage im Dokument.", "Symbole" },
+    "Fehler! Kein Text mit angegebener Formatvorlage im Dokument.", "Symbole", "Fehler! Textmarke nicht definiert." },
   { "ci-dessus", "ci-dessous", "\xC3\xA0 la page", "Voir", "Voir aussi", "passim", "Aucune entr\xC3\xA9" "e de table des mati\xC3\xA8res n'a \xC3\xA9t\xC3\xA9 trouv\xC3\xA9" "e.",
     "Aucune entr\xC3\xA9" "e de table d'illustration n'a \xC3\xA9t\xC3\xA9 trouv\xC3\xA9" "e.", "Aucune entr\xC3\xA9" "e d'index n'a \xC3\xA9t\xC3\xA9 trouv\xC3\xA9" "e.",
     "Aucune entr\xC3\xA9" "e de table des r\xC3\xA9" "f\xC3\xA9rences n'a \xC3\xA9t\xC3\xA9 trouv\xC3\xA9" "e.", "Table des mati\xC3\xA8res", "Index", "Table des r\xC3\xA9" "f\xC3\xA9rences",
-    "Erreur ! Il n'y a pas de texte r\xC3\xA9pondant \xC3\xA0 ce style dans ce document.", "Symboles" },
+    "Erreur ! Il n'y a pas de texte r\xC3\xA9pondant \xC3\xA0 ce style dans ce document.", "Symboles", "Erreur ! Signet non d\xC3\xA9" "fini." },
   { "arriba", "abajo", "en la p\xC3\xA1gina", "V\xC3\xA9" "ase", "V\xC3\xA9" "ase tambi\xC3\xA9n", "passim", "No se encuentran elementos de tabla de contenido.",
     "No se encuentran elementos de tabla de ilustraciones.", "No se encontraron entradas de \xC3\xADndice.", "No se encuentra ninguna entrada para la tabla de autoridades.",
-    "Contenido", "\xC3\x8Dndice", "Tabla de autoridades", "\xC2\xA1" "Error! No hay texto con el estilo especificado en el documento.", "S\xC3\xADmbolos" },
+    "Contenido", "\xC3\x8Dndice", "Tabla de autoridades", "\xC2\xA1" "Error! No hay texto con el estilo especificado en el documento.", "S\xC3\xADmbolos", "\xC2\xA1" "Error! Marcador no definido." },
   { "sopra", "sotto", "a pagina", "Vedere", "Vedere anche", "passim", "Non sono state trovate voci di sommario.", "Non \xC3\xA8 stata trovata alcuna voce dell'indice delle figure.",
     "Nessuna voce di indice trovata.", "Non \xC3\xA8 stata trovata alcuna voce dell'indice delle fonti.", "Sommario", "Indice", "Indice delle fonti",
-    "Errore. Non esiste testo dello stile specificato nel documento.", "Simboli" } };
+    "Errore. Non esiste testo dello stile specificato nel documento.", "Simboli", "Errore. Il segnalibro non \xC3\xA8 definito." } };
 const char *refs_word(int l, int w)
 {
   if (l < 0 || l >= RL_N) l = RL_EN;

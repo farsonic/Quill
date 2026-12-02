@@ -1765,8 +1765,15 @@ static void place_text(Layout *L, const Para *p, u32 off, u16 link, u32 page, u3
   if ((u8)p->t[off + 2] == 0x82 || kind == FK_PAGEREF) {
     /* a cross-reference to the page a bookmark is on ("?" if it isn't in the text, or not laid out yet) */
     const char *u = doc_link_url(d, link);
-    int pg = lay_bmark_page(L, u[0] == '#' ? u + 1 : u);
-    if (pg <= 0) { strcpy(out, "?"); return; }
+    const char *nm = u[0] == '#' ? u + 1 : u;
+    int pg = lay_bmark_page(L, nm);
+    Pos ba, bb;
+    if (pg <= 0) {
+      /* (WordCraft 1e1bd7e0) a bookmark the document hasn't: Word's error, in the fields' language */
+      if (nm[0] && !doc_bmark_find((Doc *)d, nm, &ba, &bb)) snprintf(out, LAY_FIELD_TEXT, "%s", refs_word(refs_lang, RW_NOBOOKMARK));
+      else strcpy(out, "?");
+      return;
+    }
     v = (long)pg - 1 + (long)first;
     if (!code || !field_format_number(code, v, out, LAY_FIELD_TEXT)) counter_text(out, (u32)v, fmt);
   } else if (kind == FK_SECTION || kind == FK_SECTIONPAGES) {

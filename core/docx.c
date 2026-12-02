@@ -3899,6 +3899,16 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
         i32 v;
         if (nm && !strcmp(nm, "compatibilityMode") && attr_num(&x, "val", &v)) c.compat = (int)v;
       } else if (x.type == XT_START && !strcmp(x.name, "evenAndOddHeaders")) c.d->evenodd = (u8)onoff(&x);
+      else if (x.type == XT_START && !strcmp(x.name, "hideSpellingErrors")) c.d->hidespell = (u8)onoff(&x);       /* (WordCraft 4c913ffd) */
+      else if (x.type == XT_START && !strcmp(x.name, "hideGrammaticalErrors")) c.d->hidegram = (u8)onoff(&x);
+      else if (x.type == XT_START && !strcmp(x.name, "zoom")) {                                                 /* (WordCraft 7fa77df5) */
+        static const char *const fits[] = { "none", "bestFit", "fullPage", "textFit" };
+        const char *v = xml_attr(&x, "val");
+        i32 pc = 0;
+        int k;
+        if (attr_num(&x, "percent", &pc) && pc > 0 && pc <= 500) c.d->zoompct = (u16)pc;
+        for (k = 1; v && k < 4; k++) if (!strcmp(v, fits[k])) c.d->zoomfit = (u8)k;
+      }
       else if (x.type == XT_START && !strcmp(x.name, "autoHyphenation")) c.d->hyphenate = (u8)onoff(&x);
       if (x.type == XT_START) docx_read_setting_ext(&c, &x);
     }
@@ -6232,8 +6242,16 @@ u8 *docx_save(Doc *d, size_t *len)
     buf_adds(&st, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
       "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
     docx_write_settings_ext(d, &st, 0);
+    if (d->zoompct || d->zoomfit) {               /* (w:zoom after w:view; WordCraft 7fa77df5) */
+      static const char *const fits[] = { "none", "bestFit", "fullPage", "textFit" };
+      buf_adds(&st, "<w:zoom");
+      if (d->zoomfit && d->zoomfit < 4) buf_printf(&st, " w:val=\"%s\"", fits[d->zoomfit]);
+      buf_printf(&st, " w:percent=\"%u\"/>", (unsigned)(d->zoompct ? d->zoompct : 100));
+    }
     if (d->pagecolor) buf_adds(&st, "<w:displayBackgroundShape/>");
     pages_write_settings(d, &st, 10);             /* (WP22a: mirror margins, gutter at top...: first after it, as the schema orders them) */
+    if (d->hidespell) buf_adds(&st, "<w:hideSpellingErrors/>");          /* (after w:gutterAtTop: WordCraft 4c913ffd) */
+    if (d->hidegram) buf_adds(&st, "<w:hideGrammaticalErrors/>");
     docx_write_settings_ext(d, &st, 1);
     buf_adds(&st, "<w:defaultTabStop w:val=\"720\"/>");
     if (d->hyphenate) buf_adds(&st, "<w:autoHyphenation/>");
