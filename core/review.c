@@ -400,6 +400,34 @@ int rv_delete_thread(Doc *d, int k)
   doc_end(d, at);
   return any;
 }
+/* is k j or below it in a thread (j's replies, and theirs) */
+static int under(const Doc *d, int k, int j)
+{
+  int guard = 0;
+  while (k >= 0 && k < d->ncomments && guard++ < 64) {
+    if (k == j) return 1;
+    if (d->comments[k].parent <= 0 || d->comments[k].parent > d->ncomments) break;
+    k = d->comments[k].parent - 1;
+  }
+  return 0;
+}
+/* Review > Delete > Delete All Resolved Comments (WordCraft #7818): each resolved comment with the
+   replies below it, the open ones kept, one undo step */
+int rv_delete_resolved_comments(Doc *d)
+{
+  int j, k, any = 0, n = d->ncomments;
+  u8 *go;
+  Pos at = doc_start(d);
+  if (n <= 0 || !(go = (u8 *)calloc((size_t)n, 1))) return 0;
+  for (j = 0; j < n; j++)
+    if (d->comments[j].done && rv_comment_live(d, j))
+      for (k = 0; k < n; k++) if (under(d, k, j)) go[k] = 1;
+  doc_begin(d, at);
+  for (k = 0; k < n; k++) if (go[k]) any |= doc_delete_comment(d, k);
+  doc_end(d, at);
+  free(go);
+  return any;
+}
 int rv_delete_all_comments(Doc *d)
 {
   int j, any = 0;

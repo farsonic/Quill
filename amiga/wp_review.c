@@ -31,7 +31,7 @@ enum {
   ID_RV_SHOWMARKUP, ID_RV_SHCOMMENTS, ID_RV_SHINSDEL, ID_RV_SHFORMAT, ID_RV_BLALL, ID_RV_BLFORMAT, ID_RV_BLINLINE, ID_RV_PEOPLE, ID_RV_PEOPLEGO,
   ID_RV_RPANE, ID_RV_RPICK, ID_RV_RACCEPT, ID_RV_RREJECT, ID_RV_RREFRESH,
   ID_RV_OPTIONS, ID_RV_OPTGO,
-  ID_RV_ACCEPTSHOWN, ID_RV_REJECTSHOWN, ID_RV_ACCEPT1, ID_RV_REJECT1
+  ID_RV_ACCEPTSHOWN, ID_RV_REJECTSHOWN, ID_RV_ACCEPT1, ID_RV_REJECT1, ID_RV_DELRES
 };
 /* the state bits (RB_WP(WPI_5, n)) */
 enum { ST_RESOLVED = 1, ST_INCOMMENT = 2 };
@@ -76,6 +76,7 @@ static const WpMenu menus[] = {
   { WM_REVIEW, { NM_SUB, (STRPTR)"Resolve", 0, 0, 0, (APTR)ID_RV_RESOLVE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Comments Pane", 0, 0, 0, (APTR)ID_RV_CPANE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Delete All Comments", 0, 0, 0, (APTR)ID_RV_DELALL } },
+  { WM_REVIEW, { NM_SUB, (STRPTR)"Delete All Resolved Comments", 0, 0, 0, (APTR)ID_RV_DELRES } },
   { WM_REVIEW, { NM_ITEM, (STRPTR)"Display for Review", 0, 0, 0, 0 } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Simple Markup", 0, 0, 0, (APTR)ID_RV_MSIMPLE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"All Markup", 0, 0, 0, (APTR)ID_RV_MALL } },
@@ -626,6 +627,20 @@ static void resolve_shown(int accept)
 
 /* every command of the package's id block, from a menu, the ribbon, a key or a dialog (value: the
    list entry chosen, or WPV_NONE) */
+/* Review > Delete > Delete All Comments in Document (asked first) or Delete All Resolved Comments
+   (WordCraft #7818: each resolved comment with its replies, the open ones kept); one undo step */
+void wp5_delete_comments(int resolved)
+{
+  Doc *d = wp_doc();
+  Pos a, b;
+  if (!d || !d->ncomments) { DisplayBeep(NULL); return; }
+  if (!resolved && wp_ask("_Delete|_Cancel", "%s", tr("Delete every comment in the document?")) != 1) return;
+  wp_story_close();
+  selection(&a, &b);
+  if (resolved ? rv_delete_resolved_comments(d) : rv_delete_all_comments(d)) changed(a, a); else DisplayBeep(NULL);
+  panes_fill();
+}
+
 int wp5_command(ULONG id, LONG value)
 {
   switch (id) {
@@ -638,15 +653,8 @@ int wp5_command(ULONG id, LONG value)
   case ID_RV_CRESOLVE: resolve(cpane_sel() >= 0 ? cpane_sel() : comment_here()); break;
   case ID_RV_CDELETE: delete_thread(cpane_sel() >= 0 ? cpane_sel() : comment_here()); break;
   case ID_RV_CREFRESH: cpane_fill(); break;
-  case ID_RV_DELALL:
-    if (wp_doc() && wp_doc()->ncomments && wp_ask("_Delete|_Cancel", "%s", tr("Delete every comment in the document?")) == 1) {
-      Pos a, b;
-      wp_story_close();
-      selection(&a, &b);
-      if (rv_delete_all_comments(wp_doc())) changed(a, a); else DisplayBeep(NULL);
-      panes_fill();
-    }
-    break;
+  case ID_RV_DELALL: wp5_delete_comments(0); break;
+  case ID_RV_DELRES: wp5_delete_comments(1); break;
   case ID_RV_MARKUP: if (value >= 0 && value < 4) set_mode(markup_mode[value]); break;
   case ID_RV_MSIMPLE: set_mode(RVM_SIMPLE); break;
   case ID_RV_MALL: set_mode(RVM_ALL); break;

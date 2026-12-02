@@ -346,6 +346,24 @@ static void threads(void)
   ok("wp5 delete: undone in one step", rv_comment_live(d, k) && rv_comment_live(d, r));
   ok("wp5 delete all comments", rv_delete_all_comments(d) && text_is(d, "Some text here"));
   doc_free(d);
+  /* Delete All Resolved Comments (WordCraft #7818): resolved ones with their replies, open ones kept */
+  d = doc_new();
+  a = P(0, 0);
+  doc_insert(d, &a, "One two three four", 18, NULL);
+  {
+    /* (right to left, so the earlier offsets aren't moved by the marks) */
+    int s3 = doc_comment(d, P(0, 8), P(0, 13), "Done alone", "Ann", "A", "2026-12-01T10:00:00Z");
+    int o = doc_comment(d, P(0, 4), P(0, 7), "Open", "Ann", "A", "2026-12-01T10:00:00Z");
+    k = doc_comment(d, P(0, 0), P(0, 3), "First", "Ann", "A", "2026-12-01T10:00:00Z");
+    r = rv_reply(d, k, "Reply", "Bob", "B", "2026-12-01T11:00:00Z");
+    ok("wp5 delete resolved: none resolved, nothing goes", !rv_delete_resolved_comments(d) && rv_comment_live(d, k) && rv_comment_live(d, o));
+    rv_set_done(d, k, 1);
+    d->comments[s3].done = 1;
+    ok("wp5 delete resolved: resolved threads and their replies go", rv_delete_resolved_comments(d) && !rv_comment_live(d, k) && !rv_comment_live(d, r) && !rv_comment_live(d, s3) && rv_comment_live(d, o) && d->p[0]->len == 18 + 8);
+    doc_undo(d, &a);
+    ok("wp5 delete resolved: one undo step", rv_comment_live(d, k) && rv_comment_live(d, r) && rv_comment_live(d, s3) && rv_comment_live(d, o));
+  }
+  doc_free(d);
 }
 
 /* Display for Review and Show Markup as the layout shows them */

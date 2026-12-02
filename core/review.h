@@ -140,6 +140,7 @@ int  rv_reply(Doc *d, int k, const char *text, const char *author, const char *i
 void rv_set_done(Doc *d, int k, int done);       /* the whole thread resolved or open again */
 int  rv_delete_thread(Doc *d, int k);            /* a comment and its replies taken out (one undo step) */
 int  rv_delete_all_comments(Doc *d);
+int  rv_delete_resolved_comments(Doc *d);  /* each resolved comment with its replies; 0 if none */
 int  rv_replies(const Doc *d, int k, int *out, int max);   /* comment k's replies, in order; how many */
 int  rv_comment_live(Doc *d, int k);             /* its marks are in the text */
 

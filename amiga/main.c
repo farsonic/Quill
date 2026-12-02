@@ -3122,7 +3122,7 @@ static int story_ends(ULONG id)
 {
   static const ULONG ids[] = { ID_QUIT, ID_NEW, ID_OPEN, ID_SAVE, ID_SAVEAS, ID_SAVETXT, ID_PDF, ID_PRINT, ID_FILETAB, ID_BACKSTAGE, ID_TEMPLATE,
     ID_RECENT, ID_OPTIONS, ID_COLUMNSDD, ID_BREAKSDD, ID_LINENUMDD, ID_PAGEALIGNDD, ID_HYPHENDD, ID_WATERMARKDD, ID_BORDERDD, ID_TOC, ID_TOCUPDATE,
-    ID_NEXTNOTE, ID_COMMENT, ID_DELCOMMENT, ID_PREVCOMMENT, ID_NEXTCOMMENT, ID_SHOWCOMMENTS, ID_ACCEPTDD, ID_REJECTDD, ID_PREVCHANGE,
+    ID_NEXTNOTE, ID_COMMENT, ID_DELCOMMENT, ID_DELCOMMENTDD, ID_PREVCOMMENT, ID_NEXTCOMMENT, ID_SHOWCOMMENTS, ID_ACCEPTDD, ID_REJECTDD, ID_PREVCHANGE,
     ID_NEXTCHANGE, ID_COLBREAK, ID_SECTBREAK, ID_PAGEBREAK, ID_VREAD, ID_VWEB, ID_VDRAFT, ID_OUTLINE, ID_NAVPICK, ID_NAVSEARCH,
     ID_TOCDD, ID_ADDTEXTDD, ID_REMOVETOC, ID_BLANKPAGE, ID_GOTO, ID_DROPCAPDLG, ID_LINENUMDLG, MUIV_Application_ReturnID_Quit };
   size_t k;
@@ -3690,6 +3690,7 @@ static void ribbon_pick(ULONG id, LONG v)
   case ID_COLW: if (v >= 0 && v < 10) DoMethod(view, MUIM_Quill_Command, CMD_COLW, (ULONG)ribbon_colwidths[v]); break;
   case ID_PASTESPECDD: case ID_PASTEDD: if (v >= 0 && v < 3) DoMethod(view, MUIM_Quill_Command, CMD_PASTEAS, (ULONG)v); else if (v >= 3) wp10_list_extra(id, v - 3); break;
   case ID_FINDDD: if (v >= 1) wp_focus_kept = wp_run(v == 1 ? ID_FX_GOTO : ID_FX_ADVFIND, WPV_NONE) == WPR_KEEPFOCUS; else open_find(); break;   /* (WP12) */
+  case ID_DELCOMMENTDD: if (v == 0) command(ID_DELCOMMENT); else if (v == 1 || v == 2) wp5_delete_comments(v == 2); break;   /* (WordCraft #7818) */
   case ID_HEADERDD: case ID_FOOTERDD: if (v == 1) remove_headfoot(id == ID_FOOTERDD); else edit_headfoot(id == ID_FOOTERDD, -1); break;
   case ID_TOCDD:
     if (v == 2) { wp_focus_kept = wp_run(ID_WP2_FIRST + 1, WPV_NONE) == WPR_KEEPFOCUS; break; }   /* (WP2: Custom Table of Contents) */
@@ -5089,7 +5090,7 @@ int main(int argc, char **argv)
              id == ID_COLUMNSDD || id == ID_LINENUMDD || id == ID_HYPHENDD || id == ID_PAGEALIGNDD || id == ID_DROPCAPDD || id == ID_WATERMARKDD || id == ID_BORDERDD ||
              id == ID_TSTYLEDD || id == ID_PENSTYLE || id == ID_PENWIDTH || id == ID_PENCOLOR || id == ID_TBORDERSDD || id == ID_TSELECTDD ||
              id == ID_AUTOFITDD || id == ID_ROWH || id == ID_COLW || (id >= ID_SHAPESDD && id <= ID_OBJROTDD && id != ID_TEXTBOX) ||
-             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || wp_is_list(id) ||
+             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || id == ID_DELCOMMENTDD || wp_is_list(id) ||
              id == ID_C_EFFECTS || id == ID_C_ULCOLOR || id == ID_C_SHADE || id == ID_P_BULLETLIB || id == ID_P_NUMLIB || id == ID_P_PTOOLS) ribbon_choice(id);   /* (WP9/WP10's lists in Quill's own groups) */
     else if (id == ID_TITLE) set_title();
     else if (id == ID_OUTLINECHG) rebuild_nav(0);

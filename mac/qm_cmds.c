@@ -861,6 +861,8 @@ void qc_menus(QcAdd add, int refs_in_insert, int layout_in_format)
 	add(NM_ITEM, "Previous Comment", NULL, 0, ID_PREVCOMMENT);
 	add(NM_ITEM, "Next Comment", NULL, 0, ID_NEXTCOMMENT);
 	add(NM_ITEM, "Delete Comment", NULL, 0, ID_DELCOMMENT);
+	add(NM_ITEM, "Delete All Comments in Document", NULL, 0, ID_X_DELALLCOMM);
+	add(NM_ITEM, "Delete All Resolved Comments", NULL, 0, ID_X_DELRESCOMM);
 	add(NM_ITEM, (const char *)NM_BARLABEL, NULL, 0, 0);
 	add(NM_ITEM, "Track Changes", NULL, CHECKIT, ID_TRACK);
 	add(NM_ITEM, "Previous Change", NULL, 0, ID_PREVCHANGE);

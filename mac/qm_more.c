@@ -41,6 +41,7 @@
 #include "../core/chartedit.h"
 #include "../core/docx.h"
 #include "../core/hyph.h"
+#include "../core/review.h"
 int qc_insert_text(ESel *s, const char *text);   /* qm_cmds.c (quill_mac.h, after edcmd.h) */
 
 /* ---- names, in the Amiga's words (their translations are its) ---- */
@@ -1027,6 +1028,8 @@ unsigned qx_state(unsigned long id, int *mine)
 		return QS_ENABLED;
 	case ID_X_HYPHEN:
 		return QS_ENABLED | (qd.doc->hyphenate ? QS_CHECKED : 0);
+	case ID_X_DELALLCOMM: case ID_X_DELRESCOMM:
+		return qd.doc->ncomments ? QS_ENABLED : 0;
 	case ID_X_MERGEFIELD: case ID_X_MERGENEW: {
 		MergeInfo *mi = qd.doc->merge;
 		return mi && mi->data ? QS_ENABLED : 0;
@@ -1109,6 +1112,11 @@ int qx_command(unsigned long id)
 	case ID_X_MERGEFIELD: merge_field(); return 1;
 	case ID_X_PREVIEW: merge_preview_toggle(); return 1;
 	case ID_X_MERGENEW: merge_new(); return 1;
+	case ID_X_DELALLCOMM: case ID_X_DELRESCOMM:
+		/* Review > Delete All Comments in Document, Delete All Resolved Comments (WordCraft #7818:
+		   each resolved comment with its replies): one undo step, so no alert first */
+		done(&s, id == ID_X_DELRESCOMM ? rv_delete_resolved_comments(qd.doc) : rv_delete_all_comments(qd.doc));
+		return 1;
 	case ID_X_HYPHEN:
 		/* Layout > Hyphenation: the document's automatic hyphenation (Word's setting), the patterns
 		   dict:hyph_en_GB.dic beside Octavo read the first time */

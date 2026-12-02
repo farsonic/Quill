@@ -124,6 +124,7 @@ static const char *const symbols[] = { "\251  Copyright", "\256  Registered", "T
                                        "\275  One half", "\274  One quarter", "--  Em dash", "-  En dash", "...  Ellipsis", "\267  Bullet",
                                        "More Symbols..." };   /* (the last: WP10's Symbol window) */
 static const char *const deltables[] = { "Delete Rows", "Delete Columns", "Delete Table" };
+static const char *const delcomments[] = { "Delete", "Delete All Comments in Document", "Delete All Resolved Comments" };   /* (WordCraft #7818) */
 static const char *const shadenames[] = { "No Colour", "Light Grey", "Grey", "Light Blue", "Light Green", "Light Yellow", "Light Red", "More Colours..." };
 static const ULONG shadevals[] = { 0xFF000000, 0xE7E6E6, 0xBFBFBF, 0xDEEAF6, 0xE2EFD9, 0xFFF2CC, 0xF8CBAD, COLOR_MORE };
 static const char *const tselects[] = { "Select Cell", "Select Column", "Select Row", "Select Table" };
@@ -176,7 +177,7 @@ enum { L_NONE, L_FONTS, L_SIZES, L_COLORS, L_HIGHLIGHT, L_CASE, L_SPACING, L_SEL
        L_TSELECT, L_AUTOFIT, L_TBORDERS, L_PENSTYLE, L_PENWIDTH, L_PENCOLOR, L_ROWH, L_COLW, L_TSTYLES,
        L_SHAPES, L_OBJFILL, L_OBJLINE, L_POSITION, L_WRAP, L_ROTATE,
        L_PASTESPEC, L_MULTILIST, L_PBORDERS, L_STYLESETS, L_THEMEFONTS, L_PSPACING,
-       L_HEADERS, L_FOOTERS, L_TOCS, L_ADDTEXT, L_FINDS, L_FORWARD, L_BACKWARD, L_ALIGNOBJ, L_GROUPS, L_PAGENUMS, L_COVERS, L_THEMES, L_COLORSETS, L_PAGECOLORS, L_UNDERLINES };
+       L_HEADERS, L_FOOTERS, L_TOCS, L_ADDTEXT, L_FINDS, L_FORWARD, L_BACKWARD, L_ALIGNOBJ, L_GROUPS, L_PAGENUMS, L_COVERS, L_THEMES, L_COLORSETS, L_PAGECOLORS, L_UNDERLINES, L_DELCOMMENTS };
 #define N(a) ((int)(sizeof(a) / sizeof(a[0])))
 /* every list, indexed by L_ (entry 0, L_NONE, is for items with no list) */
 static const List lists[] = {
@@ -202,7 +203,7 @@ static const List lists[] = {
   { forwards, N(forwards), PL_TEXT, NULL }, { backwards, N(backwards), PL_TEXT, NULL }, { alignobjs, N(alignobjs), PL_TEXT, NULL },
   { groupings, N(groupings), PL_TEXT, NULL }, { pagenums, N(pagenums), PL_TEXT, NULL }, { covers, N(covers), PL_TEXT, NULL },
   { themenames, N(themenames), PL_LOOKTHEME, NULL }, { colorsets, N(colorsets), PL_LOOKCOLOR, NULL }, { pagecolornames, N(pagecolornames), PL_COLOR, pagecolorvals },
-  { underlines, N(underlines), PL_UNDERLINE, NULL },
+  { underlines, N(underlines), PL_UNDERLINE, NULL }, { delcomments, N(delcomments), PL_TEXT, NULL },
 };
 
 /* ------------------------------------------------------------------ */
@@ -494,7 +495,7 @@ static const Item v_proof[] = {
   { K_BUTTON, S_SMALL, IC_WORDCOUNT, 0, "Word Count", ID_WORDCOUNT, 0, 0, 0, 0, "Words, characters and pages" } };
 static const Item v_comm[] = {
   { K_BUTTON, S_LARGE, IC_COMMENT, 0, "New Comment", ID_COMMENT, 0, 0, 0, 0, "A comment on the selection" },
-  { K_BUTTON, S_SMALL, IC_DELETE, 0, "Delete", ID_DELCOMMENT, 0, RB_COMMENTS, F_NEWCOL, 0, "Delete the comment at the caret" },
+  { K_DROP, S_SMALL, IC_DELETE, L_DELCOMMENTS, "Delete", ID_DELCOMMENTDD, 0, RB_COMMENTS, F_NEWCOL | F_SPLIT, 0, "Delete the comment at the caret, every comment, or the resolved ones", NULL, NULL, ID_DELCOMMENT },
   { K_BUTTON, S_SMALL, IC_PREV, 0, "Previous", ID_PREVCOMMENT, 0, RB_COMMENTS, 0, 0, "The previous comment" },
   { K_BUTTON, S_SMALL, IC_NEXT, 0, "Next", ID_NEXTCOMMENT, 0, RB_COMMENTS, 0, 0, "The next comment" },
   { K_BUTTON, S_LARGE, IC_SHOWCOMMENTS, 0, "Show Comments", ID_SHOWCOMMENTS, RB_SHOWCOMMENTS, 0, 0, 0, "Comments beside the page" } };

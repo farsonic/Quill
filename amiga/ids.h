@@ -60,6 +60,7 @@ enum {
   ID_FORWARD, ID_BACKWARD, ID_SELPANE, ID_SELPANEPICK, ID_SELPANEREF,
   ID_BOOKMARK, ID_BMADD, ID_BMDEL, ID_BMGO, ID_BMPICK, ID_XREF, ID_XRINS, ID_XRTYPE,
   ID_BLANKPAGE, ID_GOTO, ID_GOTOGO, ID_DROPCAPDLG, ID_DROPCAPGO, ID_LINENUMDLG, ID_LINENUMGO, ID_MORECOLGO, ID_REMOVETOC,
+  ID_DELCOMMENTDD,                               /* (2026-12: Review > Delete's list, WordCraft #7818) */
   /* from 1000: mostly notifications rather than commands (the view's title, outline, table or view
      mode changed), set up with MUIM_Notify in main.c; nothing sends the _CYC ones at present */
   ID_STYLECYC = 1000, ID_SIZECYC, ID_FONTCYC, ID_TITLE, ID_COLORCYC, ID_SPACINGCYC, ID_OUTLINECHG, ID_INTABLE, ID_PAPERCYC, ID_ORIENTCYC, ID_MARGINCYC, ID_ZOOMCYC, ID_VMODECHG,

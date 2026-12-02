@@ -175,6 +175,7 @@ void wp_save_prefs(void);
 void wp_menu_english(const struct NewMenu *nm);
 /* (view.c) a selection made with the mouse, let go at screen point x, y: the mini toolbar */
 void wp_minibar(LONG x, LONG y);
+void wp5_delete_comments(int resolved);             /* Review > Delete's list (wp_review.c): every comment, or the resolved ones */
 /* (wphooks.c) before every package's key hook: KeyTips and the user's own keys (0: not one) */
 ULONG wp26_prekey(UWORD code, UWORD qual, const WpCtx *c);
 
