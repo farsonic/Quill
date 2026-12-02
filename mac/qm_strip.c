@@ -167,11 +167,30 @@ static int cur;                             /* the strip shown (QS_) */
 static const SItem *IT(int k) { return k ? &strips[cur].items[k - 1] : &switcher; }
 static int nitems(void) { return strips[cur].n + 1; }
 
-static Rect band;                           /* the strip's box; empty before qs_layout */
-static Rect box[MAXITEMS];
-static unsigned char shown[MAXITEMS];
-static unsigned drawn_state[MAXITEMS];      /* what each item was drawn as, + 1 (0: not yet) */
-static char drawn_text[MAXITEMS][48];
+/* what is laid out and drawn in a window's strip: each document window has its own (qs_save, qs_load) */
+static struct {
+	Rect band;                          /* the strip's box; empty before qs_layout */
+	Rect box[MAXITEMS];
+	unsigned char shown[MAXITEMS];
+	unsigned drawn_state[MAXITEMS];     /* what each item was drawn as, + 1 (0: not yet) */
+	char drawn_text[MAXITEMS][48];
+	int strip;                          /* the strip it was laid out for */
+} V;
+#define band V.band
+#define box V.box
+#define shown V.shown
+#define drawn_state V.drawn_state
+#define drawn_text V.drawn_text
+
+/* see quill_mac.h */
+unsigned qs_state_size(void) { return (unsigned)sizeof V; }
+void qs_save(void *buf) { V.strip = cur; memcpy(buf, &V, sizeof V); }
+void qs_load(const void *buf)
+{
+	memcpy(&V, buf, sizeof V);
+	if (V.strip != cur)
+		band.right = band.left;     /* laid out for another strip: again when next drawn */
+}
 
 /* ---- the icon language (Cornerstone chapter 12; amiga/theme.c draws the same strings) ---- */
 

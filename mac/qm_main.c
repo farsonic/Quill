@@ -409,17 +409,195 @@ static void prefs_save(void)
 	qm_flush(prefs_path);
 }
 
+/* ---- a window per document ----
+
+   Each document has its window and page view (up to MAXWIN). The commands and the view's code work on
+   one document, qd, with a few things of its own beside it (the typing format, Track Changes, the
+   zoom, the strip as drawn in its window): a Slot keeps them for each window, and swap_to() puts one
+   slot's into those globals and the one before back into its slot. The menus' commands are for the
+   window in front (sync_front, before each command); a view's methods for the view's own (its
+   dispatcher calls qm_view_enter first: an update of a window behind draws that window's document). */
+#define MAXWIN 6
+#define ID_WINCLOSE0 410                /* + the slot: its window's close box (beyond ID_LAST) */
+typedef struct {
+	int used;                           /* a document in an open window */
+	Object *win, *view;                 /* made when first needed, kept for the next document */
+	QDoc qd;
+	CharFmt typing;
+	int typing_set, tracking, track_rid, zoom_row;
+	Doc *track_doc;
+	char title[80];
+	unsigned char *strip;               /* qs_save's */
+} Slot;
+static Slot slots[MAXWIN];
+static int cur;                          /* the slot qd is now */
+static int front = -1;                   /* the slot whose window was last in front */
+static char *slot_title(void) { return slots[cur].title; }
+
+static void pstyles_find(void)
+{
+	int i;
+	for (i = 0; i < NPSTYLES; i++)
+		pstyle_at[i] = qd.doc ? doc_style(qd.doc, pstyles[i].id) : -1;
+}
+
+static void swap_to(int n)
+{
+	Slot *o = &slots[cur], *s = &slots[n];
+	if (n == cur || n < 0 || n >= MAXWIN || !s->win)
+		return;
+	o->qd = qd;
+	o->typing = typing;
+	o->typing_set = typing_set;
+	o->tracking = tracking;
+	o->track_rid = track_rid;
+	o->track_doc = track_doc;
+	o->zoom_row = zoom_row;
+	if (o->strip)
+		qs_save(o->strip);
+	cur = n;
+	qd = s->qd;
+	typing = s->typing;
+	typing_set = s->typing_set;
+	tracking = s->tracking;
+	track_rid = s->track_rid;
+	track_doc = s->track_doc;
+	zoom_row = s->zoom_row;
+	if (s->strip)
+		qs_load(s->strip);
+	win = s->win;
+	view = s->view;
+	pstyles_find();
+	qv_current(view);
+}
+
+static int slot_of_win(Object *w)
+{
+	int i;
+	for (i = 0; w && i < MAXWIN; i++)
+		if (slots[i].win == w)
+			return i;
+	return -1;
+}
+
+void qm_view_enter(Object *v)
+{
+	int i;
+	for (i = 0; i < MAXWIN; i++)
+		if (slots[i].view == v) {
+			swap_to(i);
+			return;
+		}
+}
+
+Object *qm_front_view(void) { return front >= 0 ? slots[front].view : NULL; }
+
+/* the document window in front made the current document (a desk accessory's in front: the last
+   one's stays); a window that came to the front gets its strip drawn for its document and the menus'
+   marks, the one that went behind loses its caret */
+static void sync_front(void)
+{
+	int n = slot_of_win(mm_front_window());
+	if (n < 0 || !slots[n].used) {
+		if (front >= 0)
+			swap_to(front);
+		return;
+	}
+	if (n != front) {
+		if (front >= 0 && slots[front].view) {
+			swap_to(front);
+			qv_deactivate(slots[front].view);
+		}
+		front = n;
+		swap_to(n);
+		qv_strip_switched(view);
+		qm_status();
+		return;
+	}
+	swap_to(n);
+}
+
+/* a window and view for slot n, made like the first */
+static int slot_make(int n)
+{
+	Slot *s = &slots[n];
+	if (s->win)
+		return 1;
+	if (!(s->strip = calloc(1, qs_state_size())))
+		return 0;
+	s->view = mui_newc(qv_class(), MUIA_Frame, MUIV_Frame_None, TAG_DONE);
+	if (!s->view)
+		return 0;
+	strcpy(s->title, tr("Untitled"));
+	/* the first window carries the menu strip (Riptide makes it the menu bar, for every window) */
+	/* placed as document windows are, each below and to the right of the last (Riptide: Moused) */
+	if (n == 0)
+		s->win = mui_new(MUIC_Window, MUIA_Window_Title, (ULONG)s->title, MUIA_Window_RootObject, (ULONG)s->view,
+		                 MUIA_Window_LeftEdge, MUIV_Window_LeftEdge_Moused, MUIA_Window_TopEdge, MUIV_Window_TopEdge_Moused,
+		                 MUIA_Window_Menustrip, (ULONG)strip, TAG_DONE);
+	else
+		s->win = mui_new(MUIC_Window, MUIA_Window_Title, (ULONG)s->title, MUIA_Window_RootObject, (ULONG)s->view,
+		                 MUIA_Window_LeftEdge, MUIV_Window_LeftEdge_Moused, MUIA_Window_TopEdge, MUIV_Window_TopEdge_Moused, TAG_DONE);
+	if (!s->win) {
+		MUI_DisposeObject(s->view);
+		s->view = NULL;
+		return 0;
+	}
+	mui_do(app, OM_ADDMEMBER, (ULONG)s->win);
+	mui_do(s->win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)app, 2, MUIM_Application_ReturnID, ID_WINCLOSE0 + n);
+	s->qd.fonts = qd.fonts;
+	s->track_rid = -1;
+	s->zoom_row = 3;
+	qv_chrome(s->view, prefs.ribbon, prefs.ruler);
+	return 1;
+}
+
+/* an empty Untitled document nobody has typed in: a document opened takes its window */
+static int unused_doc(void)
+{
+	return qd.doc && !qd.path[0] && !qd.doc->dirty && qd.doc->np == 1 && qd.doc->p[0]->len == 0;
+}
+
+/* the slot for a document about to be opened or made, made current: the front one if it is an unused
+   Untitled, else one with no window open; -1 (with an alert) when MAXWIN are open */
+static int slot_for_new(void)
+{
+	int i, open = 0;
+	for (i = 0; i < MAXWIN; i++)
+		open += slots[i].used;
+	if (front >= 0) {
+		swap_to(front);
+		if (!open || (slots[front].used && unused_doc()))
+			return front;
+	}
+	for (i = 0; i < MAXWIN; i++)
+		if (!slots[i].used && slots[i].win) {
+			swap_to(i);
+			return i;
+		}
+	for (i = 0; i < MAXWIN; i++)
+		if (!slots[i].win) {
+			if (!slot_make(i))
+				break;
+			swap_to(i);
+			return i;
+		}
+	qm_alert(QA_STOP, "Octavo has as many documents open as it can. Close one first.", NULL);
+	return -1;
+}
+
 /* ---- the document ---- */
 
+static char *slot_title(void);
 static void set_title(void)
 {
-	static char t[80];
+	char *t = slot_title();            /* (the window keeps the pointer: each window its own) */
 	if (qd.path[0]) {
 		const char *s = strrchr(qd.path, ':');
-		strncpy(t, s ? s + 1 : qd.path, sizeof t - 1);
-		t[sizeof t - 1] = 0;
+		strncpy(t, s ? s + 1 : qd.path, 79);
 	} else
 		strcpy(t, tr("Untitled"));
+	t[79] = 0;
 	if (win)
 		mui_set(win, MUIA_Window_Title, (ULONG)t);
 }
@@ -616,10 +794,24 @@ static void doc_take(Doc *d, const char *path)
 /* the document window, open again after Close */
 static void win_show(void)
 {
+	slots[cur].used = 1;
 	if (win && !mui_get(win, MUIA_Window_Open)) {
 		mui_set(win, MUIA_Window_Open, TRUE);
 		qm_status();
-	}
+	} else if (win)
+		mui_set(win, MUIA_Window_Activate, TRUE);
+}
+
+/* the slot whose window shows the file at path, -1 none */
+static int slot_of_path(const char *path)
+{
+	int i;
+	if (!strcmp(qd.path, path) && slots[cur].used)
+		return cur;
+	for (i = 0; i < MAXWIN; i++)
+		if (i != cur && slots[i].used && !strcmp(slots[i].qd.path, path))
+			return i;
+	return -1;
 }
 
 static int reply_path(const StandardFileReply *r, char *out, int cap);
@@ -718,7 +910,9 @@ static int may_close(void)
 	}
 }
 
-static void open_file(const char *path)
+/* the file read into the current slot's window (Revert), or into a window of its own (open_file:
+   the window that has it already comes to the front) */
+static void open_file_here(const char *path)
 {
 	unsigned lost = 0;
 	char err[200];
@@ -735,12 +929,51 @@ static void open_file(const char *path)
 	win_show();
 }
 
+static void open_file(const char *path)
+{
+	int n = slot_of_path(path);
+	if (n >= 0) {
+		swap_to(n);
+		win_show();
+		return;
+	}
+	if (slot_for_new() >= 0)
+		open_file_here(path);
+}
+
+/* slot n's window closed: its document saved or not wanted first (Guidelines p. 72); 0 if cancelled */
+static int close_slot(int n)
+{
+	if (n < 0 || n >= MAXWIN || !slots[n].used)
+		return 1;
+	swap_to(n);
+	if (!may_close())
+		return 0;
+	mui_set(win, MUIA_Window_Open, FALSE);
+	doc_take(doc_new(), NULL);
+	slots[n].used = 0;
+	return 1;
+}
+
+/* Quit: each document asked about in turn, its window in front; 0 if one was cancelled */
+static int close_all(void)
+{
+	int i;
+	for (i = 0; i < MAXWIN; i++)
+		if (slots[i].used) {
+			swap_to(i);
+			if (qd.doc && qd.doc->dirty)
+				mui_set(win, MUIA_Window_Activate, TRUE);
+			if (!close_slot(i))
+				return 0;
+		}
+	return 1;
+}
+
 static void cmd_open(void)
 {
 	StandardFileReply r;
 	char path[300];
-	if (!may_close())
-		return;
 	memset(&r, 0, sizeof r);
 	mac_stdgetfile(-1, NULL, &r);       /* every file: Word documents from elsewhere come typed '????' */
 	if (r.sfGood && reply_path(&r, path, sizeof path))
@@ -1166,18 +1399,15 @@ static void command(ULONG id)
 	}
 	switch (id) {
 	case ID_NEW:
-		if (may_close()) {
+		if (slot_for_new() >= 0) {
 			doc_take(doc_new(), NULL);
 			win_show();
 		}
 		break;
 	case ID_OPEN: cmd_open(); break;
 	case ID_CLOSEWIN:
-		/* Guidelines p. 72: the document asks to be saved, the window goes, Quill stays */
-		if (may_close()) {
-			mui_set(win, MUIA_Window_Open, FALSE);
-			doc_take(doc_new(), NULL);
-		}
+		/* Guidelines p. 72: the document asks to be saved, the window goes, Octavo stays */
+		close_slot(front >= 0 ? front : cur);
 		break;
 	case ID_SAVE: save(); break;
 	case ID_REVERT: {
@@ -1189,7 +1419,7 @@ static void command(ULONG id)
 		if (ask("Revert|*Cancel", "Revert to the saved version of %s? The changes made since are lost.", n ? n + 1 : qd.path) != 1)
 			break;
 		strcpy(path, qd.path);
-		open_file(path);
+		open_file_here(path);
 		break;
 	}
 	case ID_SAVEAS: save_as(); break;
@@ -1299,27 +1529,29 @@ static void families(void)
    Quill's double-clicked): the Segment Loader's application parameters, AppParmHandle (low memory
    0xAEC; Inside Macintosh II-55): a message word (0 open, 1 print), a count, then per file its
    working directory, type, version and name (a Pascal string, padded to an even length). The first
-   one is opened: one window, one document. */
+   one each gets a window. */
 #define LM_APPPARMHANDLE (*(unsigned char ***)0xAEC)
 static void finder_files(void)
 {
 	unsigned char **h = LM_APPPARMHANDLE, *p;
 	char path[300];
 	short vref;
-	int n;
+	int n, i;
 	if (!h || !*h)
 		return;
 	p = *h;
 	n = *(short *)(p + 2);
-	if (n < 1)
-		return;
-	vref = *(short *)(p + 4);              /* a working directory: its folder (directory 0) */
-	if (qm_spec_path(vref, 0, p + 12, path, (int)sizeof path) < 0) {
-		mm_log("Octavo: no path for the Finder's document (working directory %d)", vref);
-		return;
+	for (p += 4, i = 0; i < n && i < MAXWIN; i++) {
+		/* vRefNum, fType, versNum, fName (a Pascal string, padded to an even length) */
+		vref = *(short *)p;                /* a working directory: its folder (directory 0) */
+		if (qm_spec_path(vref, 0, p + 8, path, (int)sizeof path) < 0)
+			mm_log("Octavo: no path for the Finder's document (working directory %d)", vref);
+		else {
+			mm_log("Octavo: the Finder opens %s", path);
+			open_file(path);
+		}
+		p += 8 + ((p[8] + 2) & ~1);
 	}
-	mm_log("Octavo: the Finder opens %s", path);
-	open_file(path);
 }
 
 /* Apple events (System 7): Octavo is high-level-event aware (its SIZE resource says so, mac/mksize.py),
@@ -1346,7 +1578,7 @@ static int ae_opened;                   /* documents opened by an Open Documents
 short qm_ae_event(const void *ev, long refcon);
 short qm_ae_event(const void *ev, long refcon)
 {
-	long kw, typ, n = 0, got;
+	long kw, typ, n = 0, got, i;
 	struct { void *type_; void *data; } list = { 0, 0 };
 	struct { short vref; long dir; unsigned char name[64]; } __attribute__((packed)) fss;
 	char path[300];
@@ -1360,18 +1592,18 @@ short qm_ae_event(const void *ev, long refcon)
 	/* Open Documents and Print Documents: the direct object, a list of files */
 	if (qm_ae_getparamdesc(ev, MAC_TYPE('-', '-', '-', '-'), MAC_TYPE('l', 'i', 's', 't'), &list) != 0)
 		return -1701;           /* errAEDescNotFound */
-	if (qm_ae_countitems(&list, &n) == 0 && n > 0 &&
-	    qm_ae_getnthptr(&list, 1, MAC_TYPE('f', 's', 's', ' '), &kw, &typ, &fss, (long)sizeof fss, &got) == 0) {
+	if (qm_ae_countitems(&list, &n) != 0)
+		n = 0;
+	for (i = 1; i <= n; i++) {
+		if (qm_ae_getnthptr(&list, i, MAC_TYPE('f', 's', 's', ' '), &kw, &typ, &fss, (long)sizeof fss, &got) != 0)
+			continue;
 		if (qm_spec_path(fss.vref, fss.dir, fss.name, path, (int)sizeof path) == 0) {
 			mm_log("Octavo: an %s Documents event for %s (%ld document%s)", eid == MAC_TYPE('p', 'd', 'o', 'c') ? "Print" : "Open",
 			       path, n, n == 1 ? "" : "s");
 			ae_opened++;
-			if (!strcmp(path, qd.path) && qd.doc && !qd.doc->dirty)
-				win_show();     /* that one is open already */
-			else if (may_close())
-				open_file(path);
+			open_file(path);    /* a window of its own (or the one that has it, in front) */
 			if (eid == MAC_TYPE('p', 'd', 'o', 'c') && !strcmp(path, qd.path))
-				ae_print = 1;   /* printed from the main loop, outside the Apple Event Manager's call */
+				ae_print |= 1 << cur;   /* printed from the main loop, outside the Apple Event Manager's call */
 		} else
 			mm_log("Octavo: an Open Documents event for a file with no path (folder %ld)", fss.dir);
 	}
@@ -1451,20 +1683,17 @@ int main(void)
 		return 20;
 	doc_take(doc_new(), NULL);
 	strip = mui_make(MUIO_MenustripNM, (ULONG)menu, 0);
-	view = mui_newc(qv_class(), MUIA_Frame, MUIV_Frame_None, TAG_DONE);
 	qs_select(prefs.strip);
-	if (view) {
-		qv_chrome(view, prefs.ribbon, prefs.ruler);
-		qv_smooth(view, prefs.smooth);
-	}
-	win = mui_new(MUIC_Window, MUIA_Window_Title, (ULONG)tr("Untitled"), MUIA_Window_RootObject, (ULONG)view,
-	              MUIA_Window_Menustrip, (ULONG)strip, TAG_DONE);
-	if (!view || !win)
+	if (!strip || !slot_make(0))
 		return 20;
-	mui_do(app, OM_ADDMEMBER, (ULONG)win);
-	mui_do(win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)app, 2, MUIM_Application_ReturnID, ID_CLOSEWIN);
+	win = slots[0].win;
+	view = slots[0].view;
+	qv_current(view);
+	qv_smooth(view, prefs.smooth);
 	set_title();
 	mui_set(win, MUIA_Window_Open, TRUE);
+	slots[0].used = 1;
+	front = 0;
 	{
 		/* the menu bar as the Menu Manager placed it (MenuList, low memory 0xA1C: the offset of the
 		   last entry, the last title's right edge, then a handle and a left edge per menu): logged, so
@@ -1487,16 +1716,26 @@ int main(void)
 		LONG id;
 		ae_take();
 		id = (LONG)mui_do(app, MUIM_Application_NewInput, (ULONG)&sigs);
+		sync_front();           /* the front window's document is the one the commands are for */
+		if (id >= ID_WINCLOSE0 && id < ID_WINCLOSE0 + MAXWIN) {
+			close_slot((int)(id - ID_WINCLOSE0));
+			id = 0;
+		}
 		if (ae_print) {
+			int i, m = ae_print;
 			ae_print = 0;
-			qm_print();
+			for (i = 0; i < MAXWIN; i++)
+				if ((m >> i & 1) && slots[i].used) {
+					swap_to(i);
+					qm_print();
+				}
 		}
 		if (ae_quit) {
 			ae_quit = 0;
 			id = ID_QUIT;
 		}
 		if (id == MUIV_Application_ReturnID_Quit || id == ID_QUIT) {
-			if (may_close())
+			if (close_all())
 				break;
 			continue;
 		}
@@ -1505,7 +1744,12 @@ int main(void)
 		if (sigs)
 			sigs = Wait(sigs);
 	}
-	mui_set(win, MUIA_Window_Open, FALSE);
+	{
+		int i;
+		for (i = 0; i < MAXWIN; i++)
+			if (slots[i].win)
+				mui_set(slots[i].win, MUIA_Window_Open, FALSE);
+	}
 	MUI_DisposeObject(app);
 	mm_log("Octavo ends");
 	return 0;

@@ -40,6 +40,8 @@ W = [
 ("No printer is chosen. Choose one with the Chooser in the Apple menu.", "Kein Drucker ausgewählt. Wählen Sie einen in der Auswahl im Apple-Menü.", "Aucune imprimante n'est choisie. Choisissez-en une dans le Sélecteur du menu Pomme.", "No hay ninguna impresora elegida. Elija una en el Selector del menú Apple.", "Nessuna stampante scelta. Sceglierne una con Scelta Risorse nel menu Apple."),
 ("There is not enough memory to print.", "Zum Drucken ist nicht genug Speicher frei.", "Il n'y a pas assez de mémoire pour imprimer.", "No hay memoria suficiente para imprimir.", "Non c'è abbastanza memoria per stampare."),
 ("The document couldn't be printed.", "Das Dokument konnte nicht gedruckt werden.", "Le document n'a pas pu être imprimé.", "No se ha podido imprimir el documento.", "Non è stato possibile stampare il documento."),
+# a window per document (mac/qm_main.c)
+("Octavo has as many documents open as it can. Close one first.", "Octavo hat so viele Dokumente geöffnet, wie es kann. Schließen Sie zuerst eines.", "Octavo a autant de documents ouverts qu'il le peut. Fermez-en un d'abord.", "Octavo tiene abiertos tantos documentos como puede. Cierre uno primero.", "Octavo ha aperti tutti i documenti che può. Chiuderne prima uno."),
 # Layout > Document... (was Page Setup...) and Paragraph... (mac/qm_cmds.c)
 ("Margins (cm):", "Ränder (cm):", "Marges (cm) :", "Márgenes (cm):", "Margini (cm):"),
 ("Margins (inches):", "Ränder (Zoll):", "Marges (pouces) :", "Márgenes (pulgadas):", "Margini (pollici):"),

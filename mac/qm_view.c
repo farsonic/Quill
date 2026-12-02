@@ -114,7 +114,7 @@ struct qv_data {
 static struct MUI_CustomClass *qv_mcc;
 static unsigned char ink[256];  /* the levels on a 1-bit screen (blit) */
 static int ink_ready;
-static Object *qv_obj;          /* the view (one window, one view) */
+static Object *qv_obj;          /* the view whose document qd is now (a window per document: qm_main.c swaps) */
 static int show_strip = 1, show_ruler = 1;      /* View > Ribbon, View > Ruler */
 static int smooth_text;                         /* View > Smooth Text: the text as the PDF draws it */
 static void rulers_sync(struct qv_data *d, Object *obj, int force, const Rect *area);
@@ -1450,6 +1450,12 @@ static void pointer(Object *obj, int x, int y)
 DISPATCHER(qv_dispatch)
 {
 	struct qv_data *d;
+	if (msg->MethodID != OM_NEW && msg->MethodID != OM_DISPOSE) {
+		if (msg->MethodID == MUIM_QV_Tick && obj != qm_front_view())
+			return 0;               /* a window behind: no caret blinks there, nothing laid out */
+		if (obj != qv_obj)
+			qm_view_enter(obj);     /* this view's document taken up: qd is its (an update, a click) */
+	}
 	switch (msg->MethodID) {
 	case OM_NEW:
 		if (!(obj = (Object *)DoSuperMethodA(cl, obj, msg)))
@@ -1459,7 +1465,8 @@ DISPATCHER(qv_dispatch)
 		d->zoom = 100;
 		d->dpi = 72;
 		d->want_x = -1;
-		qv_obj = obj;
+		if (!qv_obj)
+			qv_obj = obj;
 		return (ULONG)obj;
 	case OM_DISPOSE:
 		d = INST_DATA(cl, obj);
@@ -1613,6 +1620,24 @@ void qv_zoom(Object *view, int percent)
 	cache_drop_all(d);
 	if (d->shown)
 		MUI_Redraw(view, MADF_DRAWOBJECT);
+}
+
+/* see quill_mac.h */
+void qv_current(Object *view) { qv_obj = view; }
+
+void qv_deactivate(Object *view)
+{
+	struct qv_data *d = INST_DATA(qv_mcc->mcc_Class, view);
+	int i, keep = -1;
+	if (d->caret_on && d->shown)
+		caret_show(d, view, 0);
+	/* the most recently used page kept, the others let go: each window's pages cost 1.4 MB at 100% */
+	for (i = 0; i < NCACHE; i++)
+		if (d->cache[i].rgb && (keep < 0 || d->cache[i].used > d->cache[keep].used))
+			keep = i;
+	for (i = 0; i < NCACHE; i++)
+		if (i != keep)
+			cache_drop(&d->cache[i]);
 }
 
 void qv_reset(Object *view)

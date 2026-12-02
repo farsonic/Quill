@@ -288,8 +288,8 @@ folders are looked up there. Riptide is unchanged (its own callers put a ':' bet
 
 **Apple events.** Octavo is now high-level-event aware (mac/mksize.py sets the SIZE resource's flag after
 Riptide's elf2app.py has written it) and handles the required events: Open Application, Open Documents
-(the first document; one window, one document, so the open one is asked about first), Print Documents
-(opened: Octavo does not print) and Quit (as File › Quit, asking to save). Riptide's event loop does not
+(each document in a window of its own since 2 December), Print Documents
+(opened and printed since 2 December) and Quit (as File › Quit, asking to save). Riptide's event loop does not
 look at high-level events, and an event not accepted stays queued, so Octavo's main loop takes them before
 each turn of MUI's (WaitNextEvent for high-level events only, then AEProcessAppleEvent); the Apple Event
 Manager's calls and the handler's Pascal entry are in mac/qm_thunks.S. So a document double-clicked or
@@ -446,6 +446,29 @@ driver waits for its printer before the first page, as it should. Once, after th
 testbed's 68k stalled polling the emulated sound chip's FIFO (the alert's beep): the testbed's sound, not
 Octavo.
 
+## Several documents (2 December 2026)
+
+Each document has a window of its own, as on the Amiga (`mac/qm_main.c`, "a window per document"). New,
+Open, a document opened from the Finder and an Open Documents event each give the document a new window,
+placed 20 pixels below and to the right of the last (Riptide's `MUIV_Window_LeftEdge_Moused`, which on a
+512 by 342 screen also makes each window that much smaller so that every title bar shows); an Untitled
+window nobody has typed in is taken by the next document instead. A document open already comes to the
+front. Close (⌘W, the close box) asks about that window's document; Quit asks about each changed one in
+turn, its window in front. At most six windows: a seventh gets an alert.
+
+The core, the commands and the page view work on one document, `qd`, so each window is a slot that keeps
+its document and what goes with it (the typing format, Track Changes, the zoom, its strip as drawn) and
+`swap_to` makes one slot's the current one. The menus' commands are for the window in front (taken before
+each command; Riptide's `mm_front_window`); a page view's methods are for its own window (the view's
+dispatcher takes its slot first), so an update of a window behind draws that window's document. A window
+that goes behind loses its caret and keeps one drawn page; the one that comes to the front gets its strip
+drawn for its document and the menus' marks.
+
+Tested in the testbed at 512 by 342 and at 1920 by 1080: word.docx and charts.docx opened from the Finder
+(Apple events), then ⌘N and "Hi there" typed into a third window; a click on word.docx's title bar brought
+it to the front and "XYZ" typed went into it (its strip showed its Title style, Calibri 26); ⌘W asked to save
+word.docx, Don't Save closed it and left charts.docx and Untitled; ⌘Q asked about Untitled.
+
 ## Building
 
     make -f Makefile.mac                     build/mac/Octavo.bin (MacBinary; Quill.bin before the rename)
@@ -468,8 +491,7 @@ Mac type, since Word documents from other computers arrive typed `????`. It save
 .docx when the name has none, and gives the file the Mac type for its format and Octavo's creator
 `QUIL`: `TEXT` for text formats, `DOCX` for .docx/.docm/.dotx, `ODT ` for .odt, `PDF ` (Acrobat's
 creator) for exported PDFs. Its bundle tells the Finder that Octavo opens `DOCX` and `TEXT` files and gives
-them Octavo's document icons (the Amiga's icon pictures); documents double-clicked or dropped on Octavo in the Finder are opened (the
-first one: one window, one document).
+them Octavo's document icons (the Amiga's icon pictures); documents double-clicked or dropped on Octavo in the Finder are opened, each in its own window.
 
 ## Using it
 
@@ -500,8 +522,8 @@ Print), Table (Amiga-T) is not on the Mac, whose ⌘T is Plain Text as the Guide
 A Style, Font or Size command applies to the selection, or to the word the caret is in, as Word does;
 between words it sets what is typed next. Cut and Copy put the text on the Clipboard for other programs
 (Mac Roman, returns between paragraphs) and keep Octavo's own copy with its formatting for Paste in Octavo.
-Closing the window asks to save changes (Save, Don't Save, Cancel) and leaves Octavo running; New and Open
-bring the window back. The interface is in English, German, French, Spanish or Italian, from the System's
+Each document has its own window (up to six). Closing one asks to save changes (Save, Don't Save, Cancel)
+and leaves Octavo running; Quit asks for each changed document in turn. The interface is in English, German, French, Spanish or Italian, from the System's
 region ('vers' 1), with the words Quill's Amiga version uses.
 
 ## Octavo and the Guidelines: Cornerstone's classic Mac chapter, point by point
@@ -523,7 +545,7 @@ or **left** (and why).
 | Dimming (pp. 54, 60, 63) | **Conforms.** Undo, Cut, Copy, Clear and Paste follow what can be done (`mm_edit_state`); a paragraph style the document lacks is dimmed, not removed; Revert is dimmed until there is something to revert. Every item's dimming comes from `qm_state()`. |
 | Toggles (p. 75) | **Conforms.** Style, alignment, spacing, lists, zoom, Ribbon and Ruler show check marks, from the same answer as the strip's buttons. |
 | No ribbon; a tool strip; pop-up menus (pp. 82-91, 96-97) | **Changed:** the strip and rulers above. The strip is inside the document window under the title bar, nowhere near the scroll bars or the close box; its lists are pop-up menus with a shadowed box and a triangle; it invents no command. |
-| Windows (pp. 131-174) | **Conforms** for the window: title bar, close box, zoom box, size box, scroll bars inactive when the page fits, staggered placement (Riptide). **Left:** one window, one document (opening another asks to save the first). |
+| Windows (pp. 131-174) | **Conforms** for the window: title bar, close box, zoom box, size box, scroll bars inactive when the page fits, staggered placement (Riptide), a window per document (since 2 December), an unused Untitled window taken by the next document opened, as the Finder's programs do. |
 | Status box (p. 161) | **Conforms.** "Page 1 of 2" at the left end of the horizontal scroll bar, as Word 5 had it, following the page at the top of the window. |
 | Dialogs and button order (pp. 185, 196, 204-206) | **Changed: Octavo has dialogs now** (Insert Table, Page Setup, Paragraph, Font, Find and Replace, a note's or comment's text, Caption, Bookmark, Cross-reference, Spelling), built with the Dialog Manager (`mac/qm_dialog.c`): no title bar, the prompt at the top in the system font, the action at the bottom right with Cancel to its left, the default ringed and answering Return and Enter, Cancel answering Escape and Command-period, check boxes for on and off and radio buttons for two to five choices, Tab between fields. Open, Save As, Export PDF and Insert Picture are Standard File. **Left:** Find and Replace is modal (it closes to show what it found), not the modeless dialog Cornerstone and the Guidelines (p. 178) would have: Riptide's event loop does not pass events to modeless dialogs yet. |
 | Alerts (pp. 193-196) | **Changed:** Octavo's alerts have their level now (Riptide's `mac_alert` with its icon): a stop for what can't be done (a file that can't be read or saved, a picture Octavo can't read, numbers a dialog can't take), a note for information (nothing found, replacements made, the word count, a comment's text, the spelling check done), a caution before Revert. Save, Don't Save, Cancel still goes through MUI's requester (a caution). |
@@ -616,8 +638,8 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 
 ## Not done yet
 
-- **One window, one document.** The Amiga has several windows; the Mac version opens one document at a
-  time (opening another asks to save the first).
+- **Windows**: at most six documents at once (each window keeps a page drawn, 1.4 MB at 100%); no Window
+  menu to choose among them (a window behind is reached by its title bar, staggered 20 pixels apart).
 - **About a third of the Amiga's ribbon** on the five strips' tabs (81 of 268; the table under "Switchable
   strips"). Not on the Mac yet: the styles gallery and the style dialogs (Create, Modify, Manage), headers
   and footers to edit, text boxes, shapes, charts, SmartArt and equations to insert or edit (the core
@@ -652,7 +674,7 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 - **Speed** on a real 68030 is unmeasured; the testbed's figures are above. Drawing only a band of the
   page (the core draws whole pages) would make typing on slow machines cheaper.
 - **Apple events**: since 23 November Octavo takes Open Documents, Print Documents (it opens the document and prints it, with the job dialog) and Quit,
-  at launch and while it runs; the first document only (one window). No other events (no scripting).
+  at launch and while it runs; every document of the event, each in its window. No other events (no scripting).
 - **Text in the Mac's fonts**: what QuickDraw can't draw as the document says stays smooth (characters
   Mac Roman lacks, small capitals, scaled, embossed or engraved text, text in turned frames). Text over a
   picture or shape that lies in front of it is drawn on top (the core's order is lost for text). A text

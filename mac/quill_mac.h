@@ -114,6 +114,10 @@ void qv_reset(Object *view);                          /* a new document: back to
 #define MUIM_QV_Tick 0xFECA0001UL
 void qv_redraw_all(Object *view);                     /* everything again, by an update event */
 void qv_drop_caches(Object *view);                    /* the pages kept as drawn let go (memory for printing) */
+void qv_current(Object *view);                        /* qd is now this view's document (qm_main.c) */
+void qv_deactivate(Object *view);                     /* its window went behind: caret hidden, pages but one let go */
+Object *qm_front_view(void);                          /* qm_main.c: the front document window's view */
+void qm_view_enter(Object *view);                     /* qm_main.c: qd made that view's document */
 void qv_chrome(Object *view, int ribbon, int ruler);   /* the tool strip and the rulers shown or not */
 void qv_smooth(Object *view, int on);                 /* View > Smooth Text: the text as the PDF draws it, or QuickDraw's */
 int  qm_port_depth(void *port);                       /* the bits per pixel a window is drawn in */
@@ -148,6 +152,10 @@ void qs_draw(void *port, const void *area);            /* the items in area (a R
 void qs_update(void *port);                            /* the items whose state changed drawn again */
 int  qs_click(void *port, int x, int y);               /* a click on it: tracked, the command run; 1 if taken */
 void qs_select(int strip);                             /* the strip shown (QS_): laid out again when next drawn */
+/* each document window's strip as laid out and drawn: saved when another window's document is taken up */
+unsigned qs_state_size(void);
+void qs_save(void *buf);
+void qs_load(const void *buf);
 
 /* qm_ruler.c: the horizontal and vertical rulers (View > Ruler) and the tab kind box between them */
 #define QR_HEIGHT 20                                   /* the horizontal ruler, with its line */
