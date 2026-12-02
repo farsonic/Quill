@@ -45,6 +45,9 @@ int  ec_field(Doc *d, ESel *s, const char *code);
    twips; sections set up like the document follow it. 1 if anything changed (not in the undo
    history, as on the Amiga) */
 int  ec_page_setup(Doc *d, i32 width, i32 height, i32 top, i32 bottom, i32 left, i32 right);
+/* the same for the caret's section alone (its own page setup from now on: one undo step); the last
+   section's page setup is the document's (ec_page_setup). 0 if nothing changed or the margins don't fit */
+int  ec_sect_page_setup(Doc *d, ESel *s, i32 width, i32 height, i32 top, i32 bottom, i32 left, i32 right);
 /* the caret's section in cols columns (1 to 3), one undo step; 0 in a table's section */
 int  ec_columns(Doc *d, ESel *s, int cols);
 /* line numbers (LN_) in every section, one undo step */

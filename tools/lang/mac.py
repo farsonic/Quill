@@ -81,6 +81,8 @@ W = [
 ("No changes (read only)", "Keine Änderungen (schreibgeschützt)", "Aucune modification (lecture seule)", "Sin cambios (solo lectura)", "Nessuna modifica (sola lettura)"),
 ("Start", "Starten", "Commencer", "Iniciar", "Avvia"),
 ("Choose the recipients first (Mail Merge > Select Recipients...).", "Wählen Sie zuerst die Empfänger (Seriendruck > Empfänger auswählen...).", "Choisissez d'abord les destinataires (Publipostage > Sélectionner les destinataires...).", "Elija primero los destinatarios (Combinar correspondencia > Seleccionar destinatarios...).", "Scegliere prima i destinatari (Stampa unione > Seleziona destinatari...)."),
+("This section only", "Nur dieser Abschnitt", "Cette section seulement", "Solo esta sección", "Solo questa sezione"),
+("Windows", "Fenster", "Fenêtres", "Ventanas", "Finestre"),
 ("As the Page", "Wie die Seite", "Comme la page", "Como la página", "Come la pagina"),
 ("Units", "Maßeinheit", "Unités", "Unidades", "Unità"),
 ("The hyphenation patterns (dict:hyph_en_GB.dic beside Octavo) couldn't be read.", "Die Silbentrennungsmuster (dict:hyph_en_GB.dic neben Octavo) konnten nicht gelesen werden.", "Les motifs de césure (dict:hyph_en_GB.dic à côté d'Octavo) n'ont pas pu être lus.", "No se han podido leer los patrones de separación silábica (dict:hyph_en_GB.dic junto a Octavo).", "Non è stato possibile leggere i modelli di sillabazione (dict:hyph_en_GB.dic accanto a Octavo)."),

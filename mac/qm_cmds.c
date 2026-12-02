@@ -150,8 +150,12 @@ static int unit_now(void)
 /* Layout > Page Setup...: the paper, its orientation and the margins, for the whole document */
 static void page_setup(void)
 {
-	PageSetup *pg = &qd.doc->page;
-	int unit = unit_now(), paper = -1, land = pg->width > pg->height, k, ok;
+	/* the caret's section's page (its own, or the document's); "This section only" when there are several */
+	u32 se = doc_sect_end(qd.doc, qd.caret.para);
+	int several = se < qd.doc->np - 1, own = several && doc_sect(qd.doc, se)->haspage;
+	const PageSetup *pg = own ? &doc_sect(qd.doc, se)->page : &qd.doc->page;
+	int unit = unit_now(), paper = -1, land = pg->width > pg->height, k, ok, only = own;
+	ESel s = sel_now();
 	i32 w = land ? pg->height : pg->width, h = land ? pg->width : pg->height, m[4];
 	char e[4][16];
 	DItem it[] = {
@@ -173,8 +177,9 @@ static void page_setup(void)
 		{ DI_EDIT, 0, 0, 80, 223, 50, NULL, e[2], 16 },
 		{ DI_TEXT, 0, 0, 150, 223, 64, "Right:" },
 		{ DI_EDIT, 0, 0, 220, 223, 50, NULL, e[3], 16 },
-		{ DI_BUTTON, 0, 0, 217, 258, 70, "OK" },
-		{ DI_BUTTON, 0, 0, 135, 258, 70, "_Cancel" },
+		{ DI_BUTTON, 0, 0, 257, 258, 70, "OK" },
+		{ DI_BUTTON, 0, 0, 175, 258, 70, "_Cancel" },
+		{ DI_CHECK, 0, 0, 13, 260, 155, "This section only", NULL, 0, &only },   /* (only with several sections) */
 	};
 	for (k = 0; k < 4; k++)
 		if (papers[k][0] == w && papers[k][1] == h)
@@ -184,7 +189,7 @@ static void page_setup(void)
 	ec_measure_text(pg->left, unit, e[2], 16);
 	ec_measure_text(pg->right, unit, e[3], 16);
 	for (;;) {
-		if (qdlg_run(300, 291, it, 20, 18, 19) != 18)
+		if (qdlg_run(340, 291, it, several ? 21 : 20, 18, 19) != 18)
 			return;
 		for (k = 0, ok = 1; k < 4; k++)
 			ok &= ec_measure(e[k], unit, &m[k]) && m[k] >= 0;
@@ -192,7 +197,8 @@ static void page_setup(void)
 			w = papers[paper][0];
 			h = papers[paper][1];
 		}
-		if (ok && (ec_page_setup(qd.doc, land ? h : w, land ? w : h, m[0], m[1], m[2], m[3]) ||
+		if (ok && ((only ? ec_sect_page_setup(qd.doc, &s, land ? h : w, land ? w : h, m[0], m[1], m[2], m[3])
+		                 : ec_page_setup(qd.doc, land ? h : w, land ? w : h, m[0], m[1], m[2], m[3])) ||
 		           (pg->width == (land ? h : w) && pg->top == m[0] && pg->bottom == m[1] && pg->left == m[2] && pg->right == m[3])))
 			break;
 		qm_alert(QA_STOP, "The margins must be numbers, and leave room for text on the page.", NULL);

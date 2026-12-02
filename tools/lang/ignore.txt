@@ -94,3 +94,5 @@ Times New Roman / Arial
 Calibri / Cambria
 Cambria / Calibri
 %sOctavo Commands
+%sdict:%s
+%sdict:User Dictionary

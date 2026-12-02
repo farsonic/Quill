@@ -262,6 +262,25 @@ static void test_layout(void)
   ok("page setup", ec_page_setup(d, 15840, 12240, 720, 720, 720, 720) && d->page.width == 15840 && d->page.left == 720);
   ok("page setup: nothing new, no change", !ec_page_setup(d, 15840, 12240, 720, 720, 720, 720));
   ok("page setup: margins wider than the page refused", !ec_page_setup(d, 12240, 15840, 720, 720, 6000, 6000));
+  /* a section's own page setup: a section break after paragraph 0, then the first section landscape A5 */
+  {
+    ESel b;
+    u32 e;
+    b.anchor = b.caret = P(0, 0);
+    ok("section break for the page setup", ec_section(d, &b, SB_NEXT));
+    e = doc_sect_end(d, 0);
+    b.anchor = b.caret = P(0, 0);
+    ok("section page setup", e < d->np - 1 && ec_sect_page_setup(d, &b, 11906, 8391, 567, 567, 567, 567) &&
+       doc_sect(d, 0)->haspage && doc_sect(d, 0)->page.width == 11906 && doc_sect(d, 0)->page.left == 567);
+    ok("section page setup: the document's page kept", d->page.width == 15840 && d->page.left == 720);
+    ok("section page setup: the same again, no change", !ec_sect_page_setup(d, &b, 11906, 8391, 567, 567, 567, 567));
+    ok("section page setup undone in one step", doc_undo(d, &b.caret) && !doc_sect(d, 0)->haspage);
+    b.anchor = b.caret = P(d->np - 1, 0);
+    ok("the last section's page setup is the document's", ec_sect_page_setup(d, &b, 12240, 15840, 720, 720, 720, 720) &&
+       d->page.width == 12240);
+    ec_page_setup(d, 15840, 12240, 720, 720, 720, 720);
+    doc_undo(d, &b.caret);              /* (the section break) */
+  }
   /* columns and line numbers */
   s.anchor = s.caret = P(1, 0);
   ok("two columns", ec_columns(d, &s, 2) && doc_sect(d, 1)->cols == 2);

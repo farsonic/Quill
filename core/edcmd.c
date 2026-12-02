@@ -216,6 +216,31 @@ static int sections(Doc *d, ESel *s, u32 pa, u32 pb, int how, int v)
   return done;
 }
 
+/* see edcmd.h */
+int ec_sect_page_setup(Doc *d, ESel *s, i32 width, i32 height, i32 top, i32 bottom, i32 left, i32 right)
+{
+  u32 e = doc_sect_end(d, s->caret.para);
+  SectFmt sf;
+  ParaFmt pf;
+  int ok;
+  if (e == d->np - 1 || !d->p[e]->pf.sect)
+    return ec_page_setup(d, width, height, top, bottom, left, right);   /* the last section's is the document's */
+  if (width < 1440 || height < 1440 || left + right > width - 720 || top + bottom > height - 720 || left < 0 || right < 0 || top < 0 || bottom < 0)
+    return 0;
+  sf = *doc_sect(d, e);
+  if (!sf.haspage) sf.page = d->page;     /* (headers' and footers' distances, gutter... from the document's) */
+  if (sf.haspage && sf.page.width == width && sf.page.height == height && sf.page.top == top && sf.page.bottom == bottom &&
+      sf.page.left == left && sf.page.right == right)
+    return 0;
+  sf.haspage = 1;
+  sf.page.width = width; sf.page.height = height; sf.page.top = top; sf.page.bottom = bottom; sf.page.left = left; sf.page.right = right;
+  memset(&pf, 0, sizeof pf);
+  doc_begin(d, s->caret);
+  ok = (pf.sect = (u16)doc_add_sect(d, &sf)) != 0 && doc_para_format(d, e, e, PM_SECT, &pf);
+  doc_end(d, s->caret);
+  return ok;
+}
+
 int ec_columns(Doc *d, ESel *s, int cols)
 {
   u32 e = doc_sect_end(d, s->caret.para);

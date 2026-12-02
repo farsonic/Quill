@@ -514,6 +514,21 @@ the thesaurus's word went into the wrong document. A view now takes its window's
 own method runs. Seen and not fixed: just after a chart goes in, the page can show some of its old text
 over the chart until it is drawn afresh (another zoom, or scrolling the page out of the kept ones).
 
+## Smaller gaps closed (2 December 2026)
+
+- **View › Windows** lists the open documents (Riptide's menu items can change their words now,
+  `MUIA_Menuitem_Title`), the front one checked: a window behind is one choice away on a small screen.
+- **Layout › Document…** has "This section only" when the caret is in a section before the last: that
+  section gets its own paper, orientation and margins (`ec_sect_page_setup`, core/edcmd.c, one undo step,
+  tested in tests/test_wpmac.c). The last section's page is the document's, as in Word.
+- **The selection hugs the text**: each line from its first selected character to its last, a paragraph's
+  end a little more, cells side by side each their own part (`sel_lines`, mac/qm_view.c), worked out once
+  per selection and drawn band by band as before.
+
+Tested at 512 by 342: Select All by Shift-Down through word.docx (lists, the table's three cells a row);
+View › Windows bringing word.docx back in front of a new Untitled; a section break, the caret in the first
+section, Document… with This section only and Landscape: page 1 landscape, the rest portrait.
+
 ## Building
 
     make -f Makefile.mac                     build/mac/Octavo.bin (MacBinary; Quill.bin before the rename)
@@ -683,8 +698,7 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 
 ## Not done yet
 
-- **Windows**: at most six documents at once (each window keeps a page drawn, 1.4 MB at 100%); no Window
-  menu to choose among them (a window behind is reached by its title bar, staggered 20 pixels apart).
+- **Windows**: at most six documents at once (each window keeps a page drawn, 1.4 MB at 100%).
 - **The ribbon**: since 2 December the commands people use most are on the Mac (the section "The rest of
   the ribbon"), each from a menu with a dialog where it needs one. Still not on the Mac: the galleries'
   pictures (styles, themes, table styles are chosen from lists of names), SmartArt, editing an equation,
@@ -702,7 +716,6 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 - **Tracked changes** cover typing, Delete, Cut, Clear and pasted text, formatting, and since 2 December
   pictures, shapes, charts, text boxes, symbols, a formula's result and a thesaurus word; a table, a field,
   an equation or a citation Octavo puts in is not marked as a tracked insertion.
-- **Page Setup** sets the whole document's page; sections with their own page setup keep theirs.
 - **The strip and rulers**: no Balloon Help for them; the vertical ruler does not drag the margins (nor
   does the Amiga's); no Show ¶ (the page view has no marks to show). The Amiga's ruler (amiga/ruler.c) still does its own sums: switching it
   to core/ruler.c needs the vbcc build to check, which this machine lacks.
@@ -712,8 +725,8 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
   on the Mac (memory, with three pages kept) falls back silently, so that is the first suspect. (With the
   Mac's fonts drawing the text since 23 November the face shown follows the document's family name; the
   widths the layout uses still come from the TrueType face that loaded.)
-- **Selection** is drawn line by line from margin to margin between its ends (not hugging each line's
-  text), and the caret's line is found by the core's layout, so tables and columns select roughly.
+- **Selection** hugs each line's text since 2 December (and a table's cells side by side); in newspaper
+  columns of a selection over many pages, only one column's part of a row may show highlighted.
 - **Speed** on a real 68030 is unmeasured; the testbed's figures are above. Drawing only a band of the
   page (the core draws whole pages) would make typing on slow machines cheaper.
 - **Apple events**: since 23 November Octavo takes Open Documents, Print Documents (it opens the document and prints it, with the job dialog) and Quit,

@@ -4467,6 +4467,8 @@
   { { "No changes (read only)", "Keine \304nderungen (schreibgesch\374tzt)", "Aucune modification (lecture seule)", "Sin cambios (solo lectura)", "Nessuna modifica (sola lettura)" } },
   { { "Start", "Starten", "Commencer", "Iniciar", "Avvia" } },
   { { "Choose the recipients first (Mail Merge > Select Recipients...).", "W\344hlen Sie zuerst die Empf\344nger (Seriendruck > Empf\344nger ausw\344hlen...).", "Choisissez d'abord les destinataires (Publipostage > S\351lectionner les destinataires...).", "Elija primero los destinatarios (Combinar correspondencia > Seleccionar destinatarios...).", "Scegliere prima i destinatari (Stampa unione > Seleziona destinatari...)." } },
+  { { "This section only", "Nur dieser Abschnitt", "Cette section seulement", "Solo esta secci\363n", "Solo questa sezione" } },
+  { { "Windows", "Fenster", "Fen\352tres", "Ventanas", "Finestre" } },
   { { "As the Page", "Wie die Seite", "Comme la page", "Como la p\341gina", "Come la pagina" } },
   { { "Units", "Ma\337einheit", "Unit\351s", "Unidades", "Unit\340" } },
   { { "The hyphenation patterns (dict:hyph_en_GB.dic beside Octavo) couldn't be read.", "Die Silbentrennungsmuster (dict:hyph_en_GB.dic neben Octavo) konnten nicht gelesen werden.", "Les motifs de c\351sure (dict:hyph_en_GB.dic \340 c\364t\351 d'Octavo) n'ont pas pu \352tre lus.", "No se han podido leer los patrones de separaci\363n sil\341bica (dict:hyph_en_GB.dic junto a Octavo).", "Non \350 stato possibile leggere i modelli di sillabazione (dict:hyph_en_GB.dic accanto a Octavo)." } },

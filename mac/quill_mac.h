@@ -83,6 +83,7 @@ enum {
 	ID_X_SHAPE0 = 366,          /* + 10 shapes */
 	ID_X_CHART0 = 376,          /* + 4 charts */
 	ID_UNIT0 = 380,             /* + View > Units' row: as the page, inches, centimetres */
+	ID_WIN0 = 390,              /* + View > Windows' row: the open documents (MAXWIN, qm_main.c) */
 	ID_LAST = 400
 };
 #define NBREAKS 4

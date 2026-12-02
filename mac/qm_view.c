@@ -73,6 +73,10 @@ typedef struct {
 	long xa, ya, ha, xb, yb, hb;
 } Sel;
 
+/* the selection line by line, as each line's text has it (selection that hugs the text): kept in the
+   view and worked out again when the selection, the document or the resolution changes */
+typedef struct { u32 page; long y, h, x0, x1; } SelLine;
+
 struct qv_data {
 	struct MUI_EventHandlerNode ehn;
 	struct MUI_InputHandlerNode ihn;
@@ -102,6 +106,10 @@ struct qv_data {
 	RulerGeom rgh, rgv;         /* what each ruler shows now, the page's left (top) edge in the */
 	long rgh_x, rgv_y;          /* window and the resolution it was drawn at (0: not drawn yet) */
 	int rgh_dpi, rgv_dpi;
+	SelLine *sl;                /* the selection's lines (sel_lines), nsl of them, for sl_a..sl_b at sl_ver, sl_dpi */
+	int nsl, capsl, sl_dpi, sl_hint;
+	Pos sl_a, sl_b;
+	unsigned long sl_ver;
 	int hl_on;                  /* the selection as last drawn: from page hl_pa's row hl_y0 to page */
 	u32 hl_pa, hl_pb;           /* hl_pb's row hl_y1, so that after a relayout its old rows are drawn */
 	long hl_y0, hl_y1;          /* again even where the page's pixels did not change */
@@ -303,6 +311,7 @@ static Drawn *page_drawn(struct qv_data *d, u32 k, long *y0, long *y1)
 	if (y0) { *y0 = 0; *y1 = -1; }
 	if (c && c->ver == qd.doc->ver)
 		return c;
+	d->nsl = -1;                /* (the selection's lines are placed by where the page's words are drawn) */
 	set_watch_cursor(1);
 	t0 = qm_ticks();
 	/* the text in the Mac's screen fonts (mac/qm_qdtext.c), or smooth as the PDF has it */
@@ -400,39 +409,120 @@ static void sel_now(struct qv_data *d, Sel *s)
 	caret_px(d, b, &s->pb, &s->xb, &s->yb, &s->hb);
 }
 
-/* the part of row y of page k the selection covers: [*x0, *x1), 0 if none. Lines are taken
-   whole between the selection's ends, from the left margin to the right (a column's width). */
-static int sel_span(struct qv_data *d, const Sel *s, u32 k, long y, long *x0, long *x1)
+/* the selection's lines from a to b: each line's part, from its first selected character to its last
+   (a paragraph's end shown as a little more, as Word and MacWrite do); a line whose end can't be placed
+   (a soft break: its end is the next line's start) goes to the column's right edge */
+#define MAXSELLINES 4000
+#define MAXSPANS 16                 /* selected parts on one row (a table's cells side by side) */
+static void sel_lines(struct qv_data *d, Pos a, Pos b)
 {
+	Pos p = a;
 	const PageSetup *ps;
-	long lm, rm;
+	int guard = 0;
+	if (d->nsl >= 0 && !pos_cmp(a, d->sl_a) && !pos_cmp(b, d->sl_b) && d->sl_ver == qd.doc->ver && d->sl_dpi == d->dpi)
+		return;
+	d->sl_a = a;
+	d->sl_b = b;
+	d->sl_ver = qd.doc->ver;
+	d->sl_dpi = d->dpi;
+	d->nsl = 0;
+	d->sl_hint = 0;
+	lay_update(qd.lay);
+	while (pos_cmp(p, b) < 0 && guard++ < MAXSELLINES) {
+		Pos ls = lay_line_start(qd.lay, p), le = lay_line_end(qd.lay, p), from, to, next;
+		u32 pg, pg2;
+		long x, y, h, x2, y2, h2;
+		SelLine *l;
+		int para_end;
+		from = pos_cmp(p, ls) > 0 ? p : ls;
+		to = pos_cmp(le, b) < 0 ? le : b;
+		if (d->nsl == d->capsl) {
+			int nc = d->capsl ? d->capsl * 2 : 64;
+			SelLine *n = realloc(d->sl, (size_t)nc * sizeof *n);
+			if (!n)
+				break;
+			d->sl = n;
+			d->capsl = nc;
+		}
+		caret_px(d, from, &pg, &x, &y, &h);
+		caret_px(d, to, &pg2, &x2, &y2, &h2);
+		l = &d->sl[d->nsl++];
+		l->page = pg;
+		l->y = y;
+		l->h = h;
+		l->x0 = x;
+		para_end = to.off >= qd.doc->p[to.para]->len && pos_cmp(to, b) < 0;
+		if (pg2 != pg || y2 != y) {
+			ps = lay_page(qd.lay, pg);
+			l->x1 = px(ps->width - ps->right, d->dpi);
+		} else
+			l->x1 = x2 + (para_end ? h / 3 + 1 : 0);
+		if (l->x1 < l->x0)
+			l->x1 = l->x0;
+		/* the next line */
+		if (le.off >= qd.doc->p[le.para]->len) {
+			if (le.para + 1 >= qd.doc->np)
+				break;
+			next.para = le.para + 1;
+			next.off = 0;
+		} else {
+			next = le;
+			if (!pos_cmp(lay_line_start(qd.lay, next), ls))
+				next = pos_right(qd.doc, next);      /* (the end is still this line's: one on) */
+		}
+		if (pos_cmp(next, p) <= 0)
+			break;
+		p = next;
+	}
+}
+
+/* the parts of row y of page k the selection covers: [x0[i], x1[i]), how many (at most max): a table's
+   cells or a page's columns put several lines side by side */
+static int sel_span(struct qv_data *d, const Sel *s, u32 k, long y, long *x0, long *x1, int max)
+{
+	int i, n, m = 0, at = -1;
 	if (!s->on || k < s->pa || k > s->pb)
 		return 0;
-	ps = lay_page(qd.lay, k);
-	lm = px(ps->left, d->dpi);
-	rm = px(ps->width - ps->right, d->dpi);
-	if (s->pa == s->pb && s->ya == s->yb) {            /* on one line */
-		if (y < s->ya || y >= s->ya + s->ha)
-			return 0;
-		*x0 = s->xa;
-		*x1 = s->xb;
-		return *x1 > *x0;
+	{
+		Pos a = qd.anchor, b = qd.caret;
+		if (pos_cmp(a, b) > 0) {
+			Pos t = a;
+			a = b;
+			b = t;
+		}
+		sel_lines(d, a, b);
 	}
-	if (k == s->pa && y < s->ya)
-		return 0;
-	if (k == s->pb && y >= s->yb + s->hb)
-		return 0;
-	if (k == s->pa && y < s->ya + s->ha) {             /* the first line: from the start on */
-		*x0 = s->xa;
-		*x1 = rm;
-	} else if (k == s->pb && y >= s->yb) {             /* the last: up to the end */
-		*x0 = lm;
-		*x1 = s->xb;
-	} else {
-		*x0 = lm;
-		*x1 = rm;
+	n = d->nsl;
+#define ON_ROW(l) ((l)->page == k && y >= (l)->y && y < (l)->y + (l)->h && (l)->x1 > (l)->x0)
+	if (n <= 400) {
+		/* (a selection of a few pages: every line looked at) */
+		for (i = 0; i < n && m < max; i++)
+			if (ON_ROW(&d->sl[i])) {
+				x0[m] = d->sl[i].x0;
+				x1[m++] = d->sl[i].x1;
+			}
+		return m;
 	}
-	return *x1 > *x0;
+	/* a long one: rows come in order, so the search starts where the last one ended; the lines next
+	   to the one found in the document's order that share its row come with it (a table's cells) */
+	if (d->sl_hint >= n)
+		d->sl_hint = 0;
+	for (i = 0; i < n; i++)
+		if (ON_ROW(&d->sl[(d->sl_hint + i) % n])) {
+			at = (d->sl_hint + i) % n;
+			break;
+		}
+	if (at < 0)
+		return 0;
+	d->sl_hint = at;
+	while (at > 0 && ON_ROW(&d->sl[at - 1]))
+		at--;
+	for (; at < n && m < max && ON_ROW(&d->sl[at]); at++) {
+		x0[m] = d->sl[at].x0;
+		x1[m++] = d->sl[at].x1;
+	}
+	return m;
+#undef ON_ROW
 }
 
 /* ---- copying to the window ---- */
@@ -528,14 +618,16 @@ static void blit(struct qv_data *d, Object *obj, u32 k, long x0, long x1, long y
 		for (r = 0; r < n; r++) {
 			const unsigned char *sp = c->rgb + ((y + r) * (long)c->w + x0) * 3;
 			unsigned long *dp = (unsigned long *)(base + r * rowb);
-			long sx0, sx1;
-			int sel = sel_span(d, &s, k, y + r, &sx0, &sx1);
+			long sx0[MAXSPANS], sx1[MAXSPANS];
+			int sel = sel_span(d, &s, k, y + r, sx0, sx1, MAXSPANS), j, in;
 			for (i = x0; i <= x1; i++, sp += 3) {
 				unsigned long R = sp[0], G = sp[1], B = sp[2];
 				if (depth == 1) {
 					R = ink[R]; G = ink[G]; B = ink[B];
 				}
-				if (sel && i >= sx0 && i < sx1) {
+				for (j = in = 0; j < sel && !in; j++)
+					in = i >= sx0[j] && i < sx1[j];
+				if (in) {
 					if (invert) {
 						R ^= 0xFF; G ^= 0xFF; B ^= 0xFF;
 					} else {
@@ -1492,6 +1584,7 @@ static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg)
 		d->zoom = 100;
 		d->dpi = 72;
 		d->want_x = -1;
+		d->nsl = -1;
 		if (!qv_obj)
 			qv_obj = obj;
 		return (ULONG)obj;
@@ -1500,6 +1593,7 @@ static ULONG qv_methods(struct IClass *cl, Object *obj, Msg msg)
 		cache_drop_all(d);
 		if (d->gw)
 			qm_disposegworld(d->gw);
+		free(d->sl);
 		break;
 	case MUIM_AskMinMax: {
 		struct MUI_MinMax *mm;

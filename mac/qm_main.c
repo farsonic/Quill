@@ -326,6 +326,11 @@ static void menus_build(void)
 	nm_add(NM_ITEM, "Units", NULL, 0, 0);
 	for (i = 0; i < 3; i++)
 		nm_add(NM_SUB, unit_names[i], NULL, CHECKIT | (prefs.unit == i - 1 ? CHECKED : 0), (ULONG)(ID_UNIT0 + i));
+	/* the open documents, the front one checked (a window behind is hard to reach on a small screen);
+	   their names are set as they open (qm_status) */
+	nm_add(NM_ITEM, "Windows", NULL, 0, 0);
+	for (i = 0; i < 6; i++)
+		nm_add(NM_SUB, "Untitled", NULL, CHECKIT, (ULONG)(ID_WIN0 + i));
 	BAR();
 	nm_add(NM_ITEM, "Fit Page Width", "0", CHECKIT, ID_ZOOMFIT);
 	BAR();
@@ -532,6 +537,36 @@ static void sync_front(void)
 	swap_to(n);
 }
 
+/* View > Windows: a row per slot, its document's name; dimmed when it has no window open */
+static unsigned win_state(int n)
+{
+	if (n < 0 || n >= MAXWIN || !slots[n].used)
+		return 0;
+	return QS_ENABLED | (n == front ? QS_CHECKED : 0);
+}
+
+static void win_front(int n)
+{
+	if (n < 0 || n >= MAXWIN || !slots[n].used)
+		return;
+	swap_to(n);
+	mui_set(win, MUIA_Window_Activate, TRUE);
+}
+
+static void win_titles(void)
+{
+	static char shown[MAXWIN][80];
+	int i;
+	for (i = 0; i < MAXWIN; i++) {
+		const char *t = slots[i].used ? slots[i].title : "-";
+		Object *it;
+		if (!strcmp(shown[i], t) || !(it = item_of(ID_WIN0 + (ULONG)i)))
+			continue;
+		strcpy(shown[i], t);
+		mui_set(it, MUIA_Menuitem_Title, (ULONG)(slots[i].used ? t : " "));
+	}
+}
+
 /* a window and view for slot n, made like the first */
 static int slot_make(int n)
 {
@@ -661,6 +696,10 @@ static void here_now(void)
 		here.list = qd.doc->lists[pf->list - 1].lvl[pf->level < 9 ? pf->level : 0].fmt == NF_BULLET ? 1 : 2;
 }
 
+static unsigned win_state(int n);
+static void win_front(int n);
+static void win_titles(void);
+
 unsigned qm_state(unsigned long id)
 {
 	unsigned flags = here.f.flags & (CF_BOLD | CF_ITALIC | CF_UNDERLINE | CF_STRIKE | CF_SUPER | CF_SUB), st;
@@ -678,6 +717,8 @@ unsigned qm_state(unsigned long id)
 		on = prefs.strip == (int)(id - ID_STRIP0);
 	else if (id >= ID_UNIT0 && id < ID_UNIT0 + 3)
 		on = prefs.unit == (int)(id - ID_UNIT0) - 1;
+	else if (id >= ID_WIN0 && id < ID_WIN0 + 6)
+		return win_state((int)(id - ID_WIN0));
 	else if (id >= ID_STYLE0 && id < ID_STYLE0 + NPSTYLES) {
 		if (pstyle_at[id - ID_STYLE0] < 0)
 			return 0;               /* the document has no such style: dimmed */
@@ -779,6 +820,7 @@ void qm_status(void)
 			mui_set(it, MUIA_Menuitem_Enabled, now & QS_ENABLED ? TRUE : FALSE);
 		last[id] = (unsigned char)(now + 1);
 	}
+	win_titles();
 	if (view)
 		qv_strip_changed(view);
 }
@@ -1400,6 +1442,11 @@ static void command(ULONG id)
 	if (id >= ID_SIZE0 && id < ID_SIZE0 + NSIZES) {
 		cf.size = (u16)(sizes[id - ID_SIZE0] * 2);
 		char_format(CM_SIZE, &cf);
+		return;
+	}
+	if (id >= ID_WIN0 && id < ID_WIN0 + 6) {
+		/* View > Windows: that document's window to the front */
+		win_front((int)(id - ID_WIN0));
 		return;
 	}
 	if (id >= ID_UNIT0 && id < ID_UNIT0 + 3) {
