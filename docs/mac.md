@@ -539,6 +539,28 @@ Tested at 512 by 342: Select All by Shift-Down through word.docx (lists, the tab
 View › Windows bringing word.docx back in front of a new Untitled; a section break, the caret in the first
 section, Document… with This section only and Landscape: page 1 landscape, the rest portrait.
 
+## The showcase document (2 December 2026)
+
+`docs/octavo-showcase.docx` uses every feature Octavo has, each section saying what it shows and which
+menu command makes it: character and paragraph formatting, lists, styles (with one made by New Style),
+the Paper theme, a watermark, page colour and border, a table with the Table Grid style, a heading row,
+shading, a sort and a formula, a picture with its caption and a bookmark, shapes, a text box, a chart,
+two equations, footnote and endnote, a cross-reference, a citation and bibliography, index entries and
+the index, a table of figures, a citation for the table of authorities and the table, a comment, tracked
+changes, a merge field, date and page fields, a landscape section in two columns with line numbers, a
+header, a footer with "Page n of m", and the contents at the top. `tools/mkshowcase.c` makes it from the
+core with the calls Octavo's commands make (the file is what Octavo would write); run it from the
+repository's root.
+
+Making it found four bugs, fixed with tests: "(a+b)^2" in Insert › Equation… lost its brackets (a
+script's base keeps them now); Export PDF drew an equation's letters with a string an embedded font can't
+show (only its √ and − came out); a contents entry for a heading in a landscape section took that section's
+width for its tab; and Insert › Equation… beeped on a document's first equation.
+
+Also run at 1920 by 1080 (`mac.screen=1920x1080`): the same scripted pass of the new commands as at 512 by
+342 (Table Style, Sort, Formula, the thesaurus putting "blessed" for "happy", Mark Entry and the index, a
+citation and its bibliography, Styles…, New Style…, Restrict Editing), with the same results.
+
 ## Building
 
     make -f Makefile.mac                     build/mac/Octavo.bin (MacBinary; Quill.bin before the rename)
