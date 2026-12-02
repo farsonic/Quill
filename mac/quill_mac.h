@@ -25,6 +25,7 @@ typedef struct {
 	char name[64];              /* its name for the window title, Mac Roman */
 	Pos caret, anchor;          /* the selection is anchor..caret (equal: none) */
 	unsigned long saved_ver;    /* Doc.ver when last saved */
+	short vref; long dirid;     /* the folder it was opened from or saved to by Standard File (dirid 0: not known) */
 } QDoc;
 extern QDoc qd;
 extern char qm_appdir[256];     /* the folder Octavo is in ("Disk:Apps:Octavo:"): its Fonts and dict folders are there */

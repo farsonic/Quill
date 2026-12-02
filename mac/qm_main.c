@@ -940,6 +940,7 @@ static void doc_take(Doc *d, const char *path)
 	typing_set = 0;
 	strncpy(qd.path, path ? path : "", sizeof qd.path - 1);
 	qd.path[sizeof qd.path - 1] = 0;
+	qd.vref = 0; qd.dirid = 0;            /* (the folder not known until a dialog gives it) */
 	d->dirty = 0;
 	set_title();
 	if (view)
@@ -1053,12 +1054,21 @@ static int save_as(void)
 	if (!strchr(def, '.'))
 		strcat(def, ".docx");
 	memset(&r, 0, sizeof r);
+	if (qd.dirid) {
+		/* (WordCraft #4143) the dialog opens in the document's folder: Standard File starts in
+		   SFSaveDisk (the volume, negated) and CurDirStore (the folder) */
+		*(volatile short *)0x214 = (short)-qd.vref;
+		*(volatile long *)0x398 = qd.dirid;
+	}
 	mac_stdputfile(mac_pstr(prompt, tr("Save As...")), mac_pstr(name, def), &r);
 	if (!r.sfGood || !reply_path(&r, path, sizeof path))
 		return 0;
 	if (!doc_format_for_name(path, 1) || !strchr(strrchr(path, ':') ? strrchr(path, ':') : path, '.'))
 		strncat(path, ".docx", sizeof path - strlen(path) - 1);
-	return save_to(path);
+	if (!save_to(path))
+		return 0;
+	qd.vref = r.sfFile.vRefNum; qd.dirid = r.sfFile.parID;
+	return 1;
 }
 
 static int save(void)
@@ -1146,8 +1156,10 @@ static void cmd_open(void)
 	char path[300];
 	memset(&r, 0, sizeof r);
 	mac_stdgetfile(-1, NULL, &r);       /* every file: Word documents from elsewhere come typed '????' */
-	if (r.sfGood && reply_path(&r, path, sizeof path))
+	if (r.sfGood && reply_path(&r, path, sizeof path)) {
 		open_file(path);
+		if (!strcmp(qd.path, path)) { qd.vref = r.sfFile.vRefNum; qd.dirid = r.sfFile.parID; }
+	}
 }
 
 static void cmd_pdf(void)

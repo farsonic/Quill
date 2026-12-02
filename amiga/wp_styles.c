@@ -1506,6 +1506,16 @@ static void open_manage(void)
     DoMethod(ms_list, MUIM_Notify, MUIA_Listview_DoubleClick, TRUE, (ULONG)wp_app(), 2, MUIM_Application_ReturnID, ID_MS_MODIFY);
   }
   ms_fill(); ms_defaults_fill();
+  {
+    /* (WordCraft 13f5e970) on the caret's style: its character style, else its paragraph's */
+    Doc *d = wp_doc();
+    Pos *c = wp_caret();
+    if (d && c && c->para < d->np) {
+      const CharFmt *f = para_fmt_before(d->p[c->para], c->off);
+      int want = f && f->cstyle ? f->cstyle : d->p[c->para]->pf.style, i;
+      for (i = 0; i < ms_n; i++) if (ms_idx[i] == want) { set(ms_list, MUIA_List_Active, i); ms_pick(); break; }
+    }
+  }
   set(msw, MUIA_Window_Open, TRUE);
 }
 /* a style's own settings changed (undoable, the view laid out afresh) */
