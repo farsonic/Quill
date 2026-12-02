@@ -1638,6 +1638,12 @@ void qv_reset(Object *view)
 	}
 }
 
+void qv_drop_caches(Object *view)
+{
+	struct qv_data *d = INST_DATA(qv_mcc->mcc_Class, view);
+	cache_drop_all(d);
+}
+
 void qv_redraw_all(Object *view)
 {
 	struct qv_data *d = INST_DATA(qv_mcc->mcc_Class, view);

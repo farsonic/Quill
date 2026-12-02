@@ -55,6 +55,8 @@ enum {
 	ID_TRACK, ID_PREVCHANGE, ID_NEXTCHANGE, ID_ACCEPT, ID_REJECT, ID_ACCEPTALL, ID_REJECTALL,
 	/* View > Smooth Text */
 	ID_SMOOTH,
+	/* File > Page Setup... (the printer's) and Print... (mac/qm_print.c) */
+	ID_PRSETUP, ID_PRINT,
 	ID_BREAK0 = 120,            /* + Insert > Breaks' row (NBREAKS): page, column, section next page, continuous */
 	ID_SYM0 = 130,              /* + Insert > Symbol's row */
 	ID_COLS0 = 160,             /* + Layout > Columns' row: one, two, three */
@@ -111,6 +113,7 @@ void qv_reset(Object *view);                          /* a new document: back to
 /* the page view's own method: its timer (MUIM_Application_AddInputHandler), ten times a second */
 #define MUIM_QV_Tick 0xFECA0001UL
 void qv_redraw_all(Object *view);                     /* everything again, by an update event */
+void qv_drop_caches(Object *view);                    /* the pages kept as drawn let go (memory for printing) */
 void qv_chrome(Object *view, int ribbon, int ruler);   /* the tool strip and the rulers shown or not */
 void qv_smooth(Object *view, int on);                 /* View > Smooth Text: the text as the PDF draws it, or QuickDraw's */
 int  qm_port_depth(void *port);                       /* the bits per pixel a window is drawn in */
@@ -130,6 +133,13 @@ void qt_words_free(QtWords *q);
 long qt_map_x(QtWords *q, long x, long y, long h);
 long qt_unmap_x(QtWords *q, long x, long y);
 void qt_forget(void);                                  /* a new document: the sizes chosen forgotten */
+/* printing (mac/qm_print.c): the page's picture without its text to pic, then its text drawn with
+   QuickDraw into the current port, the paper's top-left corner at ox, oy, dpi the port's; 0, -1 */
+int qt_page_print(Layout *L, u32 page, int dpi, short ox, short oy,
+                  void (*pic)(const unsigned char *rgb, u32 w, u32 h, short ox, short oy));
+/* qm_print.c: File > Page Setup... (the printer's: paper, orientation) and Print... */
+void qm_print_setup(void);
+void qm_print(void);
 
 /* qm_strip.c: the tool strip (View > Ribbon), drawn and clicked inside the page view's box */
 #define QS_HEIGHT 24                                   /* its height with the line under it */

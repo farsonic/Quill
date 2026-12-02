@@ -676,6 +676,65 @@ unsigned char *qt_page_rgb(Layout *L, u32 page, int dpi, int mono, u32 *w, u32 *
 	return rgb;
 }
 
+/* see quill_mac.h. Printing: the text of a page drawn into the current port (the printer's) at the run's
+   own size in the port's pixels, not a screen size chosen to fit (choose_size): a printer has the font
+   at every size, and a PostScript printer draws it as an outline. Each run starts where the layout
+   puts it; the letters keep the printer font's spacing. The picture without its text goes to pic. */
+int qt_page_print(Layout *L, u32 page, int dpi, short ox, short oy,
+                  void (*pic)(const unsigned char *rgb, u32 w, u32 h, short ox, short oy))
+{
+	QtWords *q = calloc(1, sizeof *q);
+	Rec rc;
+	unsigned char *rgb;
+	u32 w, h;
+	long i;
+	if (!q)
+		return -1;
+	memset(&rc, 0, sizeof rc);
+	rc.w = q; rc.L = L; rc.dpi = dpi;
+	rgb = pdf_page_rgb_text(L, page, dpi, &w, &h, take_run, &rc);
+	if (rgb && q->oom) {
+		/* the runs taken are missing from the picture: the page as the PDF draws it, text and all */
+		free(rgb);
+		rgb = pdf_page_rgb(L, page, dpi, &w, &h);
+		q->n = 0;
+	}
+	if (!rgb) {
+		qt_words_free(q);
+		return -1;
+	}
+	pic(rgb, w, h, ox, oy);
+	free(rgb);
+	for (i = 0; i < q->n; i++) {
+		QRun *r = &q->r[i];
+		unsigned short c[3];
+		c[0] = (unsigned short)((r->color >> 16 & 255) * 257);
+		c[1] = (unsigned short)((r->color >> 8 & 255) * 257);
+		c[2] = (unsigned short)((r->color & 255) * 257);
+		RGBForeColor(c);
+		if (r->kind == PT_TEXT) {
+			TextFont(r->fam);
+			TextFace(r->face);
+			TextSize(r->want > 0 ? r->want : r->size);
+			MoveTo((short)(ox + r->x), (short)(oy + r->base));
+			DrawText(q->ch + r->text, 0, r->n);
+			if (r->strike)
+				draw_strike(ox + r->x, r->w, oy + r->base, r->want, r->strike == 2);
+		}
+		if (r->ul >= 0) {
+			c[0] = (unsigned short)((r->ulcolor >> 16 & 255) * 257);
+			c[1] = (unsigned short)((r->ulcolor >> 8 & 255) * 257);
+			c[2] = (unsigned short)((r->ulcolor & 255) * 257);
+			RGBForeColor(c);
+			draw_ul(ox + r->x, r->w, oy + r->base, r->want, r->ul);
+		}
+	}
+	ForeColor(33);              /* blackColor */
+	mm_log("print: page %lu at %d dpi: %ld runs drawn by the printer's fonts", (unsigned long)page + 1, dpi, q->n);
+	qt_words_free(q);
+	return 0;
+}
+
 void qt_words_free(QtWords *q)
 {
 	if (!q)

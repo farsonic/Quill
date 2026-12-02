@@ -258,8 +258,11 @@ static unsigned long seed = 1;
 int rand(void) { seed = seed * 1103515245u + 12345u; return (int)((seed >> 16) & RAND_MAX); }
 void srand(unsigned s) { seed = s; }
 char *getenv(const char *name) { return NULL; }
-void exit(int code) { qm_exit(); }
-void abort(void) { qm_exit(); }
+/* exit and abort quit at once: they say so in the log first, and from where (a silent quit is
+   otherwise indistinguishable from a crash the System hid) */
+void mm_log(const char *fmt, ...);
+void exit(int code) { mm_log("exit(%d) called from %p", code, __builtin_return_address(0)); qm_exit(); }
+void abort(void) { mm_log("abort() called from %p", __builtin_return_address(0)); qm_exit(); }
 
 /* qsort: a plain heap sort, no recursion (the 68k stack is small) and n log n in the worst case */
 static void swap_bytes(char *a, char *b, size_t n)

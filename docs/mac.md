@@ -201,7 +201,7 @@ dialog and the About box:
 |---|---|
 | Home | style, font and size pop-ups; Bold, Italic, Underline; four alignments; Bullets, Numbering; Decrease, Increase Indent; Font…, Find… |
 | Insert | Table…, Picture…; Page Break, Breaks ▾; Footnote…, Endnote…; Date, Page Number, Symbol ▾ |
-| Layout | Page Setup…, Portrait, Landscape; Columns ▾, Breaks ▾, Line Numbers ▾; Paragraph…, Single, 1.5 Lines, Double; Decrease, Increase Indent; Insert Rows Above, Below, Columns Left, Right, Delete Rows, Merge Cells, Split Cells |
+| Layout | Document…, Portrait, Landscape; Columns ▾, Breaks ▾, Line Numbers ▾; Paragraph…, Single, 1.5 Lines, Double; Decrease, Increase Indent; Insert Rows Above, Below, Columns Left, Right, Delete Rows, Merge Cells, Split Cells |
 | References | Table of Contents; Footnote…, Endnote…, Next Footnote; Caption…, Bookmark…, Cross-reference… |
 | Review | Spelling…, Word Count; New Comment…, Previous, Next, Delete Comment; Track Changes, Previous, Next Change, Accept, Reject |
 
@@ -414,6 +414,38 @@ as many families as the screen has room for. Alerts (Riptide's) and Standard Fil
 | ![Format with Layout's commands, scrolling](mac-512-format-menu.png) Format, scrolled to Layout's commands | ![Page Setup at 512 by 342](mac-512-pagesetup.png) Page Setup |
 | ![The Font menu with the sizes](mac-512-font-menu.png) The Font menu with the sizes | ![About Octavo](mac-512-about.png) About Octavo |
 
+## Printing (2 December 2026)
+
+File › Page Setup… and Print… ⌘P go through the Printing Manager (`mac/qm_print.c`, the trap's glue in
+`mac/qm_print.S`): PrOpen; a print record kept for the session (PrintDefault the first time, PrValidate
+after), so Page Setup's choices last until Octavo quits; the driver's job dialog; PrOpenDoc, each page asked
+for between PrOpenPage and PrClosePage, PrCloseDoc; PrPicFile when the driver spooled (an ImageWriter in
+draft or spooling mode); PrClose. No printer chosen in the Chooser: an alert says so.
+
+A page goes to the printer as the screen draws it, but at the printer's resolution (the print record's
+iHRes and iVRes, at most 1200 dpi): the core draws the page's picture without its text (pictures, shapes,
+borders, shading); only the rows and columns that are not white are copied, a band of 32 rows at a time
+through a 32-bit GWorld with CopyBits; then each run of text is drawn with QuickDraw in the Mac family
+standing for the document's font at its own size (`qt_page_print`, `mac/qm_qdtext.c`), so a LaserWriter
+draws its outlines and an ImageWriter its best bitmaps. The paper's corner is the print record's rPaper.
+Before the document opens, the pages the view keeps as drawn are let go (1.4 MB each at 100 %), so the
+driver has the room. An error the driver reported itself (its own codes, below -1000) or Command-period is
+not reported again; any other gets "The document couldn't be printed."
+
+The glue's one trap: the Printing Manager is `_PrGlue` (A8FD) with a selector after the arguments. A C
+function of Octavo's returning a pointer must give it in `a0` as well as `d0` (the m68k ELF ABI's callers
+read pointers from `a0`): before that was found, PrOpenDoc's port came back as whatever `a0` held, and the
+driver's first ClipRect on it ended Octavo with system error 25.
+
+Tested in the testbed at 512 by 342, System 7.1, the ImageWriter chosen in the Chooser on the printer
+port: Page Setup and the job dialog come up; Print… draws both pages of word.docx (92 runs of text in
+QuickDraw on page 1, the heading's rule as the only picture), PrCloseDoc and PrPicFile start, and the
+driver then says the printer is not responding (there is none on the testbed's serial port); Cancel
+returns to the document with no second alert. Not seen: paper out of a real printer. The StyleWriter
+driver waits for its printer before the first page, as it should. Once, after the driver's alert, the
+testbed's 68k stalled polling the emulated sound chip's FIFO (the alert's beep): the testbed's sound, not
+Octavo.
+
 ## Building
 
     make -f Makefile.mac                     build/mac/Octavo.bin (MacBinary; Quill.bin before the rename)
@@ -450,7 +482,7 @@ forward delete, Option with them a word; Return a new paragraph, Shift-Return a 
 | Menu | Commands (Command keys) |
 |---|---|
 | Apple | About Octavo… |
-| File | New ⌘N, Open… ⌘O, Close ⌘W, Save ⌘S, Save As…, Revert, Export PDF… ⌘D, Quit ⌘Q |
+| File | New ⌘N, Open… ⌘O, Close ⌘W, Save ⌘S, Save As…, Revert, Export PDF… ⌘D, Page Setup…, Print… ⌘P, Quit ⌘Q |
 | Edit | Undo ⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Clear, Redo ⌘Y, Select All ⌘A, Find… ⌘F, Find Again ⌘G, Replace… |
 | Font | Quill's families (Caladea, Carlito, Liberation Mono, Sans and Serif), the caret's checked |
 | Size | 9 10 12 14 18 24 36, Grow Font ⌘>, Shrink Font ⌘< |
@@ -482,12 +514,12 @@ or **left** (and why).
 |---|---|
 | Menus and their order (pp. 49-130) | **Changed, and over Cornerstone's count; folded on a narrow screen** (23 November: on 512 pixels Size goes into Font, References into Insert, Layout into Format, "The compact Mac's screen" above). Apple, File, Edit, then Octavo's Font, Size, Style, Format, Insert, Layout, References, Review and View, then the system's Help and Application menus. Nine menus of Octavo's own, where Cornerstone asks for four or five on a small screen (HIG p. 80): agreed with the user, to follow the Amiga's ribbon tabs (Insert, Layout, References and Review between Format and View). Whether every title fits a 640 by 480 screen is checked in the testbed below; a longer translation may not fit. |
 | Apple menu (p. 98) | **Conforms.** About Octavo… first, a line, the desk accessories (Riptide's Mac MUI). |
-| File (pp. 99-109) | **Changed:** Revert added, dimmed until a document read from a file is changed; it asks first, Cancel the default (it loses changes). Page Setup and Print are left out rather than shown dimmed for ever, as Cornerstone asks: Octavo does not print yet. Export PDF… sits after Save As. |
+| File (pp. 99-109) | **Changed:** Revert added, dimmed until a document read from a file is changed; it asks first, Cancel the default (it loses changes). Page Setup… (the printer's paper and orientation, the driver's own dialog) and Print… ⌘P follow Export PDF… after a line, as Apple orders them; the document's own page (size, margins, orientation) is Layout › Document…, as Word 5 had Document… beside Page Setup. |
 | Edit (pp. 109-117) | **Conforms**, with one difference left: Undo, Cut, Copy, Paste, Clear, then Octavo's Redo and Select All after a line, where Riptide's layer puts a program's own Edit items. Show Clipboard is not offered. |
 | Preferences | **Conforms by having none to set in a dialog:** the only settings (Ribbon, Ruler) are View's toggles, remembered between sessions (p. 37). A Preferences… item comes with a first dialog of settings. |
 | Item names (pp. 58, 67) | **Conforms.** Title case, "…" where a dialog follows (Riptide turns "..." into the ellipsis character). |
 | Hierarchical menus (p. 79) | **Changed:** the attribute lists are submenus: Format › Paragraph Style, Insert › Breaks and Symbol, Layout › Columns, Line Numbers and Table, View › Tool Strip (Riptide's layer gained submenus for them). |
-| Command keys (p. 128) | **Conforms.** N O W S Q Z X C V A keep Apple's meaning; P and period are unused (no printing, no long operation to stop yet). T B I U are the Style menu's, F and G Find and Find Again as Apple suggests. The Amiga's other keys stay where the Mac leaves them free: D Export PDF, Y Redo, E [ ] J alignment, 1 5 2 spacing, < > font size, + - super- and subscript, 0 Fit Page Width, K and M the indents. The new menus' commands have no keys: equivalents only for the most used commands. |
+| Command keys (p. 128) | **Conforms.** N O W S Q Z X C V A keep Apple's meaning; P prints; period is the printer driver's to stop printing (no long operation of Octavo's own to stop yet). T B I U are the Style menu's, F and G Find and Find Again as Apple suggests. The Amiga's other keys stay where the Mac leaves them free: D Export PDF, Y Redo, E [ ] J alignment, 1 5 2 spacing, < > font size, + - super- and subscript, 0 Fit Page Width, K and M the indents. The new menus' commands have no keys: equivalents only for the most used commands. |
 | Dimming (pp. 54, 60, 63) | **Conforms.** Undo, Cut, Copy, Clear and Paste follow what can be done (`mm_edit_state`); a paragraph style the document lacks is dimmed, not removed; Revert is dimmed until there is something to revert. Every item's dimming comes from `qm_state()`. |
 | Toggles (p. 75) | **Conforms.** Style, alignment, spacing, lists, zoom, Ribbon and Ruler show check marks, from the same answer as the strip's buttons. |
 | No ribbon; a tool strip; pop-up menus (pp. 82-91, 96-97) | **Changed:** the strip and rulers above. The strip is inside the document window under the title bar, nowhere near the scroll bars or the close box; its lists are pop-up menus with a shadowed box and a triangle; it invents no command. |
@@ -584,9 +616,6 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 
 ## Not done yet
 
-- **Printing** is left out. Octavo draws pages for PDF; Export PDF writes one. Printing needs the Printing
-  Manager's QuickDraw (PrOpen, PrOpenDoc, a page at the printer's resolution through the same CopyBits
-  path), not hard, not done.
 - **One window, one document.** The Amiga has several windows; the Mac version opens one document at a
   time (opening another asks to save the first).
 - **About a third of the Amiga's ribbon** on the five strips' tabs (81 of 268; the table under "Switchable
@@ -622,7 +651,7 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
   text), and the caret's line is found by the core's layout, so tables and columns select roughly.
 - **Speed** on a real 68030 is unmeasured; the testbed's figures are above. Drawing only a band of the
   page (the core draws whole pages) would make typing on slow machines cheaper.
-- **Apple events**: since 23 November Octavo takes Open Documents, Print Documents (it opens them) and Quit,
+- **Apple events**: since 23 November Octavo takes Open Documents, Print Documents (it opens the document and prints it, with the job dialog) and Quit,
   at launch and while it runs; the first document only (one window). No other events (no scripting).
 - **Text in the Mac's fonts**: what QuickDraw can't draw as the document says stays smooth (characters
   Mac Roman lacks, small capitals, scaled, embossed or engraved text, text in turned frames). Text over a

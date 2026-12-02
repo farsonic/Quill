@@ -686,7 +686,7 @@ void qc_menu_layout(QcAdd add, int titled)
 	/* Layout: the page and the table the caret is in (the Amiga's Layout and Table Layout tabs) */
 	if (titled)
 		add(NM_TITLE, "Layout", NULL, 0, 0);
-	add(NM_ITEM, "Page Setup...", NULL, 0, ID_PAGESETUP);
+	add(NM_ITEM, "Document...", NULL, 0, ID_PAGESETUP);         /* the document's page (Word 5's name): File's Page Setup is the printer's */
 	add(NM_ITEM, "Portrait", NULL, CHECKIT, ID_PORTRAIT);
 	add(NM_ITEM, "Landscape", NULL, CHECKIT, ID_LANDSCAPE);
 	add(NM_ITEM, (const char *)NM_BARLABEL, NULL, 0, 0);

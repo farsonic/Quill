@@ -248,6 +248,9 @@ static void menus_build(void)
 	nm_add(NM_ITEM, "Save As...", NULL, 0, ID_SAVEAS);           /* the Amiga's Amiga-A is Select All here */
 	nm_add(NM_ITEM, "Revert", NULL, 0, ID_REVERT);               /* the Guidelines' File menu (pp. 99-109) */
 	nm_add(NM_ITEM, "Export PDF...", "D", 0, ID_PDF);
+	BAR();
+	nm_add(NM_ITEM, "Page Setup...", NULL, 0, ID_PRSETUP);      /* the printer's: paper and orientation */
+	nm_add(NM_ITEM, "Print...", "P", 0, ID_PRINT);              /* P as the Guidelines have it (p. 128) */
 	nm_add(NM_ITEM, "About...", NULL, 0, ID_ABOUT);              /* to the Apple menu */
 	nm_add(NM_ITEM, "Quit", "Q", 0, ID_QUIT);
 	nm_add(NM_TITLE, "Edit", NULL, 0, 0);                        /* after Undo, Cut, Copy, Paste, Clear */
@@ -1191,6 +1194,8 @@ static void command(ULONG id)
 	}
 	case ID_SAVEAS: save_as(); break;
 	case ID_PDF: cmd_pdf(); break;
+	case ID_PRSETUP: qm_print_setup(); break;
+	case ID_PRINT: qm_print(); break;
 	case ID_ABOUT:
 		/* (no line breaks inside a paragraph: the alert wraps the text itself) */
 		qm_alert(QA_NOTE, "Octavo 0.15\n\n%s", tr("Octavo is Quill for the classic Mac OS: a word processor that reads and writes Word documents (.docx).\n\n"
@@ -1320,7 +1325,7 @@ static void finder_files(void)
 /* Apple events (System 7): Octavo is high-level-event aware (its SIZE resource says so, mac/mksize.py),
    so the Finder sends it the required events: Open Application, Open Documents (a document
    double-clicked or dropped on Octavo's icon, whether Octavo runs already or is started by it),
-   Print Documents (opened: Octavo does not print) and Quit (Shut Down, Restart). Riptide's event
+   Print Documents (opened, then File > Print... for it) and Quit (Shut Down, Restart). Riptide's event
    loop leaves high-level events alone, and an event not accepted stays in the queue, so the loop
    below takes them before each turn of MUI's: WaitNextEvent for high-level events only, then
    AEProcessAppleEvent, which calls qm_ae_event through the Pascal thunk in qm_thunks.S. */
@@ -1335,7 +1340,7 @@ long mac_gestalt(long selector, long *response);
 #define AE_CLASS     MAC_TYPE('a', 'e', 'v', 't')
 #define HLE_EVENT    23                 /* kHighLevelEvent */
 #define HLE_MASK     0x0400             /* highLevelEventMask */
-static int ae_ready, ae_quit;
+static int ae_ready, ae_quit, ae_print;
 static int ae_opened;                   /* documents opened by an Open Documents event */
 
 short qm_ae_event(const void *ev, long refcon);
@@ -1358,12 +1363,15 @@ short qm_ae_event(const void *ev, long refcon)
 	if (qm_ae_countitems(&list, &n) == 0 && n > 0 &&
 	    qm_ae_getnthptr(&list, 1, MAC_TYPE('f', 's', 's', ' '), &kw, &typ, &fss, (long)sizeof fss, &got) == 0) {
 		if (qm_spec_path(fss.vref, fss.dir, fss.name, path, (int)sizeof path) == 0) {
-			mm_log("Octavo: an Open Documents event for %s (%ld document%s)", path, n, n == 1 ? "" : "s");
+			mm_log("Octavo: an %s Documents event for %s (%ld document%s)", eid == MAC_TYPE('p', 'd', 'o', 'c') ? "Print" : "Open",
+			       path, n, n == 1 ? "" : "s");
 			ae_opened++;
 			if (!strcmp(path, qd.path) && qd.doc && !qd.doc->dirty)
 				win_show();     /* that one is open already */
 			else if (may_close())
 				open_file(path);
+			if (eid == MAC_TYPE('p', 'd', 'o', 'c') && !strcmp(path, qd.path))
+				ae_print = 1;   /* printed from the main loop, outside the Apple Event Manager's call */
 		} else
 			mm_log("Octavo: an Open Documents event for a file with no path (folder %ld)", fss.dir);
 	}
@@ -1479,6 +1487,10 @@ int main(void)
 		LONG id;
 		ae_take();
 		id = (LONG)mui_do(app, MUIM_Application_NewInput, (ULONG)&sigs);
+		if (ae_print) {
+			ae_print = 0;
+			qm_print();
+		}
 		if (ae_quit) {
 			ae_quit = 0;
 			id = ID_QUIT;
@@ -1497,4 +1509,11 @@ int main(void)
 	MUI_DisposeObject(app);
 	mm_log("Octavo ends");
 	return 0;
+}
+
+/* printing (mac/qm_print.c, which does not include MUI): the view's kept pages let go */
+void qv_drop_caches_now(void)
+{
+	if (view)
+		qv_drop_caches(view);
 }

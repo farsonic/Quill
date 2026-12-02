@@ -32,7 +32,15 @@ W = [
 ("Columns are 1 to 64 and rows 1 to 500.", "Spalten: 1 bis 64, Zeilen: 1 bis 500.", "Colonnes : de 1 à 64, lignes : de 1 à 500.", "Columnas: de 1 a 64; filas: de 1 a 500.", "Colonne da 1 a 64, righe da 1 a 500."),
 ("Footnote text:", "Text der Fußnote:", "Texte de la note de bas de page :", "Texto de la nota al pie:", "Testo della nota a piè di pagina:"),
 ("Endnote text:", "Text der Endnote:", "Texte de la note de fin :", "Texto de la nota al final:", "Testo della nota di chiusura:"),
-# Layout > Page Setup... and Paragraph... (mac/qm_cmds.c)
+# File > Page Setup... (the printer's: paper, orientation) and Print... (mac/qm_print.c), the Mac's own words;
+# Layout's page dialog is Document... (Word 5 for the Mac's name)
+("Page Setup...", "Papierformat...", "Format d'impression...", "Ajustar página...", "Formato di stampa..."),
+("Print...", "Drucken...", "Imprimer...", "Imprimir...", "Stampa..."),
+("Document...", "Dokument...", "Document...", "Documento...", "Documento..."),
+("No printer is chosen. Choose one with the Chooser in the Apple menu.", "Kein Drucker ausgewählt. Wählen Sie einen in der Auswahl im Apple-Menü.", "Aucune imprimante n'est choisie. Choisissez-en une dans le Sélecteur du menu Pomme.", "No hay ninguna impresora elegida. Elija una en el Selector del menú Apple.", "Nessuna stampante scelta. Sceglierne una con Scelta Risorse nel menu Apple."),
+("There is not enough memory to print.", "Zum Drucken ist nicht genug Speicher frei.", "Il n'y a pas assez de mémoire pour imprimer.", "No hay memoria suficiente para imprimir.", "Non c'è abbastanza memoria per stampare."),
+("The document couldn't be printed.", "Das Dokument konnte nicht gedruckt werden.", "Le document n'a pas pu être imprimé.", "No se ha podido imprimir el documento.", "Non è stato possibile stampare il documento."),
+# Layout > Document... (was Page Setup...) and Paragraph... (mac/qm_cmds.c)
 ("Margins (cm):", "Ränder (cm):", "Marges (cm) :", "Márgenes (cm):", "Margini (cm):"),
 ("Margins (inches):", "Ränder (Zoll):", "Marges (pouces) :", "Márgenes (pulgadas):", "Margini (pollici):"),
 ("The margins must be numbers, and leave room for text on the page.", "Die Ränder müssen Zahlen sein und Platz für Text auf der Seite lassen.", "Les marges doivent être des nombres et laisser de la place au texte sur la page.", "Los márgenes deben ser números y dejar sitio al texto en la página.", "I margini devono essere numeri e lasciare spazio al testo sulla pagina."),
