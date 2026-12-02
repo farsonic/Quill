@@ -3014,6 +3014,51 @@ char *doc_text(Doc *d, Pos a, Pos b, u32 *len)
 }
 /* the body's words, as runs of word characters (is_word); headers, footers and notes aren't
    counted */
+/* (WordCraft #7941) counting paragraphs' words and characters */
+static void count_paras(Para *const *pp, u32 np, DocCount *c)
+{
+  u32 pi;
+  for (pi = 0; pi < np; pi++) {
+    const Para *p = pp[pi];
+    u32 o = 0, k;
+    int in = 0;
+    if (p->len) c->paras++;
+    while (o < p->len) {
+      int w = is_word(p->t, p->len, o);
+      if (w && !in) c->words++;
+      in = w;
+      o = (u32)utf8_next(p->t, p->len, o);
+    }
+    for (k = 0; k < p->len; k++) {
+      u8 ch = (u8)p->t[k];
+      if ((ch & 0xC0) == 0x80) continue;
+      if (ch >= 0xEE) { if (k + 4 <= p->len) k += 3; continue; }     /* objects, notes, marks, fields */
+      c->chars++;
+      if (ch != ' ' && ch != '\t' && ch != '\v') c->nospace++;
+    }
+  }
+}
+void doc_count(Doc *d, int extra, DocCount *c)
+{
+  u32 pi, o;
+  memset(c, 0, sizeof *c);
+  count_paras(d->p, d->np, c);
+  if (!extra || d->edit.kind) return;
+  /* the footnotes, endnotes and text boxes the body refers to, each once */
+  for (pi = 0; pi < d->np; pi++) {
+    const Para *p = d->p[pi];
+    for (o = 0; o + 4 <= p->len; o++) {
+      const char *t = p->t + o;
+      int k;
+      if ((u8)*t < 0xF3) continue;
+      if (IS_NOTE(t) && (k = note_index(t)) >= 0 && k < d->nnotes) count_paras(d->notes[k].p, d->notes[k].np, c);
+      else if (IS_ENOTE(t) && (k = note_index(t)) >= 0 && k < d->nenotes) count_paras(d->enotes[k].p, d->enotes[k].np, c);
+      else if (IS_PIC(t) && (k = pic_index(t)) >= 0 && k < d->nimages && d->images[k].text) count_paras(d->images[k].text->p, d->images[k].text->np, c);
+      else continue;
+      o += 3;
+    }
+  }
+}
 u32 doc_count_words(Doc *d)
 {
   u32 pi, n = 0;

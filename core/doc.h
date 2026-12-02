@@ -948,6 +948,10 @@ Pos  pos_word_right(Doc *d, Pos p);              /* to the start of the next wor
 /* the text between a and b as UTF-8 with "\n" between paragraphs (malloc'd) */
 char *doc_text(Doc *d, Pos a, Pos b, u32 *len);
 u32  doc_count_words(Doc *d);                    /* in the body only */
+/* Word Count's figures: the body's, with extra the footnotes, endnotes and text boxes it refers to too
+   (Word's "Include textboxes, footnotes and endnotes"; WordCraft #7941) */
+typedef struct { u32 words, chars, nospace, paras; } DocCount;
+void doc_count(Doc *d, int extra, DocCount *c);
 
 /* find: the next match from 'from' (wrapping round once), case-insensitive for Latin letters unless
    FIND_CASE; FIND_WORD: whole words only. 1 and the match in *a..*b, or 0 */

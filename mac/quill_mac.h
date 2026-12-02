@@ -97,6 +97,8 @@ enum { QS_HOME, QS_INSERT, QS_LAYOUT, QS_REFERENCES, QS_REVIEW, QS_NSTRIPS };
 #define QS_ENABLED 1
 #define QS_CHECKED 2
 unsigned qm_state(unsigned long id);
+int  qm_wcnotes_pref(void);                            /* Word Count takes in text boxes and notes (remembered) */
+void qm_set_wcnotes_pref(int on);
 void qm_command(unsigned long id);                     /* a menu item's command, from the strip */
 #ifdef RT_PREFS_MUI_H
 Object *qm_view(void);                                 /* the page view */

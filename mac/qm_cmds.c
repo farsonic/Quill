@@ -551,11 +551,24 @@ static void spelling(void)
 /* Review > Word Count: the body's words, paragraphs and pages in a note */
 static void word_count(void)
 {
-	char t[160];
-	lay_update(qd.lay);
-	snprintf(t, sizeof t, tr("Words: %lu\nParagraphs: %lu\nPages: %lu"), (unsigned long)doc_count_words(qd.doc),
-	         (unsigned long)qd.doc->np, (unsigned long)qd.lay->npages);
-	qm_alert(QA_NOTE, "%s", t);
+	for (;;) {
+		char t[400];
+		const char *btn[2];
+		DocCount c;
+		int extra = qm_wcnotes_pref();
+		lay_update(qd.lay);
+		doc_count(qd.doc, extra, &c);
+		/* (WordCraft #7941) with or without text boxes, footnotes and endnotes, the choice remembered */
+		snprintf(t, sizeof t, tr("Words: %lu\nCharacters (no spaces): %lu\nCharacters (with spaces): %lu\nParagraphs: %lu\nPages: %lu"),
+		         (unsigned long)c.words, (unsigned long)c.nospace, (unsigned long)c.chars, (unsigned long)c.paras, (unsigned long)qd.lay->npages);
+		strncat(t, "\n\n", sizeof t - strlen(t) - 1);
+		strncat(t, tr(extra ? "Text boxes, footnotes and endnotes included." : "Text boxes, footnotes and endnotes left out."), sizeof t - strlen(t) - 1);
+		btn[0] = tr("OK");
+		btn[1] = tr(extra ? "Leave Them Out" : "Include Them");
+		if (mac_alert(QA_NOTE, t, btn, 2, 0, 0) != 1)
+			break;
+		qm_set_wcnotes_pref(!extra);
+	}
 }
 
 /* a comment shown in a note: the page view does not draw comments' balloons yet */

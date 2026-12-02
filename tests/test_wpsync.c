@@ -483,8 +483,30 @@ static void pct_widths(void)
   doc_free(d);
 }
 
+/* WordCraft #7941: Word Count can take in text boxes, footnotes and endnotes */
+static void word_count_extra(void)
+{
+  Doc *d = mini("<w:p><w:r><w:t>One two</w:t></w:r></w:p>");
+  int k = doc_add_shape(d, -1, 2000, 1000);
+  Story *s = d->images[k].text;
+  char ref[8];
+  Pos a = P(0, 7), b;
+  DocCount c0, c1;
+  if (s && !s->np && (s->p = (Para **)malloc(sizeof(Para *)))) { s->p[0] = para_new(&d->styles[0].pf, &d->styles[0].cf); s->np = 1; }
+  b = P(0, 0);
+  if (s && s->np) para_append(s->p[0], "three four five", 15, &s->p[0]->r[0].f);
+  pic_utf8(ref, k);
+  doc_insert(d, &a, ref, 4, NULL);
+  (void)b;
+  doc_count(d, 0, &c0);
+  doc_count(d, 1, &c1);
+  ok("sync word count: the body alone, and with its text box (WordCraft #7941)", c0.words == 2 && c1.words == 5 && c0.chars == 7 && c1.chars == 7 + 15);
+  doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  word_count_extra();
   pct_widths();
   style_resets();
   picture_line();

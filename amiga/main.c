@@ -1168,29 +1168,27 @@ static void tabs_command(ULONG id)
 /* Word Count: pages, words, characters with and without spaces, paragraphs, lines */
 static void word_count(void)
 {
-  Layout *L = NULL;
-  u32 i, chars = 0, nospace = 0, paras = 0, lines = 0;
-  char msg[300];
-  set(app, MUIA_Application_Sleep, TRUE);
-  get(view, MUIA_Quill_Layout, &L);
-  for (i = 0; i < doc->np; i++) {
-    Para *p = doc->p[i];
-    u32 k;
-    if (p->len) paras++;
-    for (k = 0; k < p->len; k++) {
-      u8 c = (u8)p->t[k];
-      if ((c & 0xC0) == 0x80) continue;
-      if (c == 0xF3) continue;                               /* pictures and notes */
-      chars++;
-      if (c != ' ' && c != '\t' && c != '\v') nospace++;
-    }
+  for (;;) {
+    Layout *L = NULL;
+    u32 i, lines = 0;
+    char msg[400];
+    DocCount c;
+    /* (WordCraft #7941) Word's "Include textboxes, footnotes and endnotes", on unless turned off, remembered */
+    const char *pv = wp_pref("WordCountNotes");
+    int extra = !pv || strcmp(pv, "0");
+    set(app, MUIA_Application_Sleep, TRUE);
+    get(view, MUIA_Quill_Layout, &L);
+    doc_count(doc, extra, &c);
+    if (L) for (i = 0; i < L->npl; i++) lines += L->pl[i].nlines;
+    set(app, MUIA_Application_Sleep, FALSE);
+    sprintf(msg, tr("\33cWord Count\n\nPages: %lu\nWords: %lu\nCharacters (no spaces): %lu\nCharacters (with spaces): %lu\nParagraphs: %lu\nLines: %lu"),
+            L ? (unsigned long)L->npages : 0UL, (unsigned long)c.words, (unsigned long)c.nospace, (unsigned long)c.chars,
+            (unsigned long)c.paras, (unsigned long)lines);
+    strcat(msg, "\n\n");
+    strcat(msg, tr(extra ? "Text boxes, footnotes and endnotes included." : "Text boxes, footnotes and endnotes left out."));
+    if (ask(extra ? "_Close|_Leave Them Out" : "_Close|_Include Them", "%s", msg) != 0) break;
+    wp_pref_set("WordCountNotes", extra ? "0" : "1");
   }
-  if (L) for (i = 0; i < L->npl; i++) lines += L->pl[i].nlines;
-  set(app, MUIA_Application_Sleep, FALSE);
-  sprintf(msg, tr("\33cWord Count\n\nPages: %lu\nWords: %lu\nCharacters (no spaces): %lu\nCharacters (with spaces): %lu\nParagraphs: %lu\nLines: %lu"),
-          L ? (unsigned long)L->npages : 0UL, (unsigned long)doc_count_words(doc), (unsigned long)nospace, (unsigned long)chars,
-          (unsigned long)paras, (unsigned long)lines);
-  ask("Close", "%s", msg);
 }
 /* the date and time now, as .docx has them: 2026-10-24T09:30:00Z */
 static void iso_now(char *out)

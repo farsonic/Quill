@@ -146,11 +146,15 @@ static char size_label[NSIZES][8];
 static const char *const strip_names[QS_NSTRIPS] = { "Home", "Insert", "Layout", "References", "Review" };
 
 /* the preferences: what View shows, kept between sessions (Guidelines p. 37) */
-static struct { int ribbon, ruler, strip, smooth, unit; } prefs = { 1, 1, QS_HOME, 0, -1 };   /* unit: -1 as the page, 0 inches, 1 cm */
+static struct { int ribbon, ruler, strip, smooth, unit, wcnotes; } prefs = { 1, 1, QS_HOME, 0, -1, 1 };   /* unit: -1 as the page, 0 inches, 1 cm */
 static const char *const unit_names[3] = { "As the Page", "Inches", "Centimetres" };
 
 /* see quill_mac.h */
 int qm_unit_pref(void) { return prefs.unit; }
+static void prefs_save(void);
+/* Word Count's "Include textboxes, footnotes and endnotes" (WordCraft #7941), remembered */
+int qm_wcnotes_pref(void) { return prefs.wcnotes; }
+void qm_set_wcnotes_pref(int on) { prefs.wcnotes = on != 0; prefs_save(); }
 
 static void nm_add(UBYTE type, const char *label, const char *key, UWORD flags, ULONG id)
 {
@@ -423,6 +427,8 @@ static void prefs_load(void)
 			prefs.smooth = v != 0;
 		else if (sscanf(line, "unit %d", &v) == 1 && v >= -1 && v <= 1)
 			prefs.unit = v;
+		else if (sscanf(line, "wcnotes %d", &v) == 1)
+			prefs.wcnotes = v != 0;
 	}
 	fclose(f);
 }
@@ -432,7 +438,7 @@ static void prefs_save(void)
 	FILE *f;
 	if (!prefs_path[0] || !(f = fopen(prefs_path, "w")))
 		return;
-	fprintf(f, "ribbon %d\nruler %d\nstrip %d\nsmooth %d\nunit %d\n", prefs.ribbon, prefs.ruler, prefs.strip, prefs.smooth, prefs.unit);
+	fprintf(f, "ribbon %d\nruler %d\nstrip %d\nsmooth %d\nunit %d\nwcnotes %d\n", prefs.ribbon, prefs.ruler, prefs.strip, prefs.smooth, prefs.unit, prefs.wcnotes);
 	fclose(f);
 	qm_flush(prefs_path);
 }
