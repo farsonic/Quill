@@ -8,6 +8,24 @@ The full gap list, with every WordCraft command marked ✅/🟨/⬜/➖ and evid
 How work packages plug in (id blocks, wp_*.c files, hooks, lang rows, tests, file formats) is at the top
 of `amiga/wphooks.h` and in "WP0 conventions" at the end of the gap document.
 
+## Octavo's gaps closed (branch `octavo-gaps` off `mac-port`, 2 December 2026)
+
+docs/mac.md has each part ("Printing", "Several documents", "The rest of the ribbon", "Smaller gaps closed")
+with what was tested in the testbed at 512 by 342 and at 1920 by 1080. In short: printing through the
+Printing Manager (mac/qm_print.c; pointer results of asm glue must go in a0 too, the m68k ELF ABI's callers
+read a0); a window per document (slots swapped into `qd`, mac/qm_main.c; a view takes its document only while
+its own method runs); mac/qm_more.c with ~60 more ribbon commands; View › Units, View › Windows,
+Layout › Hyphenation, Spelling's Add (dict:User Dictionary), Tab between table cells, a section's own page
+setup (`ec_sect_page_setup`, core, tested), the selection hugging the text, Find and Replace in a modeless
+window, the strip's Balloon Help. Riptide's mac-port gained `mm_front_window`, `MUIA_Menuitem_Title` and
+staggered document windows (`MUIV_Window_LeftEdge_Moused`); Octavo needs Riptide at or after `911d865`.
+
+The testbed build (`make -f Makefile.mac AURORA68=1`) runs menu commands from a file "Octavo Commands" in
+Octavo's folder (an ID a line), which the remote control pushes: that is how the scripts drive commands deep in
+long menus. Still open (docs/mac.md "Not done yet"): the menus' own balloons ('hmnu'), the Font menu in its
+faces, drawing a band of a page instead of the whole page, FSSpecs instead of paths, other spelling languages,
+editing an object after it is in, and the stale text once seen over a newly inserted chart until a redraw.
+
 ## Octavo: Quill for the classic Mac OS (branch `mac-port`, 2026-11-18)
 
 **Octavo** is the Mac edition's name (19 November 2026): a classic Mac program called Quill exists already, so the
@@ -39,8 +57,6 @@ Format › Paragraph Style (a submenu: Riptide's mac-port gained `NM_SUB`), Bull
 File › Revert, "Quill Preferences" (now "Octavo Preferences"). Proved in the testbed at 1/4/8/32 bits and 640×480, the saved .docx read back
 on the host. Open, in order:
 
-- The Mac's page kept drawing a bold heading word in the sans face after Liberation Serif was chosen for it (the
-  document had the font; the host draws it serif). Find out whether the font failed to load on the Mac.
 - A .docx with a heading whose word got a direct font (doc_font adding a font, then save and reload) comes back with
   the whole heading in that font: reproduced on the host without the Mac (core round trip of theme fonts).
 - Balloon Help (`hmnu` from the strings table), alert levels in Riptide's requester (a stop icon for "couldn't be
