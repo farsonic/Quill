@@ -296,33 +296,26 @@ static void find_again(void)
 		qm_alert(QA_NOTE, "\"%s\" was not found.", find_what);
 }
 
-static void find_dialog(void)
+/* see quill_mac.h: how 0 Find Next, 1 Replace, 2 Replace All, with these words (Mac Roman) and choices */
+void qc_find(int how, const char *what_mac, const char *with_mac, int mcase, int word)
 {
 	char what[400], with[400], t[24];
 	u32 n;
 	ESel s = sel_now();
-	int b;
-	DItem it[] = {
-		{ DI_TEXT, 0, 0, 13, 13, 354, "Find and Replace" },
-		{ DI_TEXT, 0, 0, 13, 41, 100, "Find:" },
-		{ DI_EDIT, 0, 0, 116, 41, 248, NULL, find_what, sizeof find_what },
-		{ DI_TEXT, 0, 0, 13, 69, 100, "Replace with:" },
-		{ DI_EDIT, 0, 0, 116, 69, 248, NULL, find_with, sizeof find_with },
-		{ DI_CHECK, 0, 0, 13, 97, 150, "Match case", NULL, 0, &find_case },
-		{ DI_CHECK, 0, 0, 170, 97, 190, "Whole words only", NULL, 0, &find_word },
-		{ DI_BUTTON, 0, 0, 13, 128, 90, "Replace All" },
-		{ DI_BUTTON, 0, 0, 109, 128, 70, "Replace" },
-		{ DI_BUTTON, 0, 0, 215, 128, 70, "_Cancel" },
-		{ DI_BUTTON, 0, 0, 297, 128, 70, "Find Next" },
-	};
-	b = qdlg_run(380, 161, it, 11, 10, 9);
-	if (b == 9 || !find_what[0])
+	strncpy(find_what, what_mac, sizeof find_what - 1);
+	strncpy(find_with, with_mac, sizeof find_with - 1);
+	find_case = mcase;
+	find_word = word;
+	if (!find_what[0]) {
+		SysBeep(1);
 		return;
+	}
 	to_utf8(find_what, what, sizeof what);
 	to_utf8(find_with, with, sizeof with);
-	if (b == 10) {
+	if (how == 0) {
 		find_again();
-	} else if (b == 8) {
+	} else if (how == 1) {
+		/* the selection, if it is what is looked for, replaced; then the next one found */
 		if (ec_replace(qd.doc, &s, what, with, find_flags()))
 			done(&s, 1);
 		else
@@ -334,6 +327,14 @@ static void find_dialog(void)
 		snprintf(t, sizeof t, "%lu", (unsigned long)n);
 		qm_alert(QA_NOTE, n ? "Replacements made: %s." : "\"%s\" was not found.", n ? t : find_what);
 	}
+}
+
+/* what Find last looked for (Mac Roman), and its choices: for the Find window to show */
+const char *qc_find_last(int with, int *mcase, int *word)
+{
+	if (mcase) *mcase = find_case;
+	if (word) *word = find_word;
+	return with ? find_with : find_what;
 }
 
 /* References > Caption...: the label (Figure, Table, Equation) and the words after its number */
@@ -716,7 +717,7 @@ int qc_command(unsigned long id)
 	}
 	switch (id) {
 	case ID_PAGESETUP: page_setup(); return 1;
-	case ID_FIND: case ID_REPLACE: find_dialog(); return 1;
+	case ID_FIND: case ID_REPLACE: qm_find_window(); return 1;          /* (modeless: qm_main.c) */
 	case ID_FINDAGAIN: find_again(); return 1;
 	case ID_TOC: done(&s, ec_toc(qd.doc, qd.lay, &s)); return 1;
 	case ID_NEXTNOTE: done(&s, ec_next_note(qd.doc, &s)); return 1;

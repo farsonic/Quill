@@ -521,6 +521,12 @@ over the chart until it is drawn afresh (another zoom, or scrolling the page out
 - **Layout › Document…** has "This section only" when the caret is in a section before the last: that
   section gets its own paper, orientation and margins (`ec_sect_page_setup`, core/edcmd.c, one undo step,
   tested in tests/test_wpmac.c). The last section's page is the document's, as in Word.
+- **Find and Replace is a modeless window** (Guidelines p. 178): Riptide's MUI windows are modeless
+  already, so it is one, with two fields, Match case, Whole words only, and Replace All, Replace and Find
+  Next (Return in a field); it searches the document window that was in front last. Find Again ⌘G repeats
+  its last search.
+- **The font chosen but not seen** (Liberation Serif on a word showing sans) is gone: with the text in the
+  Mac's own fonts since 23 November, Select All and Font › Liberation Serif showed Times throughout.
 - **The selection hugs the text**: each line from its first selected character to its last, a paragraph's
   end a little more, cells side by side each their own part (`sel_lines`, mac/qm_view.c), worked out once
   per selection and drawn band by band as before.
@@ -706,10 +712,10 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
   envelopes and labels, Address Block and Greeting Line, the View tab beyond zoom, and the table's
   properties dialog (widths, alignment, margins). The core reads and writes all of them, so a document
   keeps them.
-- **Dialogs are modal.** Find and Replace closes to show what it found (Find Again repeats it); a
-  modeless one needs Riptide's event loop to pass events to dialogs. Notes and comments are typed in a
-  dialog (one paragraph), not edited in place as on the Amiga; comments are shown one at a time in a note,
-  not drawn as balloons in the margin.
+- **Dialogs**: Find and Replace is a modeless window since 2 December (it stays open while the document
+  is edited). The other dialogs are modal. Notes and comments are typed in a dialog (one paragraph), not
+  edited in place as on the Amiga; comments are shown one at a time in a note, not drawn as balloons in
+  the margin.
 - **Spelling** checks British English only (the word list from a dict folder beside Octavo), without
   grammar; Add keeps a word in dict:User Dictionary beside Octavo. Hyphenation and the thesaurus are
   British English too.
@@ -719,12 +725,6 @@ and Spewing, and Change put Spelling in. The Apple menu read About Octavo…
 - **The strip and rulers**: no Balloon Help for them; the vertical ruler does not drag the margins (nor
   does the Amiga's); no Show ¶ (the page view has no marks to show). The Amiga's ruler (amiga/ruler.c) still does its own sums: switching it
   to core/ruler.c needs the vbcc build to check, which this machine lacks.
-- **A font chosen but not seen**: in the testbed, Liberation Serif chosen for the bold heading's word was
-  in the document (the saved file says so, and the host draws it serif), but the Mac's page kept drawing
-  the sans face; Liberation Sans on body text showed at once. Not explained yet; a font that fails to load
-  on the Mac (memory, with three pages kept) falls back silently, so that is the first suspect. (With the
-  Mac's fonts drawing the text since 23 November the face shown follows the document's family name; the
-  widths the layout uses still come from the TrueType face that loaded.)
 - **Selection** hugs each line's text since 2 December (and a table's cells side by side); in newspaper
   columns of a selection over many pages, only one column's part of a row may show highlighted.
 - **Speed** on a real 68030 is unmeasured; the testbed's figures are above. Drawing only a band of the

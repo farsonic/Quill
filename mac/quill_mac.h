@@ -128,6 +128,9 @@ void qx_menu_layout(void (*add)(int type, const char *label, const char *key, in
 void qx_menu_review(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
 void qx_menu_file(void (*add)(int type, const char *label, const char *key, int flags, unsigned long id));
 void qm_open_doc(Doc *d);
+void qm_find_window(void);                             /* qm_main.c: Edit > Find... and Replace...: the modeless window */
+void qc_find(int how, const char *what_mac, const char *with_mac, int mcase, int word);   /* qm_cmds.c: 0 next, 1 replace, 2 all */
+const char *qc_find_last(int with, int *mcase, int *word);
 void qm_dict_path(const char *name, char *out, int cap);   /* qm_cmds.c: dict:name beside Octavo ('_' or ' ') */
 int  qm_unit_pref(void);                               /* View > Units: -1 as the page, 0 inches, 1 centimetres */                              /* qm_main.c: a document made by a command, in a window of its own */
 

@@ -567,6 +567,97 @@ static void win_titles(void)
 	}
 }
 
+/* ---- Edit > Find... and Replace...: a modeless window (Guidelines p. 178), made the first time ----
+   It stays open while the document is edited; its buttons search the document whose window was in
+   front last (sync_front keeps it when the Find window is in front). Return in a field is Find Next. */
+#define ID_FW_NEXT 420
+#define ID_FW_REPL 421
+#define ID_FW_ALL  422
+#define ID_FW_CLOSE 423
+static Object *fw_win, *fw_what, *fw_with, *fw_case, *fw_word;
+
+static Object *fw_label(const char *t)
+{
+	char b[80];
+	snprintf(b, sizeof b, "\033r%s", tr(t));
+	return mui_new(MUIC_Text, MUIA_Text_Contents, (ULONG)b, TAG_DONE);
+}
+
+static Object *fw_button(const char *t, ULONG id)
+{
+	char b[80];
+	Object *o;
+	snprintf(b, sizeof b, "\033c%s", tr(t));
+	o = mui_new(MUIC_Text, MUIA_Frame, MUIV_Frame_Button, MUIA_Text_Contents, (ULONG)b,
+	            MUIA_InputMode, MUIV_InputMode_RelVerify, TAG_DONE);
+	if (o)
+		mui_do(o, MUIM_Notify, MUIA_Pressed, FALSE, (ULONG)app, 2, MUIM_Application_ReturnID, id);
+	return o;
+}
+
+static Object *fw_check(const char *t, Object **box, int on)
+{
+	*box = mui_make(MUIO_Checkmark, (ULONG)t, 0);
+	if (*box)
+		mui_set(*box, MUIA_Selected, on ? TRUE : FALSE);
+	return mui_new(MUIC_Group, MUIA_Group_Horiz, TRUE,
+	               MUIA_Group_Child, (ULONG)*box, MUIA_Group_Child, (ULONG)mui_new(MUIC_Text, MUIA_Text_Contents, (ULONG)tr(t), TAG_DONE),
+	               TAG_DONE);
+}
+
+void qm_find_window(void)
+{
+	int mcase, word;
+	const char *what = qc_find_last(0, &mcase, &word), *with = qc_find_last(1, NULL, NULL);
+	if (!fw_win) {
+		Object *c1, *c2, *root;
+		fw_what = mui_new(MUIC_String, MUIA_Frame, MUIV_Frame_String, MUIA_String_MaxLen, 127, MUIA_String_Contents, (ULONG)what, TAG_DONE);
+		fw_with = mui_new(MUIC_String, MUIA_Frame, MUIV_Frame_String, MUIA_String_MaxLen, 127, MUIA_String_Contents, (ULONG)with, TAG_DONE);
+		c1 = fw_check("Match case", &fw_case, mcase);
+		c2 = fw_check("Whole words only", &fw_word, word);
+		root = mui_new(MUIC_Group,
+		               MUIA_Group_Child, (ULONG)mui_new(MUIC_Group, MUIA_Group_Columns, 2,
+		                   MUIA_Group_Child, (ULONG)fw_label("Find:"), MUIA_Group_Child, (ULONG)fw_what,
+		                   MUIA_Group_Child, (ULONG)fw_label("Replace with:"), MUIA_Group_Child, (ULONG)fw_with, TAG_DONE),
+		               MUIA_Group_Child, (ULONG)mui_new(MUIC_Group, MUIA_Group_Horiz, TRUE,
+		                   MUIA_Group_Child, (ULONG)c1, MUIA_Group_Child, (ULONG)c2, TAG_DONE),
+		               MUIA_Group_Child, (ULONG)mui_new(MUIC_Group, MUIA_Group_Horiz, TRUE,
+		                   MUIA_Group_Child, (ULONG)fw_button("Replace All", ID_FW_ALL),
+		                   MUIA_Group_Child, (ULONG)fw_button("Replace", ID_FW_REPL),
+		                   MUIA_Group_Child, (ULONG)fw_button("Find Next", ID_FW_NEXT), TAG_DONE),
+		               TAG_DONE);
+		if (!root || !fw_what || !fw_with)
+			return;
+		fw_win = mui_new(MUIC_Window, MUIA_Window_Title, (ULONG)tr("Find and Replace"), MUIA_Window_RootObject, (ULONG)root, TAG_DONE);
+		if (!fw_win)
+			return;
+		mui_do(app, OM_ADDMEMBER, (ULONG)fw_win);
+		mui_do(fw_win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)app, 2, MUIM_Application_ReturnID, ID_FW_CLOSE);
+		mui_do(fw_what, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (ULONG)app, 2, MUIM_Application_ReturnID, ID_FW_NEXT);
+		mui_do(fw_with, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (ULONG)app, 2, MUIM_Application_ReturnID, ID_FW_NEXT);
+	}
+	mui_set(fw_win, MUIA_Window_Open, TRUE);
+	mui_set(fw_win, MUIA_Window_Activate, TRUE);
+	mui_set(fw_win, MUIA_Window_ActiveObject, (ULONG)fw_what);
+}
+
+/* a button of the Find window: for the document in front of the others */
+static void find_window_do(ULONG id)
+{
+	const char *what, *with;
+	if (id == ID_FW_CLOSE) {
+		mui_set(fw_win, MUIA_Window_Open, FALSE);
+		return;
+	}
+	if (!fw_win || front < 0 || !slots[front].used)
+		return;
+	what = (const char *)mui_get(fw_what, MUIA_String_Contents);
+	with = (const char *)mui_get(fw_with, MUIA_String_Contents);
+	swap_to(front);
+	qc_find(id == ID_FW_NEXT ? 0 : id == ID_FW_REPL ? 1 : 2, what ? what : "", with ? with : "",
+	        mui_get(fw_case, MUIA_Selected) != 0, mui_get(fw_word, MUIA_Selected) != 0);
+}
+
 /* a window and view for slot n, made like the first */
 static int slot_make(int n)
 {
@@ -1845,6 +1936,10 @@ int main(void)
 #endif
 		if (id >= ID_WINCLOSE0 && id < ID_WINCLOSE0 + MAXWIN) {
 			close_slot((int)(id - ID_WINCLOSE0));
+			id = 0;
+		}
+		if (id >= ID_FW_NEXT && id <= ID_FW_CLOSE) {
+			find_window_do((ULONG)id);
 			id = 0;
 		}
 		if (ae_print) {
