@@ -38,8 +38,10 @@ void intl_free(Doc *d)
 void intl_look(const Doc *d, CharFmt *f, int scr)
 {
   if (scr == SCR_CS || ((f->rtl || (f->cs & CS_ALL)) && scr != SCR_EA)) {
-    int b = f->cs & CS_OWNB ? (f->cs & CS_BOLD) != 0 : (f->flags & CF_BOLD) != 0;
-    int i = f->cs & CS_OWNI ? (f->cs & CS_ITALIC) != 0 : (f->flags & CF_ITALIC) != 0;
+    /* (WordCraft #4852) a run marked w:cs is bold and italic only by w:bCs and w:iCs; others (right
+       to left text) borrow w:b and w:i */
+    int b = f->cs & CS_OWNB ? (f->cs & CS_BOLD) != 0 : (f->cs & CS_ALL) ? 0 : (f->flags & CF_BOLD) != 0;
+    int i = f->cs & CS_OWNI ? (f->cs & CS_ITALIC) != 0 : (f->cs & CS_ALL) ? 0 : (f->flags & CF_ITALIC) != 0;
     if (f->fontcs && f->fontcs <= d->nfonts) f->font = (u8)(f->fontcs - 1);
     if (f->sizecs) f->size = f->sizecs;
     f->flags = (u8)((f->flags & ~(CF_BOLD | CF_ITALIC)) | (b ? CF_BOLD : 0) | (i ? CF_ITALIC : 0));

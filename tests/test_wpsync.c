@@ -21,6 +21,8 @@
 #include "../core/tblquick.h"
 #include "../core/merge.h"
 #include "../core/edcmd.h"
+#include "../core/intl.h"
+#include "../core/bidi.h"
 
 /* a .docx made of a document.xml body (the w: namespace only), read with docx_load */
 static Doc *mini(const char *body)
@@ -504,8 +506,29 @@ static void word_count_extra(void)
   doc_free(d);
 }
 
+/* WordCraft #4852: a run marked w:cs is bold and italic only by w:bCs and w:iCs */
+static void cs_bold(void)
+{
+  Doc *d = mini("<w:p><w:r><w:rPr><w:b/><w:i/><w:cs/></w:rPr><w:t>plain</w:t></w:r><w:r><w:rPr><w:b/><w:bCs/><w:cs/></w:rPr><w:t>bold</w:t></w:r>"
+                "<w:r><w:rPr><w:b/><w:rtl/></w:rPr><w:t>rtl</w:t></w:r></w:p>");
+  CharFmt a, b, c;
+  unsigned lost;
+  Doc *e;
+  if (!d) { ok("sync cs: read", 0); return; }
+  a = *para_fmt_at(d->p[0], 0); b = *para_fmt_at(d->p[0], 5); c = *para_fmt_at(d->p[0], 9);
+  intl_look(d, &a, SCR_CS); intl_look(d, &b, SCR_CS); intl_look(d, &c, SCR_CS);
+  ok("sync cs: w:b and w:i alone don't make w:cs text bold or italic (WordCraft #4852)", !(a.flags & (CF_BOLD | CF_ITALIC)));
+  ok("sync cs: w:bCs does, doubled or not", (b.flags & CF_BOLD) != 0);
+  ok("sync cs: right-to-left text without w:cs still borrows w:b", (c.flags & CF_BOLD) != 0);
+  e = docx_again(d, &lost);
+  if (e) { a = *para_fmt_at(e->p[0], 0); b = *para_fmt_at(e->p[0], 5); intl_look(e, &a, SCR_CS); intl_look(e, &b, SCR_CS); }
+  ok("sync cs: the same after a save", e && !(a.flags & CF_BOLD) && (b.flags & CF_BOLD));
+  doc_free(e); doc_free(d);
+}
+
 void test_wpsync(void)
 {
+  cs_bold();
   word_count_extra();
   pct_widths();
   style_resets();

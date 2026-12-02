@@ -27,6 +27,9 @@ static int num_attr(Xml *x, const char *name, long *out)
 static const char *const ems[EM_N] = { "none", "dot", "comma", "circle", "underDot" };
 static const char *const brks[EB_N] = { "none", "round", "square", "angle", "curly" };
 
+/* (a doubled w:bCs / w:iCs met in the rPr being read into dbl_cf: CS_OWN and CS_ bits) */
+static const CharFmt *dbl_cf;
+static u8 dbl_bits;
 int wp27_read_rpr(Xml *x, Doc *d, unsigned *set, CharFmt *cf)
 {
   const char *n = x->name, *v = xml_attr(x, "val");
@@ -42,13 +45,30 @@ int wp27_read_rpr(Xml *x, Doc *d, unsigned *set, CharFmt *cf)
     return 0;
   }
   if (!strcmp(n, "rtl")) { *set |= CM_CS; cf->intl_mask |= IM_RTL; cf->rtl = (u8)on_off(x); return 1; }
-  if (!strcmp(n, "cs")) { *set |= CM_CS; cf->intl_mask |= IM_CSFL; if (on_off(x)) cf->cs |= CS_ALL; else cf->cs &= (u8)~CS_ALL; return 1; }
+  if (!strcmp(n, "cs")) {
+    *set |= CM_CS; cf->intl_mask |= IM_CSFL;
+    if (on_off(x)) {
+      cf->cs |= CS_ALL;
+      if (dbl_cf == cf) {                         /* the doubled w:bCs / w:iCs before it count after all */
+        if ((dbl_bits & CS_OWNB) && (*set & CM_BOLD)) cf->cs = (u8)((cf->cs & ~CS_BOLD) | CS_OWNB | (dbl_bits & CS_BOLD));
+        if ((dbl_bits & CS_OWNI) && (*set & CM_ITALIC)) cf->cs = (u8)((cf->cs & ~CS_ITALIC) | CS_OWNI | (dbl_bits & CS_ITALIC));
+      }
+    } else cf->cs &= (u8)~CS_ALL;
+    dbl_cf = NULL; dbl_bits = 0;
+    return 1;
+  }
   if (!strcmp(n, "bCs") || !strcmp(n, "iCs")) {
     int b = n[0] == 'b', on = on_off(x);
     unsigned flag = b ? CF_BOLD : CF_ITALIC;
     u8 own = (u8)(b ? CS_OWNB : CS_OWNI), bit = (u8)(b ? CS_BOLD : CS_ITALIC);
-    /* the same as w:b (w:i) in this rPr: doubled, as Word writes it, not a value of its own */
-    if ((*set & flag) && !!(cf->flags & flag) == on) { cf->cs &= (u8)~(own | bit); return 1; }
+    /* the same as w:b (w:i) in this rPr: doubled, as Word writes it, not a value of its own (unless
+       the rPr goes on to mark the run w:cs: then it is the run's only bold or italic, WordCraft #4852) */
+    if ((*set & flag) && !!(cf->flags & flag) == on) {
+      cf->cs &= (u8)~(own | bit);
+      if (dbl_cf != cf) { dbl_cf = cf; dbl_bits = 0; }
+      dbl_bits |= (u8)(own | (on ? bit : 0));
+      return 1;
+    }
     *set |= CM_CS; cf->intl_mask |= IM_CSFL;
     cf->cs = (u8)((cf->cs & ~bit) | own | (on ? bit : 0));
     return 1;
@@ -106,8 +126,8 @@ void wp27_write_rfonts(Buf *b, Doc *d, const CharFmt *f, const CharFmt *base, un
 }
 void wp27_write_bi(Buf *b, const CharFmt *f, unsigned diff)
 {
-  int cb = f->cs & CS_OWNB ? (f->cs & CS_BOLD) != 0 : (f->flags & CF_BOLD) != 0;
-  int ci = f->cs & CS_OWNI ? (f->cs & CS_ITALIC) != 0 : (f->flags & CF_ITALIC) != 0;
+  int cb = f->cs & CS_OWNB ? (f->cs & CS_BOLD) != 0 : (f->cs & CS_ALL) ? 0 : (f->flags & CF_BOLD) != 0;
+  int ci = f->cs & CS_OWNI ? (f->cs & CS_ITALIC) != 0 : (f->cs & CS_ALL) ? 0 : (f->flags & CF_ITALIC) != 0;
   if (diff & CM_BOLD) buf_adds(b, f->flags & CF_BOLD ? "<w:b/>" : "<w:b w:val=\"0\"/>");
   if ((diff & CM_BOLD) || ((diff & CM_CS) && (f->cs & CS_OWNB))) buf_adds(b, cb ? "<w:bCs/>" : "<w:bCs w:val=\"0\"/>");
   if (diff & CM_ITALIC) buf_adds(b, f->flags & CF_ITALIC ? "<w:i/>" : "<w:i w:val=\"0\"/>");
