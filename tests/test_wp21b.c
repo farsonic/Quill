@@ -363,9 +363,36 @@ static void paste_nested(void)
   doc_free(d);
 }
 
+/* (WordCraft sync 2026-12, #11536) a new table's cells take the font and size set at the caret */
+static void table_caret_font(void)
+{
+  Doc *d = doc_new(), *e;
+  Pos c = P(0, 0);
+  CharFmt f;
+  int cour;
+  doc_insert(d, &c, "Text", 4, NULL);
+  f = d->p[0]->r[0].f;
+  cour = doc_font(d, "Courier New");
+  f.font = (u8)cour; f.size = 30;
+  doc_format(d, P(0, 0), P(0, 4), CM_FONT | CM_SIZE, &f);
+  c = P(0, 4);
+  ok("table caret font: inserted", tbl_insert(d, &c, 1, 2, 8000) && d->np >= 3 && in_table(&d->p[1]->pf));
+  ok("table caret font: the cells in the caret's font and size", d->p[1]->r[0].f.font == cour && d->p[1]->r[0].f.size == 30 && d->p[2]->r[0].f.size == 30);
+  e = docx_again(d, NULL);
+  ok("table caret font: kept through .docx", e && e->np >= 3 && !strcmp(e->fonts[e->p[1]->r[0].f.font], "Courier New") && e->p[1]->r[0].f.size == 30);
+  doc_free(e); doc_free(d);
+  /* the style's own font: nothing of the caret's */
+  d = doc_new(); c = P(0, 0);
+  doc_insert(d, &c, "Text", 4, NULL);
+  tbl_insert(d, &c, 1, 1, 8000);
+  ok("table caret font: else the Normal style's", d->np >= 2 && d->p[1]->r[0].f.font == d->styles[0].cf.font && d->p[1]->r[0].f.size == d->styles[0].cf.size);
+  doc_free(d);
+}
+
 void test_wp21b(void)
 {
   paste_nested();
+  table_caret_font();
   word_xml();
   cells_options();
   delete_cells();

@@ -1614,6 +1614,7 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
   buf_adds(&p.o, "<</Type /Catalog /Pages 2 0 R");
   if (outl) buf_printf(&p.o, " /Outlines %lu 0 R /PageMode /UseOutlines", (unsigned long)outl);
   if (names) buf_printf(&p.o, " /Names <</Dests %lu 0 R>>", (unsigned long)names);
+  if (d->title[0]) buf_adds(&p.o, " /ViewerPreferences <</DisplayDocTitle true>>");   /* (WordCraft #6465: viewers show the title, not the file name) */
   buf_adds(&p.o, ">>\nendobj\n");
   obj_start(&p, 2);
   buf_adds(&p.o, "<</Type /Pages /Kids [");

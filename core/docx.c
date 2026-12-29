@@ -6433,14 +6433,38 @@ u8 *txt_save_enc(Doc *d, int enc, size_t *len)
   char *t = doc_text(d, doc_start(d), doc_end_pos(d), &n);
   if (!t) return NULL;
   {
-    u32 i, o = 0;
+    /* footnotes and endnotes (WordCraft #3272): a [1] where each is referred to, and after the text
+       a [1] line with the note's text */
+    Buf b, notes;
+    u32 i;
+    int nn = 0;
+    memset(&b, 0, sizeof b); memset(&notes, 0, sizeof notes);
     for (i = 0; i < n; i++) {
       if (i + 4 <= n && IS_MATH(t + i)) { i += 3; continue; }     /* WP14a: equations too */
-      if (i + 4 <= n && (IS_PIC(t + i) || IS_MARK(t + i) || IS_NOTE(t + i))) { i += 3; continue; }     /* pictures, notes and comment marks are left out */
+      if (i + 4 <= n && (IS_NOTE(t + i) || IS_ENOTE(t + i))) {
+        int k = note_index(t + i), en = IS_ENOTE(t + i) != 0;
+        const Story *st = en ? (k >= 0 && k < d->nenotes ? &d->enotes[k] : NULL) : (k >= 0 && k < d->nnotes ? &d->notes[k] : NULL);
+        if (st) {
+          char mark[16], *nt = story_paras(st), *q;
+          sprintf(mark, "[%d]", ++nn);
+          buf_adds(&b, mark);
+          buf_adds(&notes, "\n"); buf_adds(&notes, mark); buf_adds(&notes, " ");
+          for (q = nt; q && *q; q++) if (*q == '\v') *q = '\n';
+          buf_adds(&notes, nt ? nt : "");
+          free(nt);
+        }
+        i += 3; continue;
+      }
+      if (i + 4 <= n && (IS_PIC(t + i) || IS_MARK(t + i))) { i += 3; continue; }     /* pictures and comment marks are left out */
       if ((u8)t[i] >= 0xF3 && i + 4 <= n) { i += 3; continue; }      /* (fields' and other marks: private code points) */
-      t[o++] = t[i] == '\v' ? '\n' : t[i];
+      buf_addc(&b, t[i] == '\v' ? '\n' : t[i]);
     }
-    n = o; t[n] = 0;
+    if (nn) { buf_adds(&b, "\n"); if (notes.data) buf_add(&b, notes.data, notes.len); }
+    free(notes.data);
+    free(t);
+    buf_addc(&b, 0);
+    if (b.oom) { free(b.data); return NULL; }
+    t = b.data; n = (u32)b.len - 1;
   }
   switch (enc & 15) {
   case TXT_LATIN1: {

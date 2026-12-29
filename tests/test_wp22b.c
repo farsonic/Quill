@@ -301,8 +301,28 @@ static void lo_notes(void)
   doc_free(e); doc_free(d);
 }
 
+/* (WordCraft sync 2026-12, #3272) plain text keeps footnotes and endnotes: [n] in the text, the notes after it */
+static void text_notes(void)
+{
+  Doc *d = notes_doc(2, 3, 0);
+  size_t n = 0;
+  u8 *t = d ? txt_save(d, 0, &n) : NULL;
+  ok("notes in text: marks and lines", t && strstr((char *)t, "with a few words in it.[1]\n") && strstr((char *)t, "in it.[2]\n") &&
+     strstr((char *)t, "\n[1] Note 1.\n[2] Note 2.") && strlen((char *)t) == n);
+  free(t); doc_free(d);
+  d = notes_doc(1, 1, 1);
+  t = d ? txt_save(d, 0, &n) : NULL;
+  ok("notes in text: endnotes too", t && strstr((char *)t, "it.[1]") && strstr((char *)t, "[1] Note 1."));
+  free(t); doc_free(d);
+  d = notes_doc(2, 0, 0);
+  t = d ? txt_save(d, 0, &n) : NULL;
+  ok("notes in text: none, nothing added", t && !strchr((char *)t, '['));
+  free(t); doc_free(d);
+}
+
 void test_wp22b(void)
 {
+  text_notes();
   labels();
   doc_options();
   sect_options();

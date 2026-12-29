@@ -151,6 +151,21 @@ void test_wp29(void)
   pdf = pdf_export(L, &n);
   st = pdf ? all_streams(pdf, n, &sn) : NULL;
   ok("wp29 pdf: made", pdf && n > 1000 && !memcmp(pdf + n - 6, "%%EOF\n", 6));
+  /* (WordCraft #6465) a titled document asks viewers to show its title; an untitled one doesn't */
+  {
+    int titled = d->title[0] != 0;
+    ok("wp29 pdf: DisplayDocTitle only with a title", pdf && (memmem(pdf, n, "/DisplayDocTitle true", 21) != NULL) == titled);
+    if (!titled) {
+      size_t n2 = 0;
+      u8 *p2;
+      strcpy(d->title, "Navigation");
+      lay_update(L);
+      p2 = pdf_export(L, &n2);
+      ok("wp29 pdf: DisplayDocTitle with a title", p2 && memmem(p2, n2, "/DisplayDocTitle true", 21) && memmem(p2, n2, "/Title", 6));
+      free(p2);
+      d->title[0] = 0;
+    }
+  }
   ok("wp29 pdf: fonts as Type 0 with Identity-H, a ToUnicode CMap and a TrueType subset", pdf && memmem(pdf, n, "/Subtype /Type0", 15) && memmem(pdf, n, "/Encoding /Identity-H", 21) &&
      memmem(pdf, n, "/Subtype /CIDFontType2", 22) && memmem(pdf, n, "/CIDToGIDMap /Identity", 22) && memmem(pdf, n, "/ToUnicode", 10) && memmem(pdf, n, "/FontFile2", 10));
   {

@@ -128,6 +128,7 @@ static int tbl_insert_(Doc *d, Pos *at, int rows, int cols, i32 width)
   u32 idx;
   int r, k, id, ok;
   Cell outer;
+  CharFmt cf;
   /* in a cell: a table nested in it (one level deep) */
   if (rows < 1 || cols < 1 || cols > MAX_COLS || rows > 32767 || at->para >= d->np || is_nested(&d->p[at->para]->pf)) return 0;
   outer = d->p[at->para]->pf.cell;
@@ -148,11 +149,21 @@ static int tbl_insert_(Doc *d, Pos *at, int rows, int cols, i32 width)
   for (k = 0; k < 4; k++) c.bcolor[k] = COLOR_AUTO;
   pf = d->styles[0].pf; pf.style = 0;
   pf.outer = outer;
+  /* (WordCraft #11536) the cells' text in the font and size set at the caret, where they are its own
+     rather than its paragraph style's */
+  cf = d->styles[0].cf;
+  {
+    Para *cp = d->p[at->para];
+    const CharFmt *here = para_fmt_before(cp, at->off);
+    const CharFmt *sty = &d->styles[cp->pf.style < d->nstyles ? cp->pf.style : 0].cf;
+    if (here->font != sty->font || here->thfont != sty->thfont) { cf.font = here->font; cf.thfont = here->thfont; }
+    if (here->size != sty->size) cf.size = here->size;
+  }
   for (r = 0; r < rows; r++)
     for (k = 0; k < cols; k++) {
       c.row = (u16)r; c.col = (u8)k;
       pf.cell = c;
-      pl_add(&l, para_new(&pf, &d->styles[0].cf));
+      pl_add(&l, para_new(&pf, &cf));
     }
   /* a paragraph after it: at the document's end, or in the cell (Word ends a cell with one) */
   if (outer.table ? !(idx < d->np && !is_nested(&d->p[idx]->pf) && same_cell(&d->p[idx]->pf, &d->p[at->para]->pf)) : idx >= d->np) {
