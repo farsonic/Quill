@@ -10,6 +10,7 @@
 #include "refsi.h"
 #include "outline.h"
 #include "toc.h"
+#include "cite.h"
 
 int refs_block_kind(const char *code)
 {
@@ -819,6 +820,24 @@ int refs_update_kind(Doc *d, int kind, Layout *L)
   doc_begin(d, list[0]);
   for (i = nl; i-- > 0 && guard++ < 64;) if (refs_block_update(d, list[i], NULL, L, -1)) n++;
   doc_end(d, list[0]);
+  return n;
+}
+/* see refs.h: tables of figures, indexes, tables of authorities, then bibliographies */
+int refs_update_lists(Doc *d, Layout *(*lay)(Doc *, void *), void *ud)
+{
+  static const int kinds[3] = { BK_TOF, BK_INDEX, BK_TOA };
+  Pos at = doc_start(d), end;
+  int n = 0, k, m;
+  doc_begin(d, at);
+  for (k = 0; k < 3; k++) {
+    m = refs_update_kind(d, kinds[k], lay ? lay(d, ud) : NULL);
+    /* an index or table of authorities a second time: its own pages may have moved its entries' */
+    if (m && kinds[k] != BK_TOF) refs_update_kind(d, kinds[k], lay ? lay(d, ud) : NULL);
+    n += m;
+  }
+  end = doc_end_pos(d);
+  n += cite_update_bibs(d, at, end);
+  doc_end(d, at);
   return n;
 }
 int refs_field_update(Doc *d, Pos st, Pos en, const struct FieldEnv *e)

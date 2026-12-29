@@ -409,6 +409,20 @@ int rv_delete_all_comments(Doc *d)
   doc_end(d, at);
   return any;
 }
+/* (WordCraft #7818) every comment whose thread is resolved, with its replies */
+int rv_delete_resolved_comments(Doc *d)
+{
+  int j, any = 0, *gone;
+  Pos at = doc_start(d);
+  if (!d->ncomments || !(gone = (int *)calloc((size_t)d->ncomments, sizeof(int)))) return 0;
+  /* decided before anything goes, as a reply's thread is found through its parent */
+  for (j = 0; j < d->ncomments; j++) { int r = rv_thread_root(d, j); gone[j] = r >= 0 && r < d->ncomments && d->comments[r].done; }
+  doc_begin(d, at);
+  for (j = 0; j < d->ncomments; j++) if (gone[j]) any |= doc_delete_comment(d, j);
+  doc_end(d, at);
+  free(gone);
+  return any;
+}
 
 /* ------------------------------------------------------------------ */
 /* balloons */

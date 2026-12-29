@@ -303,8 +303,69 @@ static void word_xml(void)
   zip_free(&w);
 }
 
+/* (WordCraft sync 2026-12) Paste as Nested Table: whole rows copied, pasted as a table in a cell */
+static void paste_nested(void)
+{
+  Doc *d = grid_doc(2, 2, 8000), *e;
+  Fragment *f, *g;
+  Pos at, u;
+  u32 np, i, a, b0;
+  int inner = 0, outer_t;
+  /* the whole table copied: its rows are kept; part of a cell's text is not */
+  f = doc_fragment(d, P(1, 0), P(4, d->p[4]->len));
+  g = doc_fragment(d, P(1, 0), P(1, 1));
+  ok("nested paste: whole rows make a table", f && frag_has_table(f));
+  ok("nested paste: a cell's text doesn't", (g && !frag_has_table(g)) || !g);
+  fragment_free(g);
+  /* into cell D (the last), after its text */
+  np = d->np;
+  outer_t = d->p[4]->pf.cell.table;
+  at = P(4, 1);
+  ok("nested paste: pasted into a cell", f && doc_paste_nested(d, &at, f) && d->np == np + 5);
+  for (i = 0; i < d->np; i++) if (is_nested(&d->p[i]->pf)) inner++;
+  a = 5;
+  ok("nested paste: four nested paragraphs in the outer cell", inner == 4 && d->p[a]->pf.outer.table == outer_t && d->p[a]->pf.outer.row == 1 && d->p[a]->pf.outer.col == 1 &&
+     d->p[a]->pf.cell.table != outer_t && !strcmp(d->p[a]->t, "A") && d->p[a + 3]->pf.cell.row == 1 && d->p[a + 3]->pf.cell.col == 1 && !strcmp(d->p[a + 3]->t, "D"));
+  ok("nested paste: the cell's text before and an empty paragraph after", !strcmp(d->p[4]->t, "D") && !is_nested(&d->p[4]->pf) &&
+     d->p[a + 4]->len == 0 && !is_nested(&d->p[a + 4]->pf) && d->p[a + 4]->pf.cell.table == outer_t && at.para == a + 4);
+  {
+    const Table *it = &d->tables[d->p[a]->pf.cell.table - 1];
+    const Table *ot = &d->tables[outer_t - 1];
+    i32 w = 0; int c;
+    for (c = 0; c < it->ncols; c++) w += it->grid[c];
+    ok("nested paste: narrowed to its cell", w <= ot->grid[1]);
+  }
+  {
+    Layout *L = lay_new(d, &fs);
+    u32 k, deep = 0;
+    lay_update(L);
+    for (k = 0; k < L->ncells; k++) if (L->cells[k].depth) deep++;
+    ok("nested paste: laid out as a nested table", deep == 4);
+    lay_free(L);
+  }
+  e = docx_again(d, NULL);
+  inner = 0;
+  for (i = 0; e && i < e->np; i++) if (is_nested(&e->p[i]->pf)) inner++;
+  ok("nested paste: through .docx", e && inner == 4);
+  doc_free(e);
+  u = P(0, 0);
+  ok("nested paste: one undo step", doc_undo(d, &u) && d->np == np && !is_nested(&d->p[5]->pf));
+  /* not inside a nested table; outside tables, a table */
+  at = P(0, 0);
+  b0 = d->np;
+  ok("nested paste: outside a table it pastes a table", doc_paste_nested(d, &at, f) && d->np == b0 + 4 && in_table(&d->p[0]->pf) && !is_nested(&d->p[0]->pf) &&
+     !in_table(&d->p[4]->pf));
+  fragment_free(f);
+  f = doc_fragment(d, P(1, 0), P(1, 1));
+  at = P(5, 0);
+  ok("nested paste: no table rows, nothing", !doc_paste_nested(d, &at, f));
+  fragment_free(f);
+  doc_free(d);
+}
+
 void test_wp21b(void)
 {
+  paste_nested();
   word_xml();
   cells_options();
   delete_cells();

@@ -229,6 +229,49 @@ static void contents_and_figures(void)
   doc_free(d);
 }
 
+/* (WordCraft sync 2026-12) Update Generated Lists: tables of figures (and indexes, authorities,
+   bibliographies) brought up to date in one step, tables of contents left as they are */
+static Layout *gen_L;
+static Layout *relay(Doc *d, void *ud) { lay_free(gen_L); gen_L = laid(d); return gen_L; }
+static int count_style(Doc *d, const char *name)
+{
+  u32 i;
+  int n = 0;
+  for (i = 0; i < d->np; i++) if (!strcmp(d->styles[d->p[i]->pf.style].name, name)) n++;
+  return n;
+}
+static void generated_lists(void)
+{
+  Doc *d = mk("#Alpha\ntext\n\n#Beta\n");
+  Layout *L = laid(d);
+  Pos at = P(2, 0), u;
+  int again, tocs;
+  refs_insert_caption(d, &at, 0, ": One", -1, NULL);
+  at = doc_end_pos(d);
+  refs_block_insert(d, &at, " TOC \\h \\z \\c \"Figure\" ", NULL, L, -1);
+  at = doc_end_pos(d);
+  doc_toc(d, L, &at, &again);
+  tocs = 0; { u32 i; for (i = 0; i < d->np; i++) if (toc_para(d, d->p[i])) tocs++; }
+  /* a second caption and a third heading */
+  at = P((u32)find_para(d, "Beta") + 1, 0);
+  doc_insert(d, &at, "\n", 1, NULL);
+  at = P((u32)find_para(d, "Beta") + 1, 0);
+  refs_insert_caption(d, &at, 0, ": Two", -1, NULL);
+  at = P((u32)find_para(d, "Beta"), 0);
+  doc_insert(d, &at, "Gamma\n", 6, NULL);
+  doc_apply_style(d, (u32)find_para(d, "Gamma"), (u32)find_para(d, "Gamma"), doc_style(d, "Heading1"));
+  ok("generated lists: the table of figures had one entry", count_style(d, "table of figures") == 1);
+  lay_free(L);
+  ok("generated lists: updated", refs_update_lists(d, relay, NULL) >= 1 && count_style(d, "table of figures") == 2);
+  { int n = 0; u32 i; for (i = 0; i < d->np; i++) if (toc_para(d, d->p[i])) n++;
+    ok("generated lists: the table of contents left alone", n == tocs); }
+  u = P(0, 0);
+  ok("generated lists: one undo step", doc_undo(d, &u) && count_style(d, "table of figures") == 1);
+  ok("generated lists: nothing to update", !refs_update_lists(d = (doc_free(d), mk("plain")), NULL, NULL));
+  lay_free(gen_L); gen_L = NULL;
+  doc_free(d);
+}
+
 static void index_tests(void)
 {
   Doc *d = mk("Apples and pears.\nBananas are yellow.\nThe apple tree.\nCherries."), *e;
@@ -577,6 +620,7 @@ void test_wp2(void)
   if (getenv("WP2OUT")) sample(getenv("WP2OUT"));
   captions();
   contents_and_figures();
+  generated_lists();
   index_tests();
   authorities();
   cross_references();

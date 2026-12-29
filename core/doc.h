@@ -720,7 +720,8 @@ int   doc_char_style(Doc *d, Pos a, Pos b, int k);
 int   doc_new_list(Doc *d, int numbered);
 int   doc_add_list(Doc *d, const ListDef *l);    /* returns its number (1-based), 0 if the table is full */
 /* lists ready made: bullets; 1. a. i.; 1) a) i); I. A. 1. a) (1); 1. 1.1. 1.1.1.; and for headings 1 1.1 1.1.1 */
-enum { LP_BULLETS, LP_NUMBERS, LP_PARENS, LP_OUTLINE, LP_LEGAL, LP_HEADINGS, LP_N };
+/* (WordCraft #7015) and for headings 1 1.01 1.01.01 (padded), and statute style 1 1(a) 1(a)(1) 1(a)(1)A 1(a)(1)A(i) */
+enum { LP_BULLETS, LP_NUMBERS, LP_PARENS, LP_OUTLINE, LP_LEGAL, LP_HEADINGS, LP_HEADPAD, LP_STATUTE, LP_N };
 int   doc_list_preset(Doc *d, int preset);       /* a new list of that kind: its number, 0 if none */
 /* paragraphs pa..pb in list (0: out of any list), each keeping its level, indented as its level is */
 int   doc_list_apply(Doc *d, u32 pa, u32 pb, int list);
@@ -757,6 +758,16 @@ void  fragment_free(Fragment *f);               /* NULL is fine */
 const char *fragment_text(const Fragment *f, u32 *n);   /* its text, UTF-8 ("\n" between paragraphs) */
 /* f pasted at *at (moved after it), one undo step; 0 if out of memory */
 int   doc_paste(Doc *d, Pos *at, const Fragment *f, int mode);
+/* (WordCraft #6931) doc_paste puts a space between a sentence's end (. ! ? after a word) and pasted
+   words (1, the default; File > Options > Advanced) */
+extern int doc_paste_spacing;
+/* the fragment holds whole rows of a table (copied from the start of a row to the end of one) */
+int   frag_has_table(const Fragment *f);
+/* Paste as Nested Table (WordCraft's edit.pasteNestedTable): f's table rows pasted at *at as a table of
+   their own: inside the cell at *at (one level deep: not in a nested table), or outside tables as a
+   table. Keeps the source formatting; one undo step, *at after the table. 0 if f holds no table rows,
+   the place won't take one, or out of memory */
+int   doc_paste_nested(Doc *d, Pos *at, const Fragment *f);
 int   doc_add_table(Doc *d, const Table *t);     /* its number for Cell.table, 0 if out of memory */
 /* a table style: its number for Table.tstyle (an existing one with the same id is replaced), 0 if full */
 int   doc_add_tstyle(Doc *d, const TableStyle *s);

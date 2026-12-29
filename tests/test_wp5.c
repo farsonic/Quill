@@ -347,6 +347,26 @@ static void threads(void)
   ok("wp5 delete all comments", rv_delete_all_comments(d) && text_is(d, "Some text here"));
   doc_free(d);
 }
+/* (WordCraft sync 2026-12, #7818) Delete All Resolved Comments: resolved threads go with their
+   replies, open ones stay; one undo step */
+static void delete_resolved(void)
+{
+  Doc *d = doc_new();
+  Pos a = P(0, 0);
+  int k1, k2, r1, r2;
+  doc_insert(d, &a, "One two three four", 18, NULL);
+  k1 = doc_comment(d, P(0, 0), P(0, 3), "First", "Ann", "A", "2026-12-01T10:00:00Z");
+  r1 = rv_reply(d, k1, "Done.", "Bob", "B", "2026-12-01T11:00:00Z");
+  k2 = doc_comment(d, P(0, d->p[0]->len - 4), P(0, d->p[0]->len), "Second", "Ann", "A", "2026-12-01T12:00:00Z");
+  r2 = rv_reply(d, k2, "Not yet.", "Bob", "B", "2026-12-01T13:00:00Z");
+  ok("wp5 resolved: none to delete", !rv_delete_resolved_comments(d) && rv_comment_live(d, k1) && rv_comment_live(d, k2));
+  rv_set_done(d, r1, 1);
+  ok("wp5 resolved: the resolved thread goes, replies too", rv_delete_resolved_comments(d) && !rv_comment_live(d, k1) && !rv_comment_live(d, r1) &&
+     rv_comment_live(d, k2) && rv_comment_live(d, r2) && d->p[0]->len == 18 + 16);
+  doc_undo(d, &a);
+  ok("wp5 resolved: undone in one step", rv_comment_live(d, k1) && rv_comment_live(d, r1) && rv_comment_live(d, k2));
+  doc_free(d);
+}
 
 /* Display for Review and Show Markup as the layout shows them */
 static const Box *box_at(Layout *L, u32 pi, u32 off)
@@ -471,6 +491,7 @@ void test_wp5(void)
   docx_roundtrip();
   tracking();
   threads();
+  delete_resolved();
   display();
   options();
 }

@@ -114,6 +114,10 @@ int  refs_block_remove(Doc *d, Pos st);
 int  refs_update_kind(Doc *d, int kind, struct Layout *L);
 /* the leader the block field's entries use now (LEAD_), -1 if it has none */
 int  refs_block_leader(Doc *d, Pos st, Pos en);
+/* (WordCraft's Update Generated Lists) every table of figures, index, table of authorities and
+   bibliography brought up to date, not tables of contents; lay (NULL: none) lays d out afresh for the
+   page numbers before each kind. One undo step; how many were remade */
+int  refs_update_lists(Doc *d, struct Layout *(*lay)(Doc *, void *), void *ud);
 /* for field.c: a block field in the body updated by Update Fields */
 int  refs_field_update(Doc *d, Pos st, Pos en, const struct FieldEnv *e);
 /* for layout.c: field k is an entry mark with no result (XE, TC, TA) shown as its code with the marks */

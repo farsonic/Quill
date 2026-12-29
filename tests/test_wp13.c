@@ -9,6 +9,8 @@
 #include "../core/zip.h"
 #include "../core/keep.h"
 #include "../core/proflang.h"
+#include "../core/normal.h"
+#include "../core/pages.h"
 
 static char *part13(const u8 *data, size_t n, const char *name, size_t *len)
 {
@@ -263,8 +265,78 @@ static void style_x(void)
   doc_free(d);
 }
 
+/* (WordCraft sync 2026-12, #4237) Set As Default and the Normal template */
+static void normal_template(void)
+{
+  const char *path = "/tmp/quill_wp13_normal.dotx";
+  Doc *d = doc_new(), *t, *n;
+  CharFmt cf;
+  ParaFmt pf;
+  PageSetup pg;
+  Pos at;
+  int k, h1, nu;
+  normal_reset(path);
+  ok("normal: none means built-in", normal_read(path) == NULL);
+  /* this document only: defaults and Normal change, headings keep their own font, text follows */
+  at = doc_start(d);
+  doc_insert(d, &at, "Body", 4, NULL);
+  k = doc_style(d, "Normal"); h1 = doc_style(d, "Heading1");
+  memset(&cf, 0, sizeof cf);
+  cf.font = (u8)doc_font(d, "Courier New"); cf.size = 30;
+  nu = d->undo ? 1 : 0;
+  ok("normal: font for this document", doc_default_char(d, &cf, CM_FONT | CM_SIZE, NULL) &&
+     !strcmp(d->fonts[d->defcf.font], "Courier New") && d->defcf.size == 30 &&
+     !strcmp(d->fonts[d->styles[k].cf.font], "Courier New") && d->styles[k].cf.size == 30 &&
+     strcmp(d->fonts[d->styles[h1].cf.font], "Courier New") != 0 &&
+     d->p[0]->r[0].f.size == 30);
+  ok("normal: one undo step", nu && doc_undo(d, &at) && d->styles[k].cf.size != 30 && d->p[0]->r[0].f.size != 30);
+  memset(&pf, 0, sizeof pf);
+  pf.after = 300; pf.align = AL_JUSTIFY; pf.list = 3;
+  ok("normal: paragraph for this document", doc_default_para(d, &pf, PM_SPACING | PM_ALIGN | PM_LIST) &&
+     d->styles[k].pf.after == 300 && d->styles[k].pf.align == AL_JUSTIFY && d->defpf.after == 300 && d->styles[k].pf.list == 0 && d->p[0]->pf.after == 300);
+  /* all new documents: the template made from the built-in formatting, changed, saved */
+  t = normal_edit(path);
+  ok("normal: edit starts from the built-in look", t && t->np >= 1 && doc_style(t, "Normal") >= 0);
+  ok("normal: font from another document", t && doc_default_char(t, &cf, CM_FONT | CM_SIZE, d) &&
+     !strcmp(t->fonts[t->styles[doc_style(t, "Normal")].cf.font], "Courier New"));
+  ok("normal: paragraph into the template", t && doc_default_para(t, &pf, PM_SPACING));
+  pg = t->page; pg.width = 12240; pg.height = 15840; pg.left = pg.right = 720;
+  if (t) doc_default_page(t, &pg, MP_MIRROR, 0);
+  {
+    Style hs = d->styles[h1];
+    const char *names[1];
+    names[0] = d->styles[h1].name;
+    hs.ocf.size = 40; hs.cmask |= CM_SIZE;
+    ok("normal: a style into the template (New documents based on this template)", t && doc_set_style(d, h1, &hs) >= 0 &&
+       doc_copy_styles(t, d, names, 1) == 1 && t->styles[doc_style(t, "Heading1")].cf.size == 40);
+  }
+  ok("normal: written", t && normal_write(t, path));
+  doc_free(t);
+  /* a new blank document from it */
+  n = normal_read(path);
+  ok("normal: read as a new document", n && n->tplkind == TK_DOC && !n->dirty && !n->attached);
+  if (n) {
+    int nk = doc_style(n, "Normal");
+    ok("normal: its font and spacing", nk >= 0 && !strcmp(n->fonts[n->styles[nk].cf.font], "Courier New") && n->styles[nk].cf.size == 30 &&
+       n->styles[nk].pf.after == 300 && n->p[0]->r[0].f.size == 30);
+    ok("normal: its page", n->page.width == 12240 && n->page.left == 720 && pages_multi(n) == MP_MIRROR);
+    ok("normal: the style set as default, others as built in", doc_style(n, "Heading1") >= 0 && n->styles[doc_style(n, "Heading1")].cf.size == 40 &&
+       doc_style(n, "Title") >= 0 && n->styles[doc_style(n, "Title")].cf.size == 52);
+  }
+  doc_free(n);
+  /* a damaged file: the built-in formatting, and edit starts afresh */
+  { FILE *f = fopen(path, "wb"); if (f) { fputs("not a template", f); fclose(f); } }
+  ok("normal: damaged means built-in", normal_read(path) == NULL);
+  t = normal_edit(path);
+  ok("normal: damaged one replaced", t && normal_write(t, path) && (n = normal_read(path)) != NULL);
+  doc_free(t); doc_free(n);
+  ok("normal: reset", normal_reset(path) && normal_read(path) == NULL && normal_reset(path));
+  doc_free(d);
+}
+
 void test_wp13(void)
 {
+  normal_template();
   colours();
   read_word();
   refs();

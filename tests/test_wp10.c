@@ -242,8 +242,63 @@ static void paratools(void)
   }
 }
 
+/* (WordCraft sync 2026-12, #6931) paste spacing: a word pasted after a sentence's end gets its space */
+static int paste_into(const char *text, u32 off, const char *what, const char *want)
+{
+  Doc *d = doc_new(), *s = doc_new();
+  Pos a = P(0, 0), b;
+  Fragment *f;
+  int r;
+  doc_insert(d, &a, text, (u32)strlen(text), NULL);
+  b = P(0, 0); doc_insert(s, &b, what, (u32)strlen(what), NULL);
+  f = doc_fragment(s, P(0, 0), b);
+  a = P(0, off);
+  r = f && doc_paste(d, &a, f, PASTE_KEEP) && text_is(d, want);
+  fragment_free(f); doc_free(s); doc_free(d);
+  return r;
+}
+static void paste_spacing(void)
+{
+  ok("paste spacing: after a full stop", paste_into("One.", 4, "Two", "One. Two"));
+  ok("paste spacing: after ? and a closing bracket", paste_into("(One)?", 6, "Two", "(One)? Two"));
+  ok("paste spacing: not after a comma", paste_into("One,", 4, "two", "One,two"));
+  ok("paste spacing: not before digits", paste_into("3.", 2, "14", "3.14"));
+  ok("paste spacing: not inside a word", paste_into("e.g", 2, "x", "e.xg"));
+  ok("paste spacing: not after an ellipsis alone", paste_into("...", 3, "Two", "...Two"));
+  ok("paste spacing: not before Chinese", paste_into("One.", 4, "\xe4\xb8\x96", "One.\xe4\xb8\x96"));
+  doc_paste_spacing = 0;
+  ok("paste spacing: off", paste_into("One.", 4, "Two", "One.Two"));
+  doc_paste_spacing = 1;
+}
+
+/* (WordCraft sync 2026-12, #7015) heading numbering: padded decimal and statute style */
+static int heading_labels(int preset, const char *want)
+{
+  Doc *d = doc_new(), *e;
+  Pos a = P(0, 0);
+  static const char *const st[4] = { "Heading1", "Heading2", "Heading2", "Heading3" };
+  char got[200] = "", got2[200] = "";
+  Layout *L;
+  u32 i;
+  int r;
+  doc_insert(d, &a, "A\nB\nC\nD", 7, NULL);
+  for (i = 0; i < 4; i++) doc_apply_style(d, i, i, doc_style(d, st[i]));
+  r = doc_heading_numbering(d, preset);
+  L = lay_new(d, &fs); lay_update(L);
+  for (i = 0; i < 4; i++) { strcat(got, L->pl[i].label); strcat(got, " "); }
+  lay_free(L);
+  e = docx_again(d, NULL);
+  if (e) { L = lay_new(e, &fs); lay_update(L); for (i = 0; i < 4 && i < e->np; i++) { strcat(got2, L->pl[i].label); strcat(got2, " "); } lay_free(L); }
+  if (strcmp(got, want) || strcmp(got2, want)) printf("  labels \"%s\", after .docx \"%s\", not \"%s\"\n", got, got2, want);
+  doc_free(e); doc_free(d);
+  return r && !strcmp(got, want) && !strcmp(got2, want);
+}
+
 void test_wp10(void)
 {
+  paste_spacing();
+  ok("heading numbering: padded 1 1.01 1.01.01", heading_labels(LP_HEADPAD, "1 1.01 1.02 1.02.01 "));
+  ok("heading numbering: statute 1 1(a) 1(a)(1)", heading_labels(LP_STATUTE, "1 1(a) 1(b) 1(b)(1) "));
   paratools();
   sorting();
   distributed();

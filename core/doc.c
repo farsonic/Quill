@@ -1730,6 +1730,22 @@ int doc_list_preset(Doc *d, int preset)
       if (preset == LP_LEGAL) { v->left = 360 + 432 * k; v->hanging = 360 + 72 * k; }
       else { v->left = 432 + 144 * k; v->hanging = 432 + 144 * k; }
       break;
+    case LP_HEADPAD:
+      /* 1 1.01 1.01.01: the lower levels' numbers two digits wide */
+      v->fmt = k ? NF_DECIMAL_ZERO : NF_DECIMAL;
+      v->text[0] = 0;
+      for (j = 0; j <= k; j++) sprintf(v->text + strlen(v->text), j < k ? "%%%d." : "%%%d", j + 1);
+      v->left = 432 + 216 * k; v->hanging = 432 + 216 * k;
+      break;
+    case LP_STATUTE: {
+      /* 1 1(a) 1(a)(1) 1(a)(1)A 1(a)(1)A(i) ...: each level's number after its parents', letters A in
+         capitals bare, the others in brackets */
+      static const u8 sf[9] = { NF_DECIMAL, NF_LOWER_LETTER, NF_DECIMAL, NF_UPPER_LETTER, NF_LOWER_ROMAN, NF_DECIMAL, NF_LOWER_LETTER, NF_DECIMAL, NF_UPPER_LETTER };
+      v->fmt = sf[k];
+      v->text[0] = 0;
+      for (j = 0; j <= k; j++) sprintf(v->text + strlen(v->text), j == 0 || sf[j] == NF_UPPER_LETTER ? "%%%d" : "(%%%d)", j + 1);
+      v->left = 432 + 288 * k; v->hanging = 432 + 288 * k;
+      break; }
     }
   }
   return doc_add_list(d, &l);
@@ -1983,6 +1999,9 @@ struct Fragment {
   char *text; u32 ntext;
   char **links; int nlinks;  /* the source's link targets (CharFmt.link numbers point into them) */
   struct MathEq **maths; int *mathfrom; int nmaths;   /* WP14a: equations copied, and their indexes in the source */
+  /* whole rows of tables copied (Paste as Nested Table): per paragraph its cell in the source's
+     outermost table, table numbering tbls (+ 1, row 0 the first row copied; table 0: not kept) */
+  Cell *cells; Table *tbls; int ntbls;
 };
 /* a fragment and all its copies freed; NULL is fine */
 void fragment_free(Fragment *f)
@@ -2000,12 +2019,53 @@ void fragment_free(Fragment *f)
   free(f->links);
   for (k = 0; k < f->nmaths; k++) math_free(f->maths[k]);     /* WP14a */
   free(f->maths); free(f->mathfrom);
+  free(f->cells); free(f->tbls);
   free(f);
 }
 /* see doc.h; the fragment owns it, *n its length */
 const char *fragment_text(const Fragment *f, u32 *n) { *n = f->ntext; return f->text; }
 /* where the fragment keeps its copy of the source's picture k, or -1 */
 static int frag_has_img(const Fragment *f, int k) { int i; for (i = 0; i < f->nimgs; i++) if (f->imgfrom[i] == k) return i; return -1; }
+/* the tables whose paragraphs a..b covers in whole rows (from the start of a row's first paragraph
+   to the end of a row's last): their cells kept in f->cells (in the outermost table: a table nested
+   in one of their cells comes as its cell's paragraphs), each such table copied once. 0 if out of
+   memory */
+static int same_row(const Cell *x, const Cell *y) { return x->table == y->table && x->row == y->row; }
+static int frag_tables(Doc *d, Fragment *f, Pos a, Pos b)
+{
+  u32 i = 0, j, k;
+  while (i < f->np) {
+    const Cell *c = top_cell(&d->p[a.para + i]->pf);
+    u32 first = a.para + i, last;
+    u16 row0;
+    int ok;
+    Table *nt;
+    if (!c->table || c->table > (u16)d->ntables) { i++; continue; }
+    for (j = i + 1; j < f->np && top_cell(&d->p[a.para + j]->pf)->table == c->table; j++) ;
+    last = a.para + j - 1;
+    /* whole rows: from a row's start to a row's end, all of each paragraph */
+    ok = (i > 0 || a.off == 0) && (j < f->np || b.off >= d->p[last]->len);
+    if (ok && first > 0 && same_row(top_cell(&d->p[first - 1]->pf), c)) ok = 0;
+    if (ok && last + 1 < d->np && same_row(top_cell(&d->p[last + 1]->pf), top_cell(&d->p[last]->pf))) ok = 0;
+    if (ok) {
+      if (!f->cells && !(f->cells = (Cell *)calloc(f->np, sizeof(Cell)))) return 0;
+      if (!(nt = (Table *)realloc(f->tbls, (size_t)(f->ntbls + 1) * sizeof(Table)))) return 0;
+      f->tbls = nt;
+      f->tbls[f->ntbls] = d->tables[c->table - 1];
+      f->ntbls++;
+      row0 = c->row;
+      for (k = i; k < j; k++) {
+        Cell *o = &f->cells[k];
+        *o = *top_cell(&d->p[a.para + k]->pf);
+        o->table = (u16)f->ntbls;
+        o->row = (u16)(o->row - row0);
+        if (o->row == 0 && o->vmerge == VM_CONT) o->vmerge = VM_NONE;   /* (its merge's start stayed behind) */
+      }
+    }
+    i = j;
+  }
+  return 1;
+}
 /* see doc.h. The paragraphs are copied without their table cells and section breaks; the fonts,
    styles and lists are copied whole, each picture referred to once (its data too, so it outlives
    its document), and the plain text kept as well */
@@ -2076,6 +2136,7 @@ Fragment *doc_fragment(Doc *d, Pos a, Pos b)
     memcpy(f->lists, d->lists, d->nlists * sizeof(ListDef)); f->nlists = d->nlists;
   }
   if (!(f->text = doc_text(d, a, b, &f->ntext))) goto oom;
+  if (!frag_tables(d, f, a, b)) goto oom;
   if (d->nlinks) {
     int k;
     if (!(f->links = (char **)calloc((size_t)d->nlinks, sizeof(char *)))) goto oom;
@@ -2165,6 +2226,79 @@ static int paste_runs(Doc *d, Para *q, const Fragment *f, const Para *s, const C
   }
   return 1;
 }
+/* a pasted paragraph's own formatting, kept: from another document, its style found again by id
+   and its list added anew (listmap: the fragment's lists already added, -1 not yet) */
+static ParaFmt paste_keep_pf(Doc *d, const Fragment *f, const Para *s, int same, int *listmap)
+{
+  ParaFmt pf = s->pf;
+  if (!same) {
+    int st = s->pf.style < f->nstyles ? doc_style(d, f->styles[s->pf.style].id) : 0;
+    pf.style = (u8)(st >= 0 && d->styles[st].type == ST_PARA ? st : 0);
+    if (pf.list && pf.list <= f->nlists) {
+      if (listmap[pf.list - 1] < 0) { ListDef l = f->lists[pf.list - 1]; l.id = (u16)next_list_id(d); listmap[pf.list - 1] = doc_add_list(d, &l); }
+      pf.list = (u16)(listmap[pf.list - 1] > 0 ? listmap[pf.list - 1] : 0);
+    } else pf.list = 0;
+  }
+  return pf;
+}
+/* dp's text before off appended to q with its formatting; 0 if out of memory */
+static int paste_before(Para *q, const Para *dp, u32 off)
+{
+  u32 r, pos = 0;
+  int ok = 1;
+  for (r = 0; r < dp->nr && ok; r++) {
+    u32 re = dp->r[r].end < off ? dp->r[r].end : off;
+    if (re > pos) ok = para_append(q, dp->t + pos, re - pos, &dp->r[r].f);
+    pos = dp->r[r].end;
+    if (pos >= off) break;
+  }
+  return ok;
+}
+/* dp's text from off on appended to q */
+static int paste_after(Para *q, const Para *dp, u32 off)
+{
+  u32 r, pos = 0;
+  int ok = 1;
+  for (r = 0; r < dp->nr && ok; r++) {
+    u32 rs = pos > off ? pos : off;
+    if (dp->r[r].end > rs) ok = para_append(q, dp->t + rs, dp->r[r].end - rs, &dp->r[r].f);
+    pos = dp->r[r].end;
+  }
+  return ok;
+}
+/* (WordCraft #6931) paste spacing: words pasted right after a sentence's end (a word, or a closing
+   bracket or quote, then . ! or ?) get the space it lacks, unless the caret is inside a word. Not
+   before digits or symbols, nor before scripts written without spaces (Thai, Chinese, Japanese) */
+int doc_paste_spacing = 1;
+static int paste_letter(const u8 *t, u32 n)
+{
+  u32 cp = 0;
+  if (!n) return 0;
+  if (t[0] < 0x80) return (t[0] >= 'A' && t[0] <= 'Z') || (t[0] >= 'a' && t[0] <= 'z');
+  if ((t[0] & 0xE0) == 0xC0 && n >= 2) cp = ((u32)(t[0] & 0x1F) << 6) | (t[1] & 0x3F);
+  else return 0;                                 /* (three bytes and more: Thai, CJK, symbols) */
+  return (cp >= 0xC0 && cp <= 0x24F && cp != 0xD7 && cp != 0xF7) || (cp >= 0x370 && cp <= 0x52F) || (cp >= 0x590 && cp <= 0x6FF);
+}
+static int word_end(const u8 *t, u32 off)
+{
+  u8 c;
+  if (!off) return 0;
+  c = t[off - 1];
+  if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return 1;
+  if (c == ')' || c == ']' || c == '}' || c == '"' || c == '\'') return 1;
+  if (off >= 3 && t[off - 3] == 0xE2 && t[off - 2] == 0x80 && (c == 0x9D || c == 0x99)) return 1;   /* ” ’ */
+  return c >= 0x80 && c < 0xC0 && off >= 2 && (t[off - 2] & 0xE0) == 0xC0;   /* a two-byte letter */
+}
+static int paste_wants_space(const Para *dp, u32 off, const Fragment *f)
+{
+  const u8 *t = (const u8 *)dp->t;
+  u8 p;
+  if (!doc_paste_spacing || !off || off > dp->len || !f->ntext || !paste_letter((const u8 *)f->text, f->ntext)) return 0;
+  p = t[off - 1];
+  if ((p != '.' && p != '!' && p != '?') || !word_end(t, off - 1)) return 0;
+  if (off < dp->len) { u8 c = t[off]; if ((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0xC0) return 0; }
+  return 1;
+}
 /* see doc.h. New paragraphs replace the one pasted into (one doc_replace: one undo step), the
    first starting with the text before the caret and the last ending with the text after it. From
    another document, styles are found again by id, fonts by name, and lists added anew. *at ends
@@ -2195,38 +2329,21 @@ int doc_paste(Doc *d, Pos *at, const Fragment *f, int mode)
     /* the paragraph's formatting: the pasted one's (keeping), except the last, which goes on as the
        paragraph pasted into; in a table cell, in that cell */
     if (mode == PASTE_KEEP && i + 1 < n) {
-      pf = s->pf;
-      if (!same) {
-        int st = s->pf.style < f->nstyles ? doc_style(d, f->styles[s->pf.style].id) : 0;
-        pf.style = (u8)(st >= 0 && d->styles[st].type == ST_PARA ? st : 0);
-        if (pf.list && pf.list <= f->nlists) {
-          if (listmap[pf.list - 1] < 0) { ListDef l = f->lists[pf.list - 1]; l.id = (u16)next_list_id(d); listmap[pf.list - 1] = doc_add_list(d, &l); }
-          pf.list = (u16)(listmap[pf.list - 1] > 0 ? listmap[pf.list - 1] : 0);
-        } else pf.list = 0;
-      }
+      pf = paste_keep_pf(d, f, s, same, listmap);
       pf.cell = dp->pf.cell; pf.outer = dp->pf.outer; pf.sect = 0; pf.dropcap = 0;
     }
     if (!(nw[i] = para_new(&pf, i == 0 ? para_fmt_at(dp, 0) : &dst))) { ok = 0; break; }
     nw[i]->len = 0; nw[i]->t[0] = 0;
-    /* the first takes what came before the caret, the last what came after */
+    /* the first takes what came before the caret (and the space a sentence's end lacks), the last
+       what came after */
     if (i == 0 && off) {
-      u32 r, pos = 0;
-      for (r = 0; r < dp->nr && ok; r++) {
-        u32 re = dp->r[r].end < off ? dp->r[r].end : off;
-        if (re > pos) ok = para_append(nw[i], dp->t + pos, re - pos, &dp->r[r].f);
-        pos = dp->r[r].end;
-        if (pos >= off) break;
-      }
+      ok = paste_before(nw[i], dp, off);
+      if (ok && paste_wants_space(dp, off, f)) ok = para_append(nw[i], " ", 1, &dst);
     }
     if (ok) ok = paste_runs(d, nw[i], f, s, &dst, mode, same, imgmap);
     if (i + 1 == n && ok) {
-      u32 r, pos = 0;
       where.para = at->para + i; where.off = nw[i]->len;
-      for (r = 0; r < dp->nr && ok; r++) {
-        u32 rs = pos > off ? pos : off;
-        if (dp->r[r].end > rs) ok = para_append(nw[i], dp->t + rs, dp->r[r].end - rs, &dp->r[r].f);
-        pos = dp->r[r].end;
-      }
+      ok = paste_after(nw[i], dp, off);
     }
     if (ok) {
       /* an empty paragraph keeps a run giving its formatting */
@@ -2237,6 +2354,96 @@ int doc_paste(Doc *d, Pos *at, const Fragment *f, int mode)
   free(imgmap); free(listmap);
   if (!ok) { for (i = 0; i < n; i++) if (nw[i]) para_free(nw[i]); free(nw); return 0; }
   ok = doc_replace(d, at->para, 1, nw, n, *at);
+  free(nw);
+  if (ok) *at = where;
+  return ok;
+}
+/* see doc.h */
+int frag_has_table(const Fragment *f) { return f && f->ntbls > 0; }
+/* see doc.h. The paragraph pasted into becomes: its text before the caret (when there is any), the
+   fragment's paragraphs (the kept tables' with their cells, the others in the destination's cell),
+   then a paragraph with its text after the caret (a nested table always has one after it in its
+   cell). The tables are new copies, narrowed in proportion to fit the destination cell */
+int doc_paste_nested(Doc *d, Pos *at, const Fragment *f)
+{
+  Para *dp, **nw;
+  u32 i, n, m = 0, off;
+  int same, *imgmap, *listmap, ok = 1, k, *tmap;
+  const Cell *dc;
+  CharFmt dst;
+  Pos where;
+  i32 room = 0;
+  if (!f || !f->np || !f->ntbls) return 0;
+  where = *at = pos_clamp(d, *at);
+  if (!prot_insert_ok(d, *at, "", 0) || !sdt_insert_ok(d, *at)) return 0;
+  dp = d->p[at->para];
+  if (is_nested(&dp->pf) || dp->pf.cell.table > (u16)d->ntables) return 0;   /* (one level of nesting only) */
+  dc = &dp->pf.cell;
+  if (dc->table) {
+    const Table *ot = &d->tables[dc->table - 1];
+    for (k = dc->col; k < dc->col + (dc->span ? dc->span : 1) && k < ot->ncols; k++) room += ot->grid[k];
+    room -= ot->marl + ot->marr;
+    if (room < 720) room = 720;
+  }
+  same = f->serial == d->serial;
+  off = at->off;
+  dst = *para_fmt_before(dp, off);
+  n = f->np + 1 + (off ? 1 : 0);
+  nw = (Para **)calloc(n, sizeof(Para *));
+  imgmap = (int *)malloc((f->nimgs ? f->nimgs : 1) * sizeof(int));
+  listmap = (int *)malloc((f->nlists ? f->nlists : 1) * sizeof(int));
+  tmap = (int *)malloc((size_t)f->ntbls * sizeof(int));
+  if (!nw || !imgmap || !listmap || !tmap) { free(nw); free(imgmap); free(listmap); free(tmap); return 0; }
+  for (k = 0; k < f->nimgs; k++) imgmap[k] = -1;
+  for (k = 0; k < f->nlists; k++) listmap[k] = -1;
+  /* the tables, narrowed to the cell (tables are only ever added to, so a failure later costs nothing) */
+  for (k = 0; k < f->ntbls && ok; k++) {
+    Table t = f->tbls[k];
+    i32 w = 0;
+    int c;
+    for (c = 0; c < t.ncols; c++) w += t.grid[c];
+    if (dc->table && w > room && w > 0) for (c = 0; c < t.ncols; c++) t.grid[c] = (i32)((long long)t.grid[c] * room / w);
+    if (dc->table) { t.indent = 0; t.floating = 0; t.jc = AL_LEFT; }
+    if (!same) t.tstyle = 0;                     /* (table styles stay in their own document) */
+    if (!(tmap[k] = doc_add_table(d, &t))) ok = 0;
+  }
+  /* the text before the caret */
+  if (ok && off) {
+    if (!(nw[m] = para_new(&dp->pf, para_fmt_at(dp, 0)))) ok = 0;
+    else { nw[m]->len = 0; nw[m]->t[0] = 0; ok = paste_before(nw[m], dp, off); if (ok) para_normalise(nw[m]); m++; }
+  }
+  for (i = 0; i < f->np && ok; i++) {
+    const Para *s = f->p[i];
+    ParaFmt pf = paste_keep_pf(d, f, s, same, listmap);
+    pf.sect = 0; pf.dropcap = 0;
+    if (f->cells && f->cells[i].table) {
+      pf.cell = f->cells[i];
+      pf.cell.table = (u16)tmap[f->cells[i].table - 1];
+      if (dc->table) pf.outer = *dc; else memset(&pf.outer, 0, sizeof pf.outer);
+    } else { pf.cell = dp->pf.cell; pf.outer = dp->pf.outer; }
+    if (!(nw[m] = para_new(&pf, &dst))) { ok = 0; break; }
+    nw[m]->len = 0; nw[m]->t[0] = 0;
+    ok = paste_runs(d, nw[m], f, s, &dst, PASTE_KEEP, same, imgmap);
+    if (ok) {
+      if (!nw[m]->len && nw[m]->nr) nw[m]->r[0].f = paste_cf(d, f, para_fmt_at((Para *)s, 0), &dst, PASTE_KEEP, same);
+      para_normalise(nw[m]);
+    }
+    m++;
+  }
+  /* the text after the caret, where the caret goes */
+  if (ok) {
+    if (!(nw[m] = para_new(&dp->pf, para_fmt_at(dp, off)))) ok = 0;
+    else {
+      nw[m]->len = 0; nw[m]->t[0] = 0;
+      ok = paste_after(nw[m], dp, off);
+      if (ok) { if (!nw[m]->len && nw[m]->nr) nw[m]->r[0].f = *para_fmt_at(dp, dp->len); para_normalise(nw[m]); }
+      where.para = at->para + m; where.off = 0;
+      m++;
+    }
+  }
+  free(imgmap); free(listmap); free(tmap);
+  if (!ok) { for (i = 0; i < n; i++) if (nw[i]) para_free(nw[i]); free(nw); return 0; }
+  ok = doc_replace(d, at->para, 1, nw, m, *at);
   free(nw);
   if (ok) *at = where;
   return ok;
