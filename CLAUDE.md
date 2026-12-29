@@ -19,6 +19,11 @@ picking the work up. Read it first, then `NEXT.md` (where work stopped) and `REA
 
 ## Build and test
 
+A fresh machine (or cloud session): `tools/setup-dev.sh` installs every toolchain and tool below into
+`/opt/amiga` and the system (`--os314 ROM ADFDIR [PrismRTG.lha]` also installs AmigaOS 3.1.4 with
+RTG for Copperline and FS-UAE from your own ROM and disks); see `docs/DEVELOPMENT.md`. Those three
+files are the same in Quill, Ledger, Easel, Folio, Dispatch and Cornerstone: change them in all.
+
 Native tests (needs only a C compiler; this is what CI runs, and it must stay green):
 
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
