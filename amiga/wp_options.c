@@ -106,6 +106,8 @@ static const char *const themes[] = { "Light", "Dark", NULL };
 static const char *const sizes[] = { "Normal", "Large", NULL };
 static const char *const units[] = { "Inches", "Centimetres", NULL };
 static const char *langs[UI_NLANG + 1];
+static LONG ps_get(void) { return doc_paste_spacing; }          /* (the WordCraft sync of 2026-12: paste spacing) */
+static void ps_set(LONG v) { doc_paste_spacing = v != 0; }
 static LONG as_get(void) { return wp24_autosave_on(); }
 static void as_set(LONG v) { wp24_autosave_set((int)v); }
 static const WpOption own[] = {
@@ -123,6 +125,10 @@ static const WpOption own[] = {
   { OP_LANGUAGE, OT_CYCLE, "Interface language:", NULL, langs, 0, UI_NLANG - 1, 0, &ui_lang },
   { OP_ADVANCED, OT_HEAD, "Display" },
   { OP_ADVANCED, OT_CYCLE, "Show measurements in units of:", NULL, units, 0, 1, 1, &ui_metric },
+  { OP_ADVANCED, OT_HEAD, "Cut, copy, and paste" },
+  { OP_ADVANCED, OT_CHECK, "Add the missing space when pasting words after a full stop", "pastespace", NULL, 0, 1, 1, NULL, ps_get, ps_set },
+  { OP_ADVANCED, OT_HEAD, "Default formatting" },
+  { OP_ADVANCED, OT_BUTTON, "Reset Default Formatting...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_RESETDEFAULT },
 };
 
 /* ---- the window */

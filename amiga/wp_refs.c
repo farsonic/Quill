@@ -45,7 +45,8 @@ enum {
   ID_RF_INDEX, ID_RF_INDEX_OK, ID_RF_INDEX_UPDATE, ID_RF_AUTOMARK,
   ID_RF_CITE, ID_RF_CITE_ONE, ID_RF_CITE_ALL, ID_RF_CITE_NEXT, ID_RF_CITE_PICK, ID_RF_CITE_CAT,
   ID_RF_TOA, ID_RF_TOA_OK, ID_RF_TOA_UPDATE,
-  ID_RF_UPDATE_HERE                   /* the right button in a table or index: brought up to date */
+  ID_RF_UPDATE_HERE,                  /* the right button in a table or index: brought up to date */
+  ID_RF_GENLISTS                      /* (the WordCraft sync of 2026-12) Update Generated Lists */
 };
 /* the package's state bits: the caret is in a table of contents, figures, authorities or an index */
 enum { ST_INBLOCK = 1 };
@@ -165,6 +166,19 @@ static int update_kind(int kind)
   changed();
   if (!n) DisplayBeep(NULL);
   return n;
+}
+/* Update Generated Lists: every table of figures, index, table of authorities and bibliography */
+static Layout *lists_lay(Doc *d, void *ud) { return paged(); }
+static void update_lists(void)
+{
+  Doc *d = doc();
+  Pos c = wp_caret() ? *wp_caret() : doc_start(d);
+  int n;
+  doc_begin(d, c);
+  n = refs_update_lists(d, lists_lay, NULL);
+  doc_end(d, c);
+  changed();
+  if (!n) DisplayBeep(NULL);
 }
 /* a block field with code: the one there of the kind (its code changed when different: the same arg
    for TOF), or a new one at the caret */
@@ -932,6 +946,7 @@ int wp2_command(ULONG id, LONG value)
   case ID_RF_TOF: f_open(); return WPR_KEEPFOCUS;
   case ID_RF_TOF_OK: if (fwin) f_ok(); return WPR_DONE;
   case ID_RF_TOF_UPDATE: update_kind(BK_TOF); return WPR_DONE;
+  case ID_RF_GENLISTS: update_lists(); return WPR_DONE;
   case ID_RF_MARK: m_open(); return WPR_KEEPFOCUS;
   case ID_RF_MARK_ONE: if (mwin) m_mark(0); return WPR_KEEPFOCUS;
   case ID_RF_MARK_ALL: if (mwin) m_mark(1); return WPR_KEEPFOCUS;
@@ -997,7 +1012,7 @@ int wp2_command(ULONG id, LONG value)
 static const Item cap_items[] = {
   { K_BUTTON, S_LARGE, 0, 0, "Insert Caption", ID_RF_CAPTION, 0, 0, 0, 0, "A numbered caption for a picture, table or equation", NULL, ICON_CAPTION },
   { K_BUTTON, S_SMALL, 0, 0, "Table of Figures", ID_RF_TOF, 0, 0, F_NEWCOL, 0, "A list of the captions of one label with their pages", NULL, ICON_TOF },
-  { K_BUTTON, S_SMALL, IC_UPDATE, 0, "Update Table", ID_RF_TOF_UPDATE, 0, 0, 0, 0, "Bring the tables of figures up to date" },
+  { K_BUTTON, S_SMALL, IC_UPDATE, 0, "Update Generated Lists", ID_RF_GENLISTS, 0, 0, 0, 0, "Tables of figures, indexes, tables of authorities and bibliographies brought up to date (not tables of contents)" },
   { K_BUTTON, S_SMALL, 0, 0, "Cross-reference", ID_RF_XREF, 0, 0, 0, 0, "A reference to a heading, caption, note, numbered paragraph or bookmark", NULL, ICON_XREF } };
 static const Item idx_items[] = {
   { K_BUTTON, S_LARGE, 0, 0, "Mark Entry", ID_RF_MARK, 0, 0, 0, 0, "The selected text marked for the index (Alt-Shift-X)", NULL, ICON_MARK },
@@ -1019,6 +1034,7 @@ static const WpMenu menus[] = {
   { WM_INSERT, { NM_SUB, (STRPTR)"AutoCaption...", 0, 0, 0, (APTR)ID_RF_AUTOCAP } },
   { WM_INSERT, { NM_SUB, (STRPTR)"Table of Figures...", 0, 0, 0, (APTR)ID_RF_TOF } },
   { WM_INSERT, { NM_SUB, (STRPTR)"Update Table of Figures", 0, 0, 0, (APTR)ID_RF_TOF_UPDATE } },
+  { WM_INSERT, { NM_SUB, (STRPTR)"Update Generated Lists", 0, 0, 0, (APTR)ID_RF_GENLISTS } },
   { WM_INSERT, { NM_SUB, (STRPTR)"Custom Table of Contents...", 0, 0, 0, (APTR)ID_RF_CUSTOMTOC } },
   { WM_INSERT, { NM_SUB, NM_BARLABEL, 0, 0, 0, 0 } },
   { WM_INSERT, { NM_SUB, (STRPTR)"Mark Entry...", 0, 0, 0, (APTR)ID_RF_MARK } },

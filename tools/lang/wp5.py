@@ -110,4 +110,7 @@ W = [
 ("Text effects", "Texteffekte", "Effets de texte", "Efectos de texto", "Effetti testo"),
 ("Underline color", "Unterstreichungsfarbe", "Couleur de soulignement", "Color de subrayado", "Colore sottolineatura"),
 ("Drop cap", "Initiale", "Lettrine", "Letra capital", "Capolettera"),
+# ---- the WordCraft sync of 2026-12
+("No comment in the document is resolved.", "Kein Kommentar im Dokument ist gelöst.", "Aucun commentaire du document n'est résolu.", "Ningún comentario del documento está resuelto.", "Nessun commento del documento è risolto."),
+("Delete every resolved comment and its replies?", "Alle gelösten Kommentare mit ihren Antworten löschen?", "Supprimer tous les commentaires résolus et leurs réponses ?", "¿Eliminar todos los comentarios resueltos y sus respuestas?", "Eliminare tutti i commenti risolti e le loro risposte?"),
 ]

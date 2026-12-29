@@ -3080,13 +3080,15 @@ static void paste_as(struct Data *d, int mode)
   long n, i, o = 0;
   char *t = clip_read(&n), *u;
   if (!t) { DisplayBeep(NULL); return; }
+  if (mode == 3 && (!frag_current(d, t, n) || !frag_has_table(d->frag))) { DisplayBeep(NULL); free(t); return; }   /* (Paste as Nested Table: copied table rows only) */
   if (frag_current(d, t, n)) {
     /* copied here: with its formatting (one undo step with deleting the selection) */
     Pos at;
     doc_begin(d->doc, d->caret);
     if (has_sel(d)) delete_sel(d);
     at = d->caret;
-    if (doc_paste(d->doc, &at, d->frag, mode)) { d->caret = d->anchor = at; }
+    if (mode == 3 ? doc_paste_nested(d->doc, &at, d->frag) : doc_paste(d->doc, &at, d->frag, mode)) { d->caret = d->anchor = at; }
+    else if (mode == 3) DisplayBeep(NULL);
     doc_end(d->doc, d->caret);
     d->pending = 0;
     free(t);

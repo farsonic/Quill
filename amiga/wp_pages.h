@@ -24,6 +24,7 @@ enum {
   ID_PG_HYPHLIST,                   /* the ribbon's Hyphenation list: value 2 Manual, 3 Options */
   ID_PG_JUSTIFY,                    /* vertical alignment Justified for the caret's section */
   ID_PG_FITPAGE,                    /* Fit One Page (WordCraft #6433, core/fitpage.c) */
+  ID_PG_SETUPDEF,                   /* Page Setup's Set As Default (the WordCraft sync of 2026-12) */
   ID_PG_LAST
 };
 int wp22a_command(ULONG id, LONG value);

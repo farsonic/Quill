@@ -48,6 +48,7 @@
 #include "../core/pdf.h"
 #include "../core/docx.h"
 #include "../core/template.h"
+#include "../core/normal.h"
 #include "../core/spell.h"
 #include "wp_proof.h"   /* (WP8, WP31) */
 #include "../core/hyph.h"
@@ -107,6 +108,7 @@ static struct NewMenu menus[] = {
   { NM_SUB, (STRPTR)"Keep Source Formatting", 0, 0, 0, (APTR)ID_PASTEKEEP },
   { NM_SUB, (STRPTR)"Merge Formatting", 0, 0, 0, (APTR)ID_PASTEMERGE },
   { NM_SUB, (STRPTR)"Keep Text Only", 0, 0, 0, (APTR)ID_PASTETEXT },
+  { NM_SUB, (STRPTR)"Paste as Nested Table", 0, 0, 0, (APTR)ID_PASTENEST },
   { NM_ITEM, (STRPTR)"Select All", (STRPTR)"L", 0, 0, (APTR)ID_SELALL },
   { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 },
   { NM_ITEM, (STRPTR)"Find and Replace...", (STRPTR)"F", 0, 0, (APTR)ID_FIND },
@@ -143,6 +145,7 @@ static struct NewMenu menus[] = {
   { NM_ITEM, (STRPTR)"Borders and Shading...", 0, 0, 0, (APTR)ID_BORDERSDLG },
   { NM_ITEM, (STRPTR)"Styles...", 0, 0, 0, (APTR)ID_STYLESPANE },
   { NM_ITEM, (STRPTR)"New Style...", 0, 0, 0, (APTR)ID_NEWSTYLE },
+  { NM_ITEM, (STRPTR)"Reset Default Formatting...", 0, 0, 0, (APTR)ID_RESETDEFAULT },
   { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 },
   { NM_ITEM, (STRPTR)"Bold", (STRPTR)"B", 0, 0, (APTR)ID_BOLD },
   { NM_ITEM, (STRPTR)"Italic", (STRPTR)"I", 0, 0, (APTR)ID_ITALIC },
@@ -416,10 +419,12 @@ static void save_prefs(void)
   fclose(f);
 }
 void wp_save_prefs(void) { save_prefs(); }     /* (WP26, wphooks.h) */
-/* a new blank document with the look Set as Default chose (nothing to undo, nothing to save) */
+/* a new blank document: the Normal template's (PROGDIR:Normal.dotx, Set As Default's), else Quill's
+   own, with the look Design's Set as Default chose (nothing to undo, nothing to save) */
 static Doc *blank_doc(void)
 {
-  Doc *d = doc_new();
+  Doc *d = normal_read(QUILL_NORMAL);
+  if (!d) d = doc_new();
   if (!d) return NULL;
   if (pref_look[0] >= 0) doc_style_set(d, pref_look[0]);
   if (pref_look[1] >= 0) doc_theme_fonts(d, pref_look[1]);
@@ -626,6 +631,7 @@ static LONG ticks(void)
 static int win_find(const char *path);
 const char *wp23_opened(Doc *d, const char *path);    /* (WP23, wp_templates.c) */
 int wp13_style_dialog(int k, int newtype);             /* (WP13, wp_styles.c) */
+void wp5_delete_choice(LONG v);                       /* (WP5, wp_review.c: the Delete list's All Comments, All Resolved Comments) */
 /* a document opened from a file: brought to the front if it is open already, else loaded into the
    untouched blank window or a new window of its own. Load errors are shown to the user */
 static void open_path(const char *path)
@@ -1515,20 +1521,29 @@ static const ParaFmt *caret_pf(void) { Pos *c = caret_pos(); return c ? &doc->p[
 #define QFRAME MUIA_Frame, MUIV_Frame_None, MUIA_InnerLeft, 12, MUIA_InnerBottom, 4
 #define QTitle(t) QTitleObject(t)
 /* a dialog window with OK and Cancel; OK returns id */
-static Object *dialog(const char *title, ULONG wid, Object *contents, const char *oklabel, ULONG id)
+/* (xlabel: a third button between them, returning xid; NULL none) */
+static Object *dialog_x(const char *title, ULONG wid, Object *contents, const char *oklabel, ULONG id, const char *xlabel, ULONG xid)
 {
-  Object *w, *ok, *cancel;
-  w = QWindowObject, MUIA_Window_Title, (ULONG)tr(title), MUIA_Window_ID, wid,
+  Object *w, *ok, *cancel, *x = NULL, *row;
+  row = HGroup, Child, ok = QButton(tr(oklabel)), Child, HSpace(0), End;
+  if (row && xlabel && (x = QButton(tr(xlabel)))) { DoMethod(row, OM_ADDMEMBER, (ULONG)x); DoMethod(row, OM_ADDMEMBER, (ULONG)HSpace(0)); }
+  if (row) DoMethod(row, OM_ADDMEMBER, (ULONG)(cancel = QButton(tr("_Cancel"))));
+  w = row ? QWindowObject, MUIA_Window_Title, (ULONG)tr(title), MUIA_Window_ID, wid,
     WindowContents, VGroup, QDLG,
       Child, contents,
-      Child, HGroup, Child, ok = QButton(tr(oklabel)), Child, HSpace(0), Child, cancel = QButton(tr("_Cancel")), End,
-    End, End;
+      Child, row,
+    End, End : NULL;
   if (!w) { if (qlog) { fprintf(qlog, "dialog %s: not made (contents %s)\n", title, contents ? "made" : "NULL"); fflush(qlog); } return NULL; }
   DoMethod(app, OM_ADDMEMBER, (ULONG)w);
   DoMethod(w, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)w, 3, MUIM_Set, MUIA_Window_Open, FALSE);
   DoMethod(cancel, MUIM_Notify, MUIA_Pressed, FALSE, (ULONG)w, 3, MUIM_Set, MUIA_Window_Open, FALSE);
   DoMethod(ok, MUIM_Notify, MUIA_Pressed, FALSE, (ULONG)app, 2, MUIM_Application_ReturnID, id);
+  if (x) DoMethod(x, MUIM_Notify, MUIA_Pressed, FALSE, (ULONG)app, 2, MUIM_Application_ReturnID, xid);
   return w;
+}
+static Object *dialog(const char *title, ULONG wid, Object *contents, const char *oklabel, ULONG id)
+{
+  return dialog_x(title, wid, contents, oklabel, id, NULL, 0);
 }
 /* for the work packages (wphooks.h): the application, the current window's objects and document,
    and the helpers above */
@@ -1540,6 +1555,8 @@ Doc *wp_doc(void) { return doc; }
 Pos *wp_caret(void) { return caret_pos(); }
 int wp_ask(const char *gadgets, const char *fmt, const char *arg) { return ask(gadgets, fmt, arg); }
 Object *wp_dialog(const char *title, ULONG wid, Object *contents, const char *oklabel, ULONG okid) { return dialog(title, wid, contents, oklabel, okid); }
+Object *wp_dialog_x(const char *title, ULONG wid, Object *contents, const char *oklabel, ULONG okid, const char *xlabel, ULONG xid)
+{ return dialog_x(title, wid, contents, oklabel, okid, xlabel, xid); }
 void wp_latin1_utf8(const char *latin1, char *utf8, size_t cap) { latin1_utf8(latin1, utf8, cap); }
 void wp_story_close(void) { if (doc->edit.kind) story_close(1); }
 void wp_refresh(void) { DoMethod(view, MUIM_Quill_Command, CMD_REFRESH, 0); }
@@ -2127,7 +2144,7 @@ static void open_font(void)
         Child, fo_posby = StringObject, StringFrame, MUIA_String_MaxLen, 10, MUIA_CycleChain, 1, End,
       End,
     End;
-    if (!(fontwin = dialog("Font", MAKE_ID('F','O','N','T'), c, "_OK", ID_FONTGO))) return;
+    if (!(fontwin = dialog_x("Font", MAKE_ID('F','O','N','T'), c, "_OK", ID_FONTGO, "Set As _Default", ID_FONTDEF))) return;
   }
   fo_was = *f;
   family_set(fo_font, f->font < doc->nfonts ? doc->fonts[f->font] : "Times New Roman");
@@ -2147,8 +2164,9 @@ static void open_font(void)
   pt_text((f->position < 0 ? -f->position : f->position) * 10, b); set_str(fo_posby, f->position ? b : "");
   set(fontwin, MUIA_Window_Open, TRUE);
 }
-/* the Font window's OK. Sizes are in half-points, spacing in twips, raise or lower in half-points */
-static void font_done(void)
+/* the Font window's formatting into q (q->mask: what was changed in it). Sizes are in half-points,
+   spacing in twips, raise or lower in half-points */
+static void font_read(struct QCharFmt *qp)
 {
   struct QCharFmt q;
   CharFmt *n = &q.cf;
@@ -2156,7 +2174,6 @@ static void font_done(void)
   char *s = NULL;
   ULONG v;
   i32 sz;
-  set(fontwin, MUIA_Window_Open, FALSE);
   memset(&q, 0, sizeof q);
   *n = *w;
   /* only what was changed in the window (a selection of mixed formatting keeps the rest) */
@@ -2196,7 +2213,48 @@ static void font_done(void)
   v = cyc(fo_pos);
   n->position = (i16)(v == 0 ? 0 : (v == 1 ? 1 : -1) * (str_pt(fo_posby) ? str_pt(fo_posby) / 10 : 6));
   if (n->position != w->position) q.mask |= CM_POSITION;
+  *qp = q;
+}
+/* the Font window's OK: what was changed in it, on the selection */
+static void font_done(void)
+{
+  struct QCharFmt q;
+  set(fontwin, MUIA_Window_Open, FALSE);
+  font_read(&q);
   if (q.mask) DoMethod(view, MUIM_Quill_Command, CMD_CHARFMT, (ULONG)&q);
+  set(win, MUIA_Window_Activate, TRUE);
+}
+/* Set As Default's question (wphooks.h): 0 cancelled, 1 this document only, 2 all new documents */
+int wp_default_scope(const char *what)
+{
+  return ask("_This Document Only|_All Documents|_Cancel", "Set the default %s for this document only, or for all documents\nbased on the Normal template (new documents)?", tr(what));
+}
+/* Set As Default: the Font (cmask) or Paragraph (pmask) window's formatting as the defaults of this
+   document, and with scope 2 of the Normal template too */
+static void set_default(int scope, const CharFmt *cf, unsigned cmask, const ParaFmt *pf, unsigned pmask)
+{
+  Doc *t;
+  int ok;
+  if (!scope) return;
+  ok = cf ? doc_default_char(doc, cf, cmask, NULL) : doc_default_para(doc, pf, pmask);
+  if (ok) { set(view, MUIA_Quill_Changed, TRUE); DoMethod(view, MUIM_Quill_Relayout); DoMethod(view, MUIM_Quill_Command, CMD_REFRESH, 0); }
+  if (scope != 2) return;
+  if (!(t = normal_edit(QUILL_NORMAL))) { DisplayBeep(NULL); return; }
+  ok = cf ? doc_default_char(t, cf, cmask, doc) : doc_default_para(t, pf, pmask);
+  if (!ok || !normal_write(t, QUILL_NORMAL)) ask("OK", "The Normal template (%s) couldn't be saved.", QUILL_NORMAL);
+  doc_free(t);
+}
+/* the fields the Font window shows (Set As Default takes them all, as Word does) */
+#define FONT_FIELDS (CM_FONT | CM_SIZE | CM_COLOR | CM_BOLD | CM_ITALIC | CM_UNDERLINE | CM_UL | CM_STRIKE | CM_DSTRIKE | CM_SUPER | CM_SUB | \
+                     CM_SMALLCAPS | CM_CAPS | CM_SPACING | CM_SCALE | CM_POSITION)
+static void font_default(void)
+{
+  struct QCharFmt q;
+  int scope;
+  font_read(&q);
+  if (!(scope = wp_default_scope("font"))) return;
+  set(fontwin, MUIA_Window_Open, FALSE);
+  set_default(scope, &q.cf, q.mask | FONT_FIELDS, NULL, 0);
   set(win, MUIA_Window_Activate, TRUE);
 }
 
@@ -2243,7 +2301,7 @@ static void open_para(void)
         Child, pa_break = CheckMark(FALSE), Child, LLabel1(tr("Page break before")),
       End,
     End;
-    if (!(parawin = dialog("Paragraph", MAKE_ID('P','A','R','A'), c, "_OK", ID_PARAGO))) return;
+    if (!(parawin = dialog_x("Paragraph", MAKE_ID('P','A','R','A'), c, "_OK", ID_PARAGO, "Set As _Default", ID_PARADEF))) return;
   }
   pa_was = *pf;
   set(pa_align, MUIA_Cycle_Active, pf->align <= AL_DISTRIBUTE ? pf->align : 0);
@@ -2265,15 +2323,14 @@ static void open_para(void)
   set(pa_break, MUIA_Selected, pf->pagebreak != 0);
   set(parawin, MUIA_Window_Open, TRUE);
 }
-/* the Paragraph window's OK: only the groups changed (PM_ bits) are applied to the selection */
-static void para_done(void)
+/* the Paragraph window's formatting into q (q->mask: the groups changed, PM_ bits) */
+static void para_read(struct QParaFmt *qp)
 {
   struct QParaFmt q;
   ParaFmt *n = &q.pf;
   const ParaFmt *w = &pa_was;
   ULONG v;
   char *s = NULL;
-  set(parawin, MUIA_Window_Open, FALSE);
   memset(&q, 0, sizeof q);
   *n = *w;
   n->align = (u8)cyc(pa_align);
@@ -2305,7 +2362,26 @@ static void para_done(void)
   if (n->keepnext != w->keepnext) q.mask |= PM_KEEP;
   if (n->pagebreak != w->pagebreak) q.mask |= PM_BREAK;
   n->outlvl = (u8)cyc(pa_olvl); if (n->outlvl != w->outlvl) q.mask |= PM_OUTLINE;     /* (WP11) */
+  *qp = q;
+}
+/* the Paragraph window's OK: only the groups changed are applied to the selection */
+static void para_done(void)
+{
+  struct QParaFmt q;
+  set(parawin, MUIA_Window_Open, FALSE);
+  para_read(&q);
   if (q.mask) DoMethod(view, MUIM_Quill_Command, CMD_PARAFMT, (ULONG)&q);
+  set(win, MUIA_Window_Activate, TRUE);
+}
+/* Set As Default: everything the window shows but the outline level */
+static void para_default(void)
+{
+  struct QParaFmt q;
+  int scope;
+  para_read(&q);
+  if (!(scope = wp_default_scope("paragraph formatting"))) return;
+  set(parawin, MUIA_Window_Open, FALSE);
+  set_default(scope, NULL, 0, &q.pf, PM_ALIGN | PM_INDENT | PM_SPACING | PM_LINE | PM_CONTEXT | PM_PAGINATION | PM_KEEP | PM_BREAK);
   set(win, MUIA_Window_Activate, TRUE);
 }
 
@@ -2804,13 +2880,13 @@ static void multilist_choice(LONG v)
 {
   static const int presets[5] = { LP_BULLETS, LP_NUMBERS, LP_PARENS, LP_OUTLINE, LP_LEGAL };
   if (v >= 0 && v < 5) DoMethod(view, MUIM_Quill_Command, CMD_LISTPRESET, (ULONG)presets[v]);
-  else if (v == 5) DoMethod(view, MUIM_Quill_Command, CMD_HEADNUM, LP_HEADINGS);
-  else if (v == 6) DoMethod(view, MUIM_Quill_Command, CMD_HEADNUM, (ULONG)-1);
-  else if (v == 7) DoMethod(view, MUIM_Quill_Command, CMD_LISTRESTART, 0);
-  else if (v == 8) DoMethod(view, MUIM_Quill_Command, CMD_LISTCONTINUE, 0);
-  else if (v == 9) open_numval();
-  else if (v == 10) open_listdef();
-  else if (v == 11 || v == 12) DoMethod(view, MUIM_Quill_Command, v == 11 ? CMD_INDENT : CMD_OUTDENT, 0);   /* (a list's level, as Tab and Shift-Tab) */
+  else if (v >= 5 && v <= 7) DoMethod(view, MUIM_Quill_Command, CMD_HEADNUM, (ULONG)(v == 5 ? LP_HEADINGS : v == 6 ? LP_HEADPAD : LP_STATUTE));   /* (6, 7: WordCraft #7015) */
+  else if (v == 8) DoMethod(view, MUIM_Quill_Command, CMD_HEADNUM, (ULONG)-1);
+  else if (v == 9) DoMethod(view, MUIM_Quill_Command, CMD_LISTRESTART, 0);
+  else if (v == 10) DoMethod(view, MUIM_Quill_Command, CMD_LISTCONTINUE, 0);
+  else if (v == 11) open_numval();
+  else if (v == 12) open_listdef();
+  else if (v == 13 || v == 14) DoMethod(view, MUIM_Quill_Command, v == 13 ? CMD_INDENT : CMD_OUTDENT, 0);   /* (a list's level, as Tab and Shift-Tab) */
 }
 /* whether a and b agree on one PM_ group (those a style window sets); other groups count as the same */
 static int pf_same_g(const ParaFmt *a, const ParaFmt *b, unsigned g)
@@ -3312,8 +3388,19 @@ static void command(ULONG id)
   case ID_DROPCAPGO: dropcap_done(); break;
   case ID_LINENUMDLG: open_linenum(); break;
   case ID_MORECOLGO: morecol_done(); break;
+  case ID_FONTDEF: font_default(); break;
+  case ID_PARADEF: para_default(); break;
+  case ID_RESETDEFAULT:
+    if (ask("_Reset|_Cancel", "New documents will start with Quill's own formatting again; the defaults\nset with Set As Default (%s) can't be got back. Reset?", QUILL_NORMAL) == 1) {
+      int i;
+      for (i = 0; i < 4; i++) pref_look[i] = -1;
+      save_prefs();
+      if (!normal_reset(QUILL_NORMAL)) ask("OK", "The Normal template (%s) couldn't be deleted.", QUILL_NORMAL);
+    }
+    break;
+  case ID_PASTENEST: DoMethod(view, MUIM_Quill_Command, CMD_PASTEAS, 3); break;
   case ID_SETDEFAULT:
-    if (ask(tr("Yes|No"), tr("Make this document's style set, fonts, paragraph spacing and colours\nthe default for new documents?")) == 1)
+    if (ask(tr("Yes|No"), tr("Make this document's style set, fonts, paragraph spacing and colours\nthe default for new documents?"), NULL) == 1)
       { memcpy(pref_look, doc->look, sizeof pref_look); save_prefs(); }
     break;
   case ID_BLANKPAGE: DoMethod(view, MUIM_Quill_Command, CMD_BLANKPAGE, 0); break;
@@ -3692,7 +3779,8 @@ static void ribbon_pick(ULONG id, LONG v)
   case ID_AUTOFITDD: DoMethod(view, MUIM_Quill_Command, CMD_AUTOFIT, (ULONG)v); break;
   case ID_ROWH: if (v >= 0 && v < 7) DoMethod(view, MUIM_Quill_Command, CMD_ROWH, (ULONG)ribbon_rowheights[v]); break;
   case ID_COLW: if (v >= 0 && v < 10) DoMethod(view, MUIM_Quill_Command, CMD_COLW, (ULONG)ribbon_colwidths[v]); break;
-  case ID_PASTESPECDD: case ID_PASTEDD: if (v >= 0 && v < 3) DoMethod(view, MUIM_Quill_Command, CMD_PASTEAS, (ULONG)v); else if (v >= 3) wp10_list_extra(id, v - 3); break;
+  case ID_PASTESPECDD: case ID_PASTEDD: if (v >= 0 && v < 4) DoMethod(view, MUIM_Quill_Command, CMD_PASTEAS, (ULONG)v); else if (v >= 4) wp10_list_extra(id, v - 4); break;   /* (3: Paste as Nested Table) */
+  case ID_DELCOMMENTDD: if (v == 0) DoMethod(view, MUIM_Quill_Command, CMD_DELCOMMENT, 0); else if (v > 0) wp5_delete_choice(v); break;
   case ID_FINDDD: if (v >= 1) wp_focus_kept = wp_run(v == 1 ? ID_FX_GOTO : ID_FX_ADVFIND, WPV_NONE) == WPR_KEEPFOCUS; else open_find(); break;   /* (WP12) */
   case ID_HEADERDD: case ID_FOOTERDD: if (v == 1) remove_headfoot(id == ID_FOOTERDD); else edit_headfoot(id == ID_FOOTERDD, -1); break;
   case ID_TOCDD:
@@ -5019,6 +5107,7 @@ int main(int argc, char **argv)
   memset(&tb, 0, sizeof tb);
   tb.uibits = uibits;
   load_prefs();
+  doc_paste_spacing = wp_pref_num("pastespace", 1) != 0;   /* (Options > Advanced; the row reads it again when the window is made) */
   /* the screen: PUBSCREEN= from the Shell or the icon, else the one chosen in Options; the default
      one if it isn't open */
   if (arg_screen[0]) strcpy(pub_screen, arg_screen);
@@ -5129,7 +5218,7 @@ int main(int argc, char **argv)
              id == ID_COLUMNSDD || id == ID_LINENUMDD || id == ID_HYPHENDD || id == ID_PAGEALIGNDD || id == ID_DROPCAPDD || id == ID_WATERMARKDD || id == ID_BORDERDD ||
              id == ID_TSTYLEDD || id == ID_PENSTYLE || id == ID_PENWIDTH || id == ID_PENCOLOR || id == ID_TBORDERSDD || id == ID_TSELECTDD ||
              id == ID_AUTOFITDD || id == ID_ROWH || id == ID_COLW || (id >= ID_SHAPESDD && id <= ID_OBJROTDD && id != ID_TEXTBOX) ||
-             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || wp_is_list(id) ||
+             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || id == ID_DELCOMMENTDD || wp_is_list(id) ||
              id == ID_C_EFFECTS || id == ID_C_ULCOLOR || id == ID_C_SHADE || id == ID_P_BULLETLIB || id == ID_P_NUMLIB || id == ID_P_PTOOLS) ribbon_choice(id);   /* (WP9/WP10's lists in Quill's own groups) */
     else if (id == ID_TITLE) set_title();
     else if (id == ID_OUTLINECHG) rebuild_nav(0);

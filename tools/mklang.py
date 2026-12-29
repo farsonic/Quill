@@ -819,6 +819,8 @@ W = [
 ("General", "Allgemein", "Général", "General", "Generale"),
 ("Hanging", "Hängend", "Suspendu", "Francesa", "Sporgente"),
 ("Headings 1, 1.1, 1.1.1", "Überschriften 1, 1.1, 1.1.1", "Titres 1, 1.1, 1.1.1", "Títulos 1, 1.1, 1.1.1", "Titoli 1, 1.1, 1.1.1"),
+("Headings 1, 1.01, 1.01.01", "Überschriften 1, 1.01, 1.01.01", "Titres 1, 1.01, 1.01.01", "Títulos 1, 1.01, 1.01.01", "Titoli 1, 1.01, 1.01.01"),
+("Headings 1, 1(a), 1(a)(1)", "Überschriften 1, 1(a), 1(a)(1)", "Titres 1, 1(a), 1(a)(1)", "Títulos 1, 1(a), 1(a)(1)", "Titoli 1, 1(a), 1(a)(1)"),
 ("Indentation", "Einzug", "Retrait", "Sangría", "Rientro"),
 ("Justified", "Blocksatz", "Justifié", "Justificado", "Giustificato"),
 ("Keep Source Formatting", "Ursprüngliche Formatierung beibehalten", "Conserver la mise en forme source", "Mantener formato de origen", "Mantieni formattazione originale"),
@@ -1348,6 +1350,22 @@ W = [
 ("_Add", "_Hinzufügen", "_Ajouter", "_Agregar", "_Aggiungi"),
 ("Set as Default", "Als Standard festlegen", "Définir par défaut", "Establecer como predeterminado", "Imposta come predefinito"),
 ("New documents start with this look", "Neue Dokumente beginnen mit diesem Aussehen", "Les nouveaux documents prennent cette apparence", "Los documentos nuevos empiezan con este aspecto", "I nuovi documenti iniziano con questo aspetto"),
+
+# ---- the WordCraft sync of 2026-12: Set As Default and the Normal template, Paste as Nested Table, the Delete list
+("Set As _Default", "Als _Standard festlegen", "_Définir par défaut", "Establecer como _predeterminado", "Imposta come _predefinito"),
+("_This Document Only|_All Documents|_Cancel", "_Nur dieses Dokument|_Alle Dokumente|Abbre_chen", "Ce _document uniquement|_Tous les documents|_Annuler", "_Solo este documento|_Todos los documentos|_Cancelar", "_Solo questo documento|_Tutti i documenti|_Annulla"),
+("Set the default %s for this document only, or for all documents\\nbased on the Normal template (new documents)?", "Standard für %s nur für dieses Dokument festlegen oder für alle Dokumente,\\ndie auf der Vorlage Normal basieren (neue Dokumente)?", "Définir %s par défaut pour ce document uniquement, ou pour tous les documents\\nbasés sur le modèle Normal (nouveaux documents) ?", "¿Establecer %s predeterminado solo para este documento, o para todos los documentos\\nbasados en la plantilla Normal (documentos nuevos)?", "Impostare %s predefinito solo per questo documento, o per tutti i documenti\\nbasati sul modello Normal (nuovi documenti)?"),
+("font", "die Schriftart", "la police", "la fuente", "il carattere"),
+("paragraph formatting", "die Absatzformatierung", "la mise en forme du paragraphe", "el formato de párrafo", "la formattazione del paragrafo"),
+("The Normal template (%s) couldn't be saved.", "Die Vorlage Normal (%s) konnte nicht gespeichert werden.", "Le modèle Normal (%s) n'a pas pu être enregistré.", "No se pudo guardar la plantilla Normal (%s).", "Impossibile salvare il modello Normal (%s)."),
+("The Normal template (%s) couldn't be deleted.", "Die Vorlage Normal (%s) konnte nicht gelöscht werden.", "Le modèle Normal (%s) n'a pas pu être supprimé.", "No se pudo eliminar la plantilla Normal (%s).", "Impossibile eliminare il modello Normal (%s)."),
+("_Reset|_Cancel", "_Zurücksetzen|Abbre_chen", "_Réinitialiser|_Annuler", "_Restablecer|_Cancelar", "_Reimposta|_Annulla"),
+("New documents will start with Quill's own formatting again; the defaults\\nset with Set As Default (%s) can't be got back. Reset?", "Neue Dokumente beginnen wieder mit der Formatierung von Quill; die mit\\nAls Standard festlegen gesetzten Standards (%s) gehen verloren. Zurücksetzen?", "Les nouveaux documents reprendront la mise en forme de Quill ; les valeurs\\ndéfinies par défaut (%s) seront perdues. Réinitialiser ?", "Los documentos nuevos volverán a empezar con el formato de Quill; los valores\\nestablecidos como predeterminados (%s) no se podrán recuperar. ¿Restablecer?", "I nuovi documenti torneranno alla formattazione di Quill; le impostazioni\\npredefinite (%s) andranno perse. Reimpostare?"),
+("Reset Default Formatting...", "Standardformatierung zurücksetzen...", "Réinitialiser la mise en forme par défaut...", "Restablecer formato predeterminado...", "Reimposta formattazione predefinita..."),
+("Paste as Nested Table", "Als geschachtelte Tabelle einfügen", "Coller en tant que tableau imbriqué", "Pegar como tabla anidada", "Incolla come tabella nidificata"),
+("Delete All Comments in Document", "Alle Kommentare im Dokument löschen", "Supprimer tous les commentaires du document", "Eliminar todos los comentarios del documento", "Elimina tutti i commenti nel documento"),
+("Delete All Resolved Comments", "Alle gelösten Kommentare löschen", "Supprimer tous les commentaires résolus", "Eliminar todos los comentarios resueltos", "Elimina tutti i commenti risolti"),
+("Delete the comment at the caret; or every comment, or the resolved ones", "Den Kommentar an der Einfügemarke löschen; oder alle Kommentare oder die gelösten", "Supprimer le commentaire au point d'insertion ; ou tous les commentaires, ou ceux résolus", "Eliminar el comentario del cursor; o todos los comentarios, o los resueltos", "Elimina il commento al cursore; o tutti i commenti, o quelli risolti"),
 
 # ---- WP0: the work packages' tabs (empty, and so hidden, until a package fills them)
 ("Draw", "Zeichnen", "Dessin", "Dibujar", "Disegno"),

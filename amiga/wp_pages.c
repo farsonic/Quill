@@ -32,6 +32,7 @@
 #include "../core/hyph.h"
 #include "../core/docx.h"
 #include "../core/fitpage.h"
+#include "../core/normal.h"
 #include "wp_windows.h"
 
 /* the dialogs' labels in Quill's theme, as main.c makes them */
@@ -371,7 +372,7 @@ static void open_setup(int tab)
       Child, reg = RegisterGroup(titles), MUIA_CycleChain, 1, Child, m, Child, pa, Child, la, End,
       Child, HGroup, Child, Label1(tr("Apply to")), Child, p_apply = cyc_obj(applies), Child, HSpace(0), End,
     End;
-    if (!g || !(pswin = wp_dialog("Page Setup", MAKE_ID('P','G','S','2'), g, "_OK", ID_PG_SETUPGO))) return;
+    if (!g || !(pswin = wp_dialog_x("Page Setup", MAKE_ID('P','G','S','2'), g, "_OK", ID_PG_SETUPGO, "Set As _Default", ID_PG_SETUPDEF))) return;
     notify_id(p_multi, MUIA_Cycle_Active, ID_PG_SETUPUPD);
     notify_id(p_paper, MUIA_Cycle_Active, ID_PG_SETUPUPD);
     notify_id(p_orient, MUIA_Cycle_Active, ID_PG_SETUPUPD);
@@ -417,18 +418,42 @@ static void ps_fn(SectFmt *s, int lastsec, void *arg)
   s->start = (u8)psnew.start; s->valign = (u8)psnew.valign;
   if (!lastsec) s->titlepg = (u8)psnew.first;
 }
+/* the window's page size, margins, header and footer distances and gutter (v[9]); 0 (and said
+   so) if they don't make a page */
+static int setup_values(i32 *v)
+{
+  v[0] = get_len(p_w); v[1] = get_len(p_h); v[2] = get_len(p_top); v[3] = get_len(p_bot); v[4] = get_len(p_left); v[5] = get_len(p_right);
+  v[6] = get_len(p_hdr); v[7] = get_len(p_ftr); v[8] = get_len(p_gut);
+  if (v[0] < 1440 || v[1] < 1440 || v[0] > 31680 || v[1] > 31680 || v[8] < 0 || v[4] + v[5] + v[8] > v[0] - 720 || v[2] + v[3] > v[1] - 720) {
+    wp_ask("OK", "The page must be 1 to 22 inches (2.5 to 55 cm) each way, with room between the margins.", NULL);
+    return 0;
+  }
+  return 1;
+}
+/* Set As Default: the window's page setup for new documents (the Normal template); this document
+   changes only with OK */
+static void setup_default(void)
+{
+  Doc *t;
+  i32 v[9];
+  PageSetup np;
+  int mp = (int)geti(p_multi, MUIA_Cycle_Active);
+  if (!setup_values(v)) return;
+  if (wp_ask("_Yes|_No", "%s", tr("Change the default page setup? New documents based on the Normal template will use it.")) != 1) return;
+  if (!(t = normal_edit(QUILL_NORMAL))) { DisplayBeep(NULL); return; }
+  np = t->page;
+  np.width = v[0]; np.height = v[1]; np.top = v[2]; np.bottom = v[3]; np.left = v[4]; np.right = v[5]; np.header = v[6]; np.footer = v[7]; np.gutter = v[8];
+  doc_default_page(t, &np, mp, geti(p_gutpos, MUIA_Cycle_Active) == 1);
+  if (!normal_write(t, QUILL_NORMAL)) wp_ask("OK", "The Normal template (%s) couldn't be saved.", QUILL_NORMAL);
+  doc_free(t);
+}
 static void setup_done(void)
 {
   Doc *d = D();
   i32 v[9];
   int scope = (int)geti(p_apply, MUIA_Cycle_Active), mp = (int)geti(p_multi, MUIA_Cycle_Active);
   PageSetup *pg, np;
-  v[0] = get_len(p_w); v[1] = get_len(p_h); v[2] = get_len(p_top); v[3] = get_len(p_bot); v[4] = get_len(p_left); v[5] = get_len(p_right);
-  v[6] = get_len(p_hdr); v[7] = get_len(p_ftr); v[8] = get_len(p_gut);
-  if (v[0] < 1440 || v[1] < 1440 || v[0] > 31680 || v[1] > 31680 || v[8] < 0 || v[4] + v[5] + v[8] > v[0] - 720 || v[2] + v[3] > v[1] - 720) {
-    wp_ask("OK", "The page must be 1 to 22 inches (2.5 to 55 cm) each way, with room between the margins.", NULL);
-    return;
-  }
+  if (!setup_values(v)) return;
   set(pswin, MUIA_Window_Open, FALSE);
   psnew.start = (int)geti(p_start, MUIA_Cycle_Active); psnew.valign = (int)geti(p_valign, MUIA_Cycle_Active); psnew.first = (int)geti(p_first, MUIA_Selected);
   if (scope == AP_SELECTED) scope = last.hassel ? AP_SELECTED : AP_FORWARD;
@@ -882,6 +907,7 @@ int wp22a_command(ULONG id, LONG value)
   case ID_PG_COLNUM: col_update(-1); return WPR_KEEPFOCUS;
   case ID_PG_SETUP: open_setup(value >= 0 && value < 3 ? (int)value : -1); return WPR_KEEPFOCUS;
   case ID_PG_SETUPGO: setup_done(); break;
+  case ID_PG_SETUPDEF: setup_default(); break;
   case ID_PG_SETUPUPD: ps_update(); return WPR_KEEPFOCUS;
   case ID_PG_BORDERS: open_borders(); return WPR_KEEPFOCUS;
   case ID_PG_BORDERGO: borders_done(); break;

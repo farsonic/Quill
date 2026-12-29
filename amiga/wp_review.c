@@ -31,7 +31,8 @@ enum {
   ID_RV_SHOWMARKUP, ID_RV_SHCOMMENTS, ID_RV_SHINSDEL, ID_RV_SHFORMAT, ID_RV_BLALL, ID_RV_BLFORMAT, ID_RV_BLINLINE, ID_RV_PEOPLE, ID_RV_PEOPLEGO,
   ID_RV_RPANE, ID_RV_RPICK, ID_RV_RACCEPT, ID_RV_RREJECT, ID_RV_RREFRESH,
   ID_RV_OPTIONS, ID_RV_OPTGO,
-  ID_RV_ACCEPTSHOWN, ID_RV_REJECTSHOWN, ID_RV_ACCEPT1, ID_RV_REJECT1
+  ID_RV_ACCEPTSHOWN, ID_RV_REJECTSHOWN, ID_RV_ACCEPT1, ID_RV_REJECT1,
+  ID_RV_DELRESOLVED                       /* (the WordCraft sync of 2026-12) */
 };
 /* the state bits (RB_WP(WPI_5, n)) */
 enum { ST_RESOLVED = 1, ST_INCOMMENT = 2 };
@@ -76,6 +77,7 @@ static const WpMenu menus[] = {
   { WM_REVIEW, { NM_SUB, (STRPTR)"Resolve", 0, 0, 0, (APTR)ID_RV_RESOLVE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Comments Pane", 0, 0, 0, (APTR)ID_RV_CPANE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Delete All Comments", 0, 0, 0, (APTR)ID_RV_DELALL } },
+  { WM_REVIEW, { NM_SUB, (STRPTR)"Delete All Resolved Comments", 0, 0, 0, (APTR)ID_RV_DELRESOLVED } },
   { WM_REVIEW, { NM_ITEM, (STRPTR)"Display for Review", 0, 0, 0, 0 } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"Simple Markup", 0, 0, 0, (APTR)ID_RV_MSIMPLE } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"All Markup", 0, 0, 0, (APTR)ID_RV_MALL } },
@@ -624,6 +626,9 @@ static void resolve_shown(int accept)
   panes_fill();
 }
 
+/* (main.c) the Review tab's Delete list: 1 Delete All Comments in Document, 2 Delete All Resolved Comments */
+int wp5_command(ULONG id, LONG value);
+void wp5_delete_choice(LONG v) { wp5_command(v == 1 ? ID_RV_DELALL : ID_RV_DELRESOLVED, WPV_NONE); }
 /* every command of the package's id block, from a menu, the ribbon, a key or a dialog (value: the
    list entry chosen, or WPV_NONE) */
 int wp5_command(ULONG id, LONG value)
@@ -647,6 +652,19 @@ int wp5_command(ULONG id, LONG value)
       panes_fill();
     }
     break;
+  case ID_RV_DELRESOLVED: {
+    int j, any = 0;
+    Doc *d = wp_doc();
+    for (j = 0; d && j < d->ncomments && !any; j++) any = d->comments[j].done && rv_comment_live(d, j);
+    if (!any) { wp_ask("OK", "%s", tr("No comment in the document is resolved.")); break; }
+    if (wp_ask("_Delete|_Cancel", "%s", tr("Delete every resolved comment and its replies?")) == 1) {
+      Pos a, b;
+      wp_story_close();
+      selection(&a, &b);
+      if (rv_delete_resolved_comments(wp_doc())) changed(a, a); else DisplayBeep(NULL);
+      panes_fill();
+    }
+    break; }
   case ID_RV_MARKUP: if (value >= 0 && value < 4) set_mode(markup_mode[value]); break;
   case ID_RV_MSIMPLE: set_mode(RVM_SIMPLE); break;
   case ID_RV_MALL: set_mode(RVM_ALL); break;

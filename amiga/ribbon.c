@@ -152,8 +152,9 @@ static const char *const positions[] = { "In Line with Text", "Top Left", "Top C
                                          "Middle Right", "Bottom Left", "Bottom Centre", "Bottom Right" };
 static const char *const wraps[] = { "In Line with Text", "Square", "Tight", "Top and Bottom", "Behind Text", "In Front of Text",
                                      "More Layout Options..." };
-static const char *const pastespecs[] = { "Keep Source Formatting", "Merge Formatting", "Keep Text Only", "Paste Special...", "Clipboard Pane" };   /* (the last two: WP10) */
-static const char *const multilists[] = { "Bullets", "1. a. i.", "1) a) i)", "I. A. 1. a)", "1. 1.1. 1.1.1.", "Headings 1, 1.1, 1.1.1", "No Heading Numbering",
+static const char *const pastespecs[] = { "Keep Source Formatting", "Merge Formatting", "Keep Text Only", "Paste as Nested Table", "Paste Special...", "Clipboard Pane" };   /* (the last two: WP10) */
+static const char *const delcomments[] = { "Delete", "Delete All Comments in Document", "Delete All Resolved Comments" };
+static const char *const multilists[] = { "Bullets", "1. a. i.", "1) a) i)", "I. A. 1. a)", "1. 1.1. 1.1.1.", "Headings 1, 1.1, 1.1.1", "Headings 1, 1.01, 1.01.01", "Headings 1, 1(a), 1(a)(1)", "No Heading Numbering",
                                           "Restart at 1", "Continue Numbering", "Set Numbering Value...", "Define New List...",
                                           "Next List Level", "Previous List Level" };
 static const char *const pborders[] = { "No Border", "Bottom Border", "Top Border", "Left Border", "Right Border", "Outside Borders", "All Borders",
@@ -176,7 +177,7 @@ enum { L_NONE, L_FONTS, L_SIZES, L_COLORS, L_HIGHLIGHT, L_CASE, L_SPACING, L_SEL
        L_TSELECT, L_AUTOFIT, L_TBORDERS, L_PENSTYLE, L_PENWIDTH, L_PENCOLOR, L_ROWH, L_COLW, L_TSTYLES,
        L_SHAPES, L_OBJFILL, L_OBJLINE, L_POSITION, L_WRAP, L_ROTATE,
        L_PASTESPEC, L_MULTILIST, L_PBORDERS, L_STYLESETS, L_THEMEFONTS, L_PSPACING,
-       L_HEADERS, L_FOOTERS, L_TOCS, L_ADDTEXT, L_FINDS, L_FORWARD, L_BACKWARD, L_ALIGNOBJ, L_GROUPS, L_PAGENUMS, L_COVERS, L_THEMES, L_COLORSETS, L_PAGECOLORS, L_UNDERLINES };
+       L_HEADERS, L_FOOTERS, L_TOCS, L_ADDTEXT, L_FINDS, L_FORWARD, L_BACKWARD, L_ALIGNOBJ, L_GROUPS, L_PAGENUMS, L_COVERS, L_THEMES, L_COLORSETS, L_PAGECOLORS, L_UNDERLINES, L_DELCOMMENTS };
 #define N(a) ((int)(sizeof(a) / sizeof(a[0])))
 /* every list, indexed by L_ (entry 0, L_NONE, is for items with no list) */
 static const List lists[] = {
@@ -202,7 +203,7 @@ static const List lists[] = {
   { forwards, N(forwards), PL_TEXT, NULL }, { backwards, N(backwards), PL_TEXT, NULL }, { alignobjs, N(alignobjs), PL_TEXT, NULL },
   { groupings, N(groupings), PL_TEXT, NULL }, { pagenums, N(pagenums), PL_TEXT, NULL }, { covers, N(covers), PL_TEXT, NULL },
   { themenames, N(themenames), PL_LOOKTHEME, NULL }, { colorsets, N(colorsets), PL_LOOKCOLOR, NULL }, { pagecolornames, N(pagecolornames), PL_COLOR, pagecolorvals },
-  { underlines, N(underlines), PL_UNDERLINE, NULL },
+  { underlines, N(underlines), PL_UNDERLINE, NULL }, { delcomments, N(delcomments), PL_TEXT, NULL },
 };
 
 /* ------------------------------------------------------------------ */
@@ -494,7 +495,7 @@ static const Item v_proof[] = {
   { K_BUTTON, S_SMALL, IC_WORDCOUNT, 0, "Word Count", ID_WORDCOUNT, 0, 0, 0, 0, "Words, characters and pages" } };
 static const Item v_comm[] = {
   { K_BUTTON, S_LARGE, IC_COMMENT, 0, "New Comment", ID_COMMENT, 0, 0, 0, 0, "A comment on the selection" },
-  { K_BUTTON, S_SMALL, IC_DELETE, 0, "Delete", ID_DELCOMMENT, 0, RB_COMMENTS, F_NEWCOL, 0, "Delete the comment at the caret" },
+  { K_DROP, S_SMALL, IC_DELETE, L_DELCOMMENTS, "Delete", ID_DELCOMMENTDD, 0, RB_COMMENTS, F_NEWCOL | F_SPLIT, 0, "Delete the comment at the caret; or every comment, or the resolved ones" },
   { K_BUTTON, S_SMALL, IC_PREV, 0, "Previous", ID_PREVCOMMENT, 0, RB_COMMENTS, 0, 0, "The previous comment" },
   { K_BUTTON, S_SMALL, IC_NEXT, 0, "Next", ID_NEXTCOMMENT, 0, RB_COMMENTS, 0, 0, "The next comment" },
   { K_BUTTON, S_LARGE, IC_SHOWCOMMENTS, 0, "Show Comments", ID_SHOWCOMMENTS, RB_SHOWCOMMENTS, 0, 0, 0, "Comments beside the page" } };
@@ -1879,6 +1880,7 @@ static ULONG split_id(UWORD id)
   case ID_FORWARDDD: return ID_FORWARD;
   case ID_BACKWARDDD: return ID_BACKWARD;
   case ID_UNDERLINEDD: return ID_UNDERLINE;
+  case ID_DELCOMMENTDD: return ID_DELCOMMENT;
   }
   return id;
 }

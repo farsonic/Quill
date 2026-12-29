@@ -136,6 +136,13 @@ int     wp_ask(const char *gadgets, const char *fmt, const char *arg);   /* MUI_
 /* a dialog window with contents and OK/Cancel, OK returning okid (one of yours), added to the
    application; made once and then opened and closed with MUIA_Window_Open */
 Object *wp_dialog(const char *title, ULONG windowid, Object *contents, const char *oklabel, ULONG okid);
+/* the same with a third button (xlabel, returning xid) between OK and Cancel, e.g. Set As Default */
+Object *wp_dialog_x(const char *title, ULONG windowid, Object *contents, const char *oklabel, ULONG okid, const char *xlabel, ULONG xid);
+/* (the WordCraft sync of 2026-12) the Normal template new blank documents start from (core/normal.h),
+   and Set As Default's question: 0 cancelled, 1 this document only, 2 all documents based on the
+   Normal template */
+#define QUILL_NORMAL "PROGDIR:Normal.dotx"
+int     wp_default_scope(const char *what);
 void    wp_latin1_utf8(const char *latin1, char *utf8, size_t cap);   /* gadget text to document text */
 void    wp_story_close(void);                        /* back to the body if a header, note... is edited */
 void    wp_refresh(void);                            /* the ribbon, status bar and rulers shown afresh */

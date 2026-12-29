@@ -108,4 +108,8 @@ W = [
 ("Speed (words a minute):", "Geschwindigkeit (Wörter pro Minute):", "Vitesse (mots par minute) :", "Velocidad (palabras por minuto):", "Velocità (parole al minuto):"),
 ("Pitch (Hz):", "Tonhöhe (Hz):", "Hauteur (Hz) :", "Tono (Hz):", "Tono (Hz):"),
 ("Read Aloud speaks through narrator.device, a sentence at a time.", "Laut vorlesen spricht über narrator.device, Satz für Satz.", "Lecture à voix haute parle par narrator.device, une phrase à la fois.", "Leer en voz alta habla mediante narrator.device, frase a frase.", "Leggi ad alta voce parla tramite narrator.device, una frase alla volta."),
+# ---- the WordCraft sync of 2026-12
+("Cut, copy, and paste", "Ausschneiden, Kopieren und Einfügen", "Couper, copier et coller", "Cortar, copiar y pegar", "Taglia, copia e incolla"),
+("Add the missing space when pasting words after a full stop", "Beim Einfügen von Wörtern nach einem Satzende das fehlende Leerzeichen ergänzen", "Ajouter l'espace manquant en collant des mots après un point", "Añadir el espacio que falta al pegar palabras tras un punto", "Aggiungi lo spazio mancante incollando parole dopo un punto"),
+("Default formatting", "Standardformatierung", "Mise en forme par défaut", "Formato predeterminado", "Formattazione predefinita"),
 ]

@@ -31,6 +31,7 @@
 #include "theme.h"
 #include "../core/doctheme.h"
 #include "../core/blocks.h"
+#include "../core/normal.h"
 #include "../core/fonts.h"
 #include "../core/proflang.h"
 
@@ -1249,7 +1250,7 @@ int wp13_style_dialog(int k, int newtype)
   sd_keynow_fill();
   set(sd_quick, MUIA_Selected, s->quick != 0);
   set(sd_auto, MUIA_Selected, (s->x.flags & SXF_AUTOREDEFINE) != 0);
-  set(sd_tpl, MUIA_Disabled, !(d->attached && d->attached[0]));
+  set(sd_tpl, MUIA_Selected, FALSE);        /* (an attached template's, else the Normal template's) */
   if (k >= 0) { char desc[400]; style_text(d, k, desc, sizeof desc); set(sd_desc, MUIA_Text_Contents, (ULONG)desc); }
   sd_enable(type == ST_PARA);
   set(sdw, MUIA_Window_Open, TRUE);
@@ -1259,15 +1260,22 @@ int wp13_style_dialog(int k, int newtype)
 /* a field set by the style itself only where it differs from its base's */
 #define OWN_C(bit, cond, assign) do { if (cond) { s->cmask |= (bit); assign; } else s->cmask &= ~(unsigned)(bit); } while (0)
 #define OWN_P(bit) do { if (pf_diff(&n, bp) & (bit)) { s->pmask |= (bit); pf_apply(&s->opf, (bit), &n); } else s->pmask &= ~(unsigned)(bit); } while (0)
-/* the template the document is attached to gets the style too ("New documents based on this template") */
+/* the template the document is attached to gets the style too ("New documents based on this template");
+   a document attached to none: the Normal template new blank documents come from (WordCraft #4237) */
 static void style_to_template(Doc *d, const char *name)
 {
   unsigned lost;
   char err[200];
   Doc *t;
   const char *names[1];
-  if (!d->attached || !d->attached[0] || !(t = doc_load_file(d->attached, &lost, err, sizeof err))) { beep(); return; }
   names[0] = name;
+  if (!d->attached || !d->attached[0]) {
+    if (!(t = normal_edit(QUILL_NORMAL))) { beep(); return; }
+    if (!doc_copy_styles(t, d, names, 1) || !normal_write(t, QUILL_NORMAL)) wp_ask("OK", "The Normal template (%s) couldn't be saved.", QUILL_NORMAL);
+    doc_free(t);
+    return;
+  }
+  if (!(t = doc_load_file(d->attached, &lost, err, sizeof err))) { beep(); return; }
   if (doc_copy_styles(t, d, names, 1) && !template_save(t, d->attached, t->tplkind == TK_DOTM ? TK_DOTM : TK_DOTX)) beep();
   doc_free(t);
 }

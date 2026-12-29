@@ -60,6 +60,9 @@ enum {
   ID_FORWARD, ID_BACKWARD, ID_SELPANE, ID_SELPANEPICK, ID_SELPANEREF,
   ID_BOOKMARK, ID_BMADD, ID_BMDEL, ID_BMGO, ID_BMPICK, ID_XREF, ID_XRINS, ID_XRTYPE,
   ID_BLANKPAGE, ID_GOTO, ID_GOTOGO, ID_DROPCAPDLG, ID_DROPCAPGO, ID_LINENUMDLG, ID_LINENUMGO, ID_MORECOLGO, ID_REMOVETOC,
+  /* the WordCraft sync of 2026-12: Set As Default and the Normal template, Paste as Nested Table, the
+     Delete Comment list */
+  ID_FONTDEF, ID_PARADEF, ID_RESETDEFAULT, ID_PASTENEST, ID_DELCOMMENTDD,
   /* from 1000: mostly notifications rather than commands (the view's title, outline, table or view
      mode changed), set up with MUIM_Notify in main.c; nothing sends the _CYC ones at present */
   ID_STYLECYC = 1000, ID_SIZECYC, ID_FONTCYC, ID_TITLE, ID_COLORCYC, ID_SPACINGCYC, ID_OUTLINECHG, ID_INTABLE, ID_PAPERCYC, ID_ORIENTCYC, ID_MARGINCYC, ID_ZOOMCYC, ID_VMODECHG,

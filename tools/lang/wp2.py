@@ -148,4 +148,7 @@ W = [
 ("Use passim", "Passim verwenden", "Utiliser passim", "Usar passim", "Usa passim"),
 ("Keep original formatting", "Originalformatierung beibehalten", "Conserver la mise en forme d'origine", "Mantener formato original", "Mantieni formattazione originale"),
 ("Mar_k Citation...", "Zitat _markieren...", "_Marquer citation...", "_Marcar cita...", "Se_gna citazione..."),
+# ---- the WordCraft sync of 2026-12
+("Update Generated Lists", "Generierte Listen aktualisieren", "Mettre à jour les listes générées", "Actualizar listas generadas", "Aggiorna elenchi generati"),
+("Tables of figures, indexes, tables of authorities and bibliographies brought up to date (not tables of contents)", "Abbildungsverzeichnisse, Indizes, Rechtsgrundlagenverzeichnisse und Literaturverzeichnisse aktualisieren (nicht Inhaltsverzeichnisse)", "Mettre à jour les tables des illustrations, les index, les tables des références et les bibliographies (pas les tables des matières)", "Actualizar tablas de ilustraciones, índices, tablas de autoridades y bibliografías (no las tablas de contenido)", "Aggiorna indici delle figure, indici analitici, indici delle fonti e bibliografie (non i sommari)"),
 ]

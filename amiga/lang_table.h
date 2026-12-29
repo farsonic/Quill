@@ -770,6 +770,8 @@
   { { "General", "Allgemein", "G\351n\351ral", "General", "Generale" } },
   { { "Hanging", "H\344ngend", "Suspendu", "Francesa", "Sporgente" } },
   { { "Headings 1, 1.1, 1.1.1", "\334berschriften 1, 1.1, 1.1.1", "Titres 1, 1.1, 1.1.1", "T\355tulos 1, 1.1, 1.1.1", "Titoli 1, 1.1, 1.1.1" } },
+  { { "Headings 1, 1.01, 1.01.01", "\334berschriften 1, 1.01, 1.01.01", "Titres 1, 1.01, 1.01.01", "T\355tulos 1, 1.01, 1.01.01", "Titoli 1, 1.01, 1.01.01" } },
+  { { "Headings 1, 1(a), 1(a)(1)", "\334berschriften 1, 1(a), 1(a)(1)", "Titres 1, 1(a), 1(a)(1)", "T\355tulos 1, 1(a), 1(a)(1)", "Titoli 1, 1(a), 1(a)(1)" } },
   { { "Indentation", "Einzug", "Retrait", "Sangr\355a", "Rientro" } },
   { { "Justified", "Blocksatz", "Justifi\351", "Justificado", "Giustificato" } },
   { { "Keep Source Formatting", "Urspr\374ngliche Formatierung beibehalten", "Conserver la mise en forme source", "Mantener formato de origen", "Mantieni formattazione originale" } },
@@ -1183,6 +1185,20 @@
   { { "_Add", "_Hinzuf\374gen", "_Ajouter", "_Agregar", "_Aggiungi" } },
   { { "Set as Default", "Als Standard festlegen", "D\351finir par d\351faut", "Establecer como predeterminado", "Imposta come predefinito" } },
   { { "New documents start with this look", "Neue Dokumente beginnen mit diesem Aussehen", "Les nouveaux documents prennent cette apparence", "Los documentos nuevos empiezan con este aspecto", "I nuovi documenti iniziano con questo aspetto" } },
+  { { "Set As _Default", "Als _Standard festlegen", "_D\351finir par d\351faut", "Establecer como _predeterminado", "Imposta come _predefinito" } },
+  { { "_This Document Only|_All Documents|_Cancel", "_Nur dieses Dokument|_Alle Dokumente|Abbre_chen", "Ce _document uniquement|_Tous les documents|_Annuler", "_Solo este documento|_Todos los documentos|_Cancelar", "_Solo questo documento|_Tutti i documenti|_Annulla" } },
+  { { "Set the default %s for this document only, or for all documents\nbased on the Normal template (new documents)?", "Standard f\374r %s nur f\374r dieses Dokument festlegen oder f\374r alle Dokumente,\ndie auf der Vorlage Normal basieren (neue Dokumente)?", "D\351finir %s par d\351faut pour ce document uniquement, ou pour tous les documents\nbas\351s sur le mod\350le Normal (nouveaux documents) ?", "\277Establecer %s predeterminado solo para este documento, o para todos los documentos\nbasados en la plantilla Normal (documentos nuevos)?", "Impostare %s predefinito solo per questo documento, o per tutti i documenti\nbasati sul modello Normal (nuovi documenti)?" } },
+  { { "font", "die Schriftart", "la police", "la fuente", "il carattere" } },
+  { { "paragraph formatting", "die Absatzformatierung", "la mise en forme du paragraphe", "el formato de p\341rrafo", "la formattazione del paragrafo" } },
+  { { "The Normal template (%s) couldn't be saved.", "Die Vorlage Normal (%s) konnte nicht gespeichert werden.", "Le mod\350le Normal (%s) n'a pas pu \352tre enregistr\351.", "No se pudo guardar la plantilla Normal (%s).", "Impossibile salvare il modello Normal (%s)." } },
+  { { "The Normal template (%s) couldn't be deleted.", "Die Vorlage Normal (%s) konnte nicht gel\366scht werden.", "Le mod\350le Normal (%s) n'a pas pu \352tre supprim\351.", "No se pudo eliminar la plantilla Normal (%s).", "Impossibile eliminare il modello Normal (%s)." } },
+  { { "_Reset|_Cancel", "_Zur\374cksetzen|Abbre_chen", "_R\351initialiser|_Annuler", "_Restablecer|_Cancelar", "_Reimposta|_Annulla" } },
+  { { "New documents will start with Quill's own formatting again; the defaults\nset with Set As Default (%s) can't be got back. Reset?", "Neue Dokumente beginnen wieder mit der Formatierung von Quill; die mit\nAls Standard festlegen gesetzten Standards (%s) gehen verloren. Zur\374cksetzen?", "Les nouveaux documents reprendront la mise en forme de Quill ; les valeurs\nd\351finies par d\351faut (%s) seront perdues. R\351initialiser ?", "Los documentos nuevos volver\341n a empezar con el formato de Quill; los valores\nestablecidos como predeterminados (%s) no se podr\341n recuperar. \277Restablecer?", "I nuovi documenti torneranno alla formattazione di Quill; le impostazioni\npredefinite (%s) andranno perse. Reimpostare?" } },
+  { { "Reset Default Formatting...", "Standardformatierung zur\374cksetzen...", "R\351initialiser la mise en forme par d\351faut...", "Restablecer formato predeterminado...", "Reimposta formattazione predefinita..." } },
+  { { "Paste as Nested Table", "Als geschachtelte Tabelle einf\374gen", "Coller en tant que tableau imbriqu\351", "Pegar como tabla anidada", "Incolla come tabella nidificata" } },
+  { { "Delete All Comments in Document", "Alle Kommentare im Dokument l\366schen", "Supprimer tous les commentaires du document", "Eliminar todos los comentarios del documento", "Elimina tutti i commenti nel documento" } },
+  { { "Delete All Resolved Comments", "Alle gel\366sten Kommentare l\366schen", "Supprimer tous les commentaires r\351solus", "Eliminar todos los comentarios resueltos", "Elimina tutti i commenti risolti" } },
+  { { "Delete the comment at the caret; or every comment, or the resolved ones", "Den Kommentar an der Einf\374gemarke l\366schen; oder alle Kommentare oder die gel\366sten", "Supprimer le commentaire au point d'insertion ; ou tous les commentaires, ou ceux r\351solus", "Eliminar el comentario del cursor; o todos los comentarios, o los resueltos", "Elimina il commento al cursore; o tutti i commenti, o quelli risolti" } },
   { { "Draw", "Zeichnen", "Dessin", "Dibujar", "Disegno" } },
   { { "Mailings", "Sendungen", "Publipostage", "Correspondencia", "Lettere" } },
   { { "Developer", "Entwicklertools", "D\351veloppeur", "Programador", "Sviluppo" } },
@@ -1491,6 +1507,8 @@
   { { "Use passim", "Passim verwenden", "Utiliser passim", "Usar passim", "Usa passim" } },
   { { "Keep original formatting", "Originalformatierung beibehalten", "Conserver la mise en forme d'origine", "Mantener formato original", "Mantieni formattazione originale" } },
   { { "Mar_k Citation...", "Zitat _markieren...", "_Marquer citation...", "_Marcar cita...", "Se_gna citazione..." } },
+  { { "Update Generated Lists", "Generierte Listen aktualisieren", "Mettre \340 jour les listes g\351n\351r\351es", "Actualizar listas generadas", "Aggiorna elenchi generati" } },
+  { { "Tables of figures, indexes, tables of authorities and bibliographies brought up to date (not tables of contents)", "Abbildungsverzeichnisse, Indizes, Rechtsgrundlagenverzeichnisse und Literaturverzeichnisse aktualisieren (nicht Inhaltsverzeichnisse)", "Mettre \340 jour les tables des illustrations, les index, les tables des r\351f\351rences et les bibliographies (pas les tables des mati\350res)", "Actualizar tablas de ilustraciones, \355ndices, tablas de autoridades y bibliograf\355as (no las tablas de contenido)", "Aggiorna indici delle figure, indici analitici, indici delle fonti e bibliografie (non i sommari)" } },
 /* ---- end WP2 */
 /* ---- begin WP3 (tools/lang/wp3.py) */
   { { "Citations & Bibliography", "Zitate und Literaturverzeichnis", "Citations et bibliographie", "Citas y bibliograf\355a", "Citazioni e bibliografia" } },
@@ -2022,6 +2040,8 @@
   { { "Text effects", "Texteffekte", "Effets de texte", "Efectos de texto", "Effetti testo" } },
   { { "Underline color", "Unterstreichungsfarbe", "Couleur de soulignement", "Color de subrayado", "Colore sottolineatura" } },
   { { "Drop cap", "Initiale", "Lettrine", "Letra capital", "Capolettera" } },
+  { { "No comment in the document is resolved.", "Kein Kommentar im Dokument ist gel\366st.", "Aucun commentaire du document n'est r\351solu.", "Ning\372n comentario del documento est\341 resuelto.", "Nessun commento del documento \350 risolto." } },
+  { { "Delete every resolved comment and its replies?", "Alle gel\366sten Kommentare mit ihren Antworten l\366schen?", "Supprimer tous les commentaires r\351solus et leurs r\351ponses ?", "\277Eliminar todos los comentarios resueltos y sus respuestas?", "Eliminare tutti i commenti risolti e le loro risposte?" } },
 /* ---- end WP5 */
 /* ---- begin WP6 (tools/lang/wp6.py) */
   { { "Compare", "Vergleichen", "Comparer", "Comparar", "Confronta" } },
@@ -3872,6 +3892,7 @@
   { { "The last of the %s pages holds too much to fit onto the pages before it.", "Die letzte der %s Seiten enth\344lt zu viel f\374r die Seiten davor.", "La derni\350re des %s pages contient trop pour tenir sur les pr\351c\351dentes.", "La \372ltima de las %s p\341ginas contiene demasiado para caber en las anteriores.", "L'ultima delle %s pagine contiene troppo per stare nelle precedenti." } },
   { { "Fit One Page can't be tracked: turn Track Changes off first.", "Eine Seite weniger kann nicht nachverfolgt werden: Schalten Sie zuerst \304nderungen nachverfolgen aus.", "Ajuster d'une page ne peut pas \352tre suivi : d\351sactivez d'abord le suivi des modifications.", "Ajustar una p\341gina no se puede controlar: desactive primero Control de cambios.", "Adatta di una pagina non pu\362 essere rilevato: disattivare prima Revisioni." } },
   { { "The document can't be brought onto a page less without making its text too small.", "Das Dokument passt nicht auf eine Seite weniger, ohne den Text zu klein zu machen.", "Impossible de gagner une page sans rendre le texte trop petit.", "No se puede quitar una p\341gina sin que el texto quede demasiado peque\361o.", "Impossibile togliere una pagina senza rendere il testo troppo piccolo." } },
+  { { "Change the default page setup? New documents based on the Normal template will use it.", "Standardseiteneinrichtung \344ndern? Neue Dokumente auf Grundlage der Vorlage Normal verwenden sie.", "Modifier la mise en page par d\351faut ? Les nouveaux documents bas\351s sur le mod\350le Normal l'utiliseront.", "\277Cambiar la configuraci\363n de p\341gina predeterminada? La usar\341n los documentos nuevos basados en la plantilla Normal.", "Modificare l'impostazione pagina predefinita? La useranno i nuovi documenti basati sul modello Normal." } },
 /* ---- end WP22a */
 /* ---- begin WP22b (tools/lang/wp22b.py) */
   { { "The document has no footnotes or endnotes.", "Das Dokument hat keine Fu\337- oder Endnoten.", "Le document n'a pas de notes de bas de page ni de notes de fin.", "El documento no tiene notas al pie ni notas al final.", "Il documento non ha note a pi\350 di pagina n\351 note di chiusura." } },
@@ -4234,6 +4255,9 @@
   { { "Speed (words a minute):", "Geschwindigkeit (W\366rter pro Minute):", "Vitesse (mots par minute) :", "Velocidad (palabras por minuto):", "Velocit\340 (parole al minuto):" } },
   { { "Pitch (Hz):", "Tonh\366he (Hz):", "Hauteur (Hz) :", "Tono (Hz):", "Tono (Hz):" } },
   { { "Read Aloud speaks through narrator.device, a sentence at a time.", "Laut vorlesen spricht \374ber narrator.device, Satz f\374r Satz.", "Lecture \340 voix haute parle par narrator.device, une phrase \340 la fois.", "Leer en voz alta habla mediante narrator.device, frase a frase.", "Leggi ad alta voce parla tramite narrator.device, una frase alla volta." } },
+  { { "Cut, copy, and paste", "Ausschneiden, Kopieren und Einf\374gen", "Couper, copier et coller", "Cortar, copiar y pegar", "Taglia, copia e incolla" } },
+  { { "Add the missing space when pasting words after a full stop", "Beim Einf\374gen von W\366rtern nach einem Satzende das fehlende Leerzeichen erg\344nzen", "Ajouter l'espace manquant en collant des mots apr\350s un point", "A\361adir el espacio que falta al pegar palabras tras un punto", "Aggiungi lo spazio mancante incollando parole dopo un punto" } },
+  { { "Default formatting", "Standardformatierung", "Mise en forme par d\351faut", "Formato predeterminado", "Formattazione predefinita" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },
@@ -4372,7 +4396,6 @@
   { { "The language the text at the caret is checked in. Click to set it.", "Die Sprache, in der der Text an der Einf\374gemarke gepr\374ft wird. Klicken zum Festlegen.", "La langue dans laquelle le texte au curseur est v\351rifi\351. Cliquez pour la d\351finir.", "El idioma en que se revisa el texto del cursor. Haga clic para establecerlo.", "La lingua in cui viene controllato il testo al cursore. Fare clic per impostarla." } },
   { { "Mark selected text as:", "Markierten Text markieren als:", "Marquer le texte s\351lectionn\351 comme :", "Marcar el texto seleccionado como:", "Contrassegna testo selezionato come:" } },
   { { "Do not check spelling or grammar", "Rechtschreibung und Grammatik nicht pr\374fen", "Ne pas v\351rifier l'orthographe ou la grammaire", "No revisar la ortograf\355a ni la gram\341tica", "Non controllare ortografia e grammatica" } },
-  { { "Set As _Default", "Als _Standard festlegen", "_D\351finir par d\351faut", "Establecer como _predeterminado", "Imposta come _predefinita" } },
   { { "\267 a dictionary is installed. Default: %s", "\267 W\366rterbuch installiert. Standard: %s", "\267 dictionnaire install\351. Par d\351faut : %s", "\267 diccionario instalado. Predeterminado: %s", "\267 dizionario installato. Predefinita: %s" } },
   { { "Make %s the language of text that has none?\nIt is checked in that language from now on.", "%s zur Sprache von Text ohne Sprache machen?\nEr wird ab jetzt in dieser Sprache gepr\374ft.", "Faire de %s la langue du texte qui n'en a pas ?\nIl sera d\351sormais v\351rifi\351 dans cette langue.", "\277Hacer de %s el idioma del texto que no tiene ninguno?\nSe revisar\341 en ese idioma a partir de ahora.", "Rendere %s la lingua del testo che non ne ha?\nDa ora verr\340 controllato in quella lingua." } },
   { { "English (Australia)", "Englisch (Australien)", "Anglais (Australie)", "Ingl\351s (Australia)", "Inglese (Australia)" } },
