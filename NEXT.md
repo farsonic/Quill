@@ -18,6 +18,52 @@ WP21a/b tables · WP22a pages and columns · WP22b note options · WP23 template
 WP24 AutoSave/recovery/properties/accessibility · WP25 views and windows · WP28a RTF · WP28b ODT ·
 WP28c HTML and Markdown · WP29 PDF depth and page images · WP31 proofing languages.
 
+## WordCraft sync of 2026-12-29 (branch `wcsync2`)
+
+`docs/wordcraft-gap.md` was compared with WordCraft's `main` at `402187ea` (2026-12-29), 4,349 commits after
+`22a73d9`. Most of them are its move onto craft-libs' interface framework, the DOCX validator, MCP/control
+channel, the browser build and printing; the user-visible ones were sorted from docs/progress/ (one line per
+change), the parity documents' diffs and the ribbon code. Catalogue: 522 → 529 (Set As Default in Font,
+Paragraph, Page Setup and Modify Style on a Normal template, Reset Default Formatting, Delete All Comments in
+Document, Delete All Resolved Comments; Update Table of Figures renamed Update Generated Lists); ribbon-only:
+Paste as Nested Table, Accept/Reject and Move to Next (Quill had those). Ribbon: **522 ✅ · 3 🟨 · 0 ⬜ · 28 ➖ of
+553**; section 2: 93 ✅ · 41 🟨 · 20 ⬜ · 19 ➖ (eleven new lines).
+
+Done on the branch (native tests 2578 → 2631, ASan/UBSan; vbcc 0.9h links `Quill`):
+- **Normal template** (core/normal.c): new blank documents are read from `PROGDIR:Normal.dotx` when there is
+  one (main.c `blank_doc`); Set As Default in the Font and Paragraph windows (main.c `font_default`,
+  `para_default`: this document only, or the template too; `doc_default_char`/`doc_default_para` change the
+  document's defaults and its Normal style in one undo step), in Page Setup (wp_pages.c `setup_default`, the
+  template only, as Word), Modify Style's "New documents based on this template" without an attached
+  template (wp_styles.c `style_to_template`); Reset Default Formatting (`ID_RESETDEFAULT`: Format menu, Options
+  › Advanced) deletes the file and Design's Set as Default look. Tests: test_wp13.c `normal_template`.
+- **Delete All Resolved Comments** (core/review.c `rv_delete_resolved_comments`, WP5 `ID_RV_DELRESOLVED`) and
+  the Review tab's Delete as a split button with its list (`ID_DELCOMMENTDD`). Tests: test_wp5.c.
+- **Update Generated Lists** (core/refsgen.c `refs_update_lists`, WP2 `ID_RF_GENLISTS`): tables of figures,
+  indexes, tables of authorities, bibliographies; not tables of contents. Tests: test_wp2.c `generated_lists`.
+- **Paste as Nested Table** (core/doc.c `frag_tables`, `doc_paste_nested`; `ID_PASTENEST`, `CMD_PASTEAS` 3):
+  fragments now keep whole table rows (from a row's start to a row's end); ordinary Paste still drops the
+  cells, as before. Tests: test_wp21b.c `paste_nested`.
+- **Paste spacing** (#6931, `doc_paste_spacing`, Options › Advanced, Quill.prefs `pastespace`), heading
+  numbering 1 1.01 1.01.01 and 1 1(a) 1(a)(1) (#7015, `LP_HEADPAD`, `LP_STATUTE`), new tables in the caret's
+  font (#11536), notes in plain text (#3272), `/DisplayDocTitle` in PDFs (#6465). Tests: test_wp10.c,
+  test_wp21b.c `table_caret_font`, test_wp22b.c `text_notes`, test_wp29.c.
+
+Left, marked in the gap document: elbow and curved connectors and glued connector ends (🟨: Quill's shapes have
+no connection sites), Word 6/95 .doc, saving or opening embedded files (Quill drops OLE objects), tracked
+changes' `w16du:dateUtc` and local-time `w:date`, Copy path on the Recent list, a default document zoom,
+Hindi and WordCraft's other new interface languages (Devanagari needs fonts Quill's Latin-1 interface hasn't).
+Left out (➖ as before): agents/MCP in the open window, language packs, browser save service, print dialogs.
+Also seen upstream, not reviewed against Quill one by one: the tracked insertion of footnote references,
+fields and equations (#11824), the Compare and Reject All whitespace fixes, layout details of Word 2010
+compatibility mode (#6355, #6352, #6805), table column sharing, drop caps beside short paragraphs (#7934).
+
+Not checked on an Amiga or in an emulator: the Font, Paragraph and Page Setup windows with their third button
+(widths at 640 px, the German labels), the scope requester, reading and writing PROGDIR:Normal.dotx (the
+write goes to `Normal.dotx.new`, then the old file is deleted and the new one renamed), the Review tab's Delete
+split button and its list, Paste as Nested Table from the Paste list, the two Options rows. `tools/ribbonfit.py`
+says every tab still fits 618 px in all five languages (References and Review grew a little).
+
 ## WordCraft sync of 2026-11-18 (branch `wcsync`)
 
 `docs/wordcraft-gap.md` was compared again with WordCraft's `main` at `22a73d9` (2026-11-17): twelve new ribbon

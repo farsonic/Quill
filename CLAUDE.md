@@ -29,7 +29,7 @@ Native tests (needs only a C compiler; this is what CI runs, and it must stay gr
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
        core/*.c tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest && /tmp/quill_coretest | tail -3
 
-Expected: `1808 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
+Expected: `2631 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
 `tests/data/` and `fonts/`).
 
 Amiga binary: `./build.sh` runs the native tests, then builds `Quill` with vbcc (about 10 minutes).
@@ -71,12 +71,14 @@ MUI is the reference. Alt-key combinations may not reach an emulated Amiga throu
 ## Where work stands
 
 Every work package is merged into `master` (the seven branches that were unfinished, `protect`, `cite`, `refs`,
-`custom`, `controls`, `mailings` and `intl`, plus the 2026-11 WordCraft sync and `gaps2`). Against WordCraft
-`22a73d9` (2026-11-17), `docs/wordcraft-gap.md` counts 512 of 543 ribbon commands done, 3 partly, none missing
-and 28 left out on purpose. Before the next release (0.16): an emulator and real-Amiga check of everything added
-since 0.15 (new tabs and windows, ribbon collapsing at 640 px, right-to-left text), README "New in 0.16", version
-strings, package with the certificate check. Still open: WP30 (more interface languages) and the partial items in
-the gap document. Next upstream review: WordCraft commits after `22a73d9`.
+`custom`, `controls`, `mailings` and `intl`, plus the 2026-11 WordCraft sync and `gaps2`). The 2026-12 WordCraft
+sync is on branch `wcsync2` (NEXT.md): against WordCraft `402187ea` (2026-12-29), `docs/wordcraft-gap.md`
+counts 522 of 553 ribbon commands done, 3 partly, none missing and 28 left out on purpose; new blank documents
+start from the Normal template `PROGDIR:Normal.dotx` (core/normal.c) when Set As Default has made one. Before
+the next release (0.16): an emulator and real-Amiga check of everything added since 0.15 (new tabs and windows,
+ribbon collapsing at 640 px, right-to-left text, the Set As Default buttons), README "Since 0.15", version
+strings, package with the certificate check. Still open: WP30 (more interface languages) and the partial items
+in the gap document. Next upstream review: WordCraft commits after `402187ea`.
 
 ## Issues
 
