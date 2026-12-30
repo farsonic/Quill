@@ -6628,7 +6628,8 @@ static const DocFormat fmt_txt = { "Plain Text", "txt|text|asc", NULL, load_txt,
 extern const DocFormat fmt_odt, fmt_fodt, fmt_doc, fmt_rtf, fmt_html, fmt_markdown;     /* (fmt_fodt: WP28b's Flat ODT) */
 extern const DocFormat fmt_dotx, fmt_dotm, fmt_docm;      /* (WP23, core/blocks.c; fmt_docm WP28e) */
 extern const DocFormat fmt_wordxml;             /* (WP28e, core/wordxml.c: Flat OPC and Word 2003 XML) */
-const DocFormat *const doc_formats[] = { &fmt_odt, &fmt_fodt, &fmt_docx, &fmt_doc, &fmt_dotx, &fmt_dotm, &fmt_docm, &fmt_wordxml, &fmt_rtf, &fmt_html, &fmt_markdown, &fmt_txt };
+extern const DocFormat fmt_latex;               /* (parity 2026-12, core/latex.c) */
+const DocFormat *const doc_formats[] = { &fmt_odt, &fmt_fodt, &fmt_docx, &fmt_doc, &fmt_dotx, &fmt_dotm, &fmt_docm, &fmt_wordxml, &fmt_rtf, &fmt_html, &fmt_markdown, &fmt_latex, &fmt_txt };
 const int doc_nformats = (int)(sizeof doc_formats / sizeof doc_formats[0]);
 /* whether path ends in "." and one of exts (ext|ext|...), ignoring case (Amiga names are case-insensitive) */
 static int ext_in(const char *path, const char *exts)

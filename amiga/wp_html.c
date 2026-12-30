@@ -16,7 +16,7 @@
 #include "wphooks.h"
 #include "../core/fmtio.h"
 
-enum { ID_HTML_SAVE = ID_WP28C_FIRST, ID_MD_SAVE, ID_MD_SOURCE };
+enum { ID_HTML_SAVE = ID_WP28C_FIRST, ID_MD_SAVE, ID_MD_SOURCE, ID_TEX_SAVE };   /* (ID_TEX_SAVE: the parity work of 2026-12, core/latex.c) */
 enum { MS_SOURCE = 1 };              /* state bit: the window shows a Markdown source */
 int wp28_save_copy(const char *title, const char *ext, const char *pattern);     /* (wp_rtf.c) */
 Doc *wp_swap_doc(Doc *d, int changed);                                           /* (main.c) */
@@ -77,6 +77,7 @@ int wp28c_command(ULONG id, LONG value)
 {
   if (id == ID_HTML_SAVE) wp28_save_copy("Save as a web page", "html", "#?.(html|htm)");
   else if (id == ID_MD_SAVE) wp28_save_copy("Save as Markdown", "md", "#?.(md|markdown)");
+  else if (id == ID_TEX_SAVE) wp28_save_copy("Save as LaTeX", "tex", "#?.(tex|latex|ltx)");
   else if (id == ID_MD_SOURCE) md_source();
   return WPR_DONE;
 }
@@ -89,6 +90,7 @@ static const WpGroup groups[] = {
 static const WpMenu menus[] = {
   { WM_FILE, { NM_ITEM, (STRPTR)"Save As Web Page...", 0, 0, 0, (APTR)ID_HTML_SAVE } },
   { WM_FILE, { NM_ITEM, (STRPTR)"Save As Markdown...", 0, 0, 0, (APTR)ID_MD_SAVE } },
+  { WM_FILE, { NM_ITEM, (STRPTR)"Save As LaTeX...", 0, 0, 0, (APTR)ID_TEX_SAVE } },
   { WM_VIEW, { NM_ITEM, (STRPTR)"Markdown Source", 0, 0, 0, (APTR)ID_MD_SOURCE } }
 };
 
@@ -98,5 +100,5 @@ const WpPackage wp28c_package = {
   "WP28c", ID_WP28C_FIRST, ID_WP28C_LAST,
   wp28c_command, state, NULL, NULL, NULL, NULL, cleanup,
   groups, 1,
-  menus, 3
+  menus, 4
 };

@@ -4383,6 +4383,8 @@
   { { "Source", "Quelle", "Source", "Origen", "Origine" } },
   { { "The document's Markdown as text to edit (again: read back as the document)", "Das Markdown des Dokuments als Text zum Bearbeiten (erneut: wieder als Dokument gelesen)", "Le Markdown du document en texte \340 modifier (\340 nouveau : relu comme document)", "El Markdown del documento como texto para editar (otra vez: le\355do de nuevo como documento)", "Il Markdown del documento come testo da modificare (di nuovo: riletto come documento)" } },
   { { "This document is open in another window too.\nClose that window first.%s", "Dieses Dokument ist auch in einem anderen Fenster ge\366ffnet.\nSchlie\337en Sie zuerst dieses Fenster.%s", "Ce document est aussi ouvert dans une autre fen\352tre.\nFermez d'abord cette fen\352tre.%s", "Este documento tambi\351n est\341 abierto en otra ventana.\nCierre primero esa ventana.%s", "Questo documento \350 aperto anche in un'altra finestra.\nChiudere prima quella finestra.%s" } },
+  { { "Save As LaTeX...", "Speichern unter LaTeX...", "Enregistrer en LaTeX...", "Guardar como LaTeX...", "Salva come LaTeX..." } },
+  { { "Save as LaTeX", "Als LaTeX speichern", "Enregistrer en LaTeX", "Guardar como LaTeX", "Salva come LaTeX" } },
 /* ---- end WP28c */
 /* ---- begin WP28d (tools/lang/wp28d.py) */
 /* ---- end WP28d */

@@ -9,6 +9,9 @@
 #include "../core/edit.h"
 #include "../core/inspect.h"
 #include "../core/layout.h"
+#include "../core/table.h"
+#include "../core/fmtio.h"
+#include "../core/math.h"
 
 /* Options > Proofing: words in capitals, Internet and file addresses */
 static void spelling_options(void)
@@ -108,7 +111,6 @@ static void wrap_sides(void)
   Doc *d = doc_new(), *b;
   Pos c = doc_start(d);
   Layout *L;
-  i32 body = d->page.width - d->page.left - d->page.right;
   int k, i, side;
   char ref[8];
   for (i = 0; i < 12; i++) doc_insert(d, &c, T, (u32)strlen(T), NULL);
@@ -147,8 +149,102 @@ static void wrap_sides(void)
   doc_free(d);
 }
 
+/* LaTeX: written as WordCraft writes it, and read back */
+extern const DocFormat fmt_latex;
+static void latex(void)
+{
+  static const char *const words[] = { "Main Heading", "Second Level", "Some bold and italic text with a link.", "first", "second", "A quoted line." };
+  static const char src[] =
+    "% a test\n\\documentclass{article}\n\\title{The Title}\n\\author{Ada Writer}\n\\begin{document}\n\\maketitle\n"
+    "\\section*{Intro}\nSome \\textbf{bold} and \\emph{italic} text, 50\\% off \\& more~here.\\footnote{A note.}\n\n"
+    "\\subsection{Lists}\n\\begin{itemize}\n\\item one\n\\item two\n\\begin{enumerate}\n\\item inner\n\\end{enumerate}\n\\end{itemize}\n\n"
+    "Inline $x^2+1$ and display:\n\\[\\frac{a}{b}\\]\n"
+    "\\begin{tabular}{|l|r|}\n\\hline\nA & B \\\\\n\\hline\nC & D \\\\\n\\hline\n\\end{tabular}\n\n"
+    "See \\href{https://example.org/x}{the site} -- or --- not.\n\\newpage\nLast page.\n\\end{document}\n";
+  Doc *d = doc_new(), *b;
+  Pos c = P(0, 0);
+  size_t n;
+  u8 *out;
+  char *t;
+  int i, k;
+  unsigned lost = 0;
+  char err[200] = "";
+  for (i = 0; i < 6; i++) { if (i) doc_insert(d, &c, "\n", 1, NULL); doc_insert(d, &c, words[i], (u32)strlen(words[i]), NULL); }
+  doc_apply_style(d, 0, 0, fmt_heading_style(d, 1));
+  doc_apply_style(d, 1, 1, fmt_heading_style(d, 2));
+  doc_toggle(d, P(2, 5), P(2, 9), CF_BOLD);
+  doc_toggle(d, P(2, 14), P(2, 20), CF_ITALIC);
+  {
+    CharFmt f;
+    memset(&f, 0, sizeof f);
+    f.link = (u16)doc_link(d, "https://example.com/x");
+    doc_format(d, P(2, 31), P(2, 37), CM_LINK, &f);
+  }
+  k = doc_new_list(d, 0);
+  { ParaFmt pf; memset(&pf, 0, sizeof pf); pf.list = (u16)k; doc_para_format(d, 3, 3, PM_LIST, &pf); }
+  k = doc_new_list(d, 1);
+  { ParaFmt pf; memset(&pf, 0, sizeof pf); pf.list = (u16)k; doc_para_format(d, 4, 4, PM_LIST, &pf); }
+  doc_apply_style(d, 5, 5, fmt_quote_style(d));
+  c = doc_end_pos(d);
+  doc_insert(d, &c, "\n", 1, NULL);
+  tbl_insert(d, &c, 2, 2, 6000);
+  for (i = 0; i < (int)d->np; i++) if (d->p[i]->pf.cell.table) { Pos q = P((u32)i, 0); doc_insert(d, &q, "cell", 4, NULL); }
+  strcpy(d->title, "Sample Title"); strcpy(d->author, "Ada Writer");
+  out = fmt_latex.save(d, &n);
+  t = out ? (char *)malloc(n + 1) : NULL;
+  if (t) { memcpy(t, out, n); t[n] = 0; }
+  ok("latex: written", t && !strncmp(t, "% Written by Quill", 18) && strstr(t, "\\documentclass{article}"));
+  ok("latex: headings", t && strstr(t, "\\section*{Main Heading}") && strstr(t, "\\subsection*{Second Level}"));
+  ok("latex: bold, italic, a link", t && strstr(t, "\\textbf{bold}") && strstr(t, "\\textit{italic}") && strstr(t, "\\href{https://example.com/x}{a link}"));
+  ok("latex: lists, a quote, a table", t && strstr(t, "\\begin{itemize}") && strstr(t, "\\begin{enumerate}") && strstr(t, "\\begin{quote}") && strstr(t, "\\begin{tabular}") && strstr(t, "\\begin{center}"));
+  ok("latex: pdftitle and pdfauthor, the end", t && strstr(t, "pdftitle={Sample Title}") && strstr(t, "pdfauthor={Ada Writer}") && strstr(t, "\\end{document}\n"));
+  /* read back: the same paragraphs' words */
+  b = t ? fmt_latex.load((const u8 *)t, n, &lost, err, sizeof err) : NULL;
+  ok("latex: read back", b && b->np >= 6 && !strcmp(b->p[0]->t, "Main Heading") && fmt_heading_level(b, b->p[0]->pf.style) == 1 && fmt_heading_level(b, b->p[1]->pf.style) == 2 &&
+     !strcmp(b->p[2]->t, words[2]) && (para_fmt_at(b->p[2], 6)->flags & CF_BOLD) && (para_fmt_at(b->p[2], 15)->flags & CF_ITALIC) && para_fmt_at(b->p[2], 34)->link && !para_fmt_at(b->p[2], 29)->link);
+  if (b) { u32 j, inl = 0; for (j = 0; j < b->np; j++) if (b->p[j]->pf.cell.table) inl++; ok("latex: the table read back", inl == 4); }
+  doc_free(b);
+  free(t); free(out);
+  doc_free(d);
+  /* a LaTeX file of its own */
+  ok("latex: known by its \\documentclass", fmt_latex.sniff((const u8 *)src, sizeof src - 1));
+  b = fmt_latex.load((const u8 *)src, sizeof src - 1, &lost, err, sizeof err);
+  ok("latex: read", b != NULL);
+  if (b) {
+    u32 j, maths = 0, cells = 0, items = 0;
+    int title = -1, intro = -1, some = -1, last = -1;
+    for (j = 0; j < b->np; j++) {
+      const char *x = b->p[j]->t;
+      u32 o;
+      for (o = 0; o + 4 <= b->p[j]->len; o++) if (IS_MATH(x + o)) maths++;
+      if (b->p[j]->pf.cell.table) cells++;
+      if (b->p[j]->pf.list) items++;
+      if (!strcmp(x, "The Title")) title = (int)j;
+      if (!strcmp(x, "Intro")) intro = (int)j;
+      if (!strncmp(x, "Some bold and italic text, 50% off & more", 41)) some = (int)j;
+      if (!strcmp(x, "Last page.")) last = (int)j;
+    }
+    ok("latex: title and author", !strcmp(b->title, "The Title") && !strcmp(b->author, "Ada Writer") && title >= 0 && !strcmp(b->styles[b->p[title]->pf.style].id, "Title"));
+    ok("latex: a heading, bold and italic, escapes", intro >= 0 && fmt_heading_level(b, b->p[intro]->pf.style) == 1 && some >= 0 &&
+       (para_fmt_at(b->p[some], 5)->flags & CF_BOLD) && (para_fmt_at(b->p[some], 14)->flags & CF_ITALIC) && strstr(b->p[some]->t, "more\xc2\xa0here."));
+    ok("latex: the footnote", b->nnotes == 1 && b->notes[0].np && !strcmp(b->notes[0].p[0]->t, "A note."));
+    ok("latex: lists, two equations, a table of four cells", items == 3 && maths == 2 && cells == 4);
+    ok("latex: dashes, the link, the page break", last >= 0 && b->p[last]->pf.pagebreak);
+    for (j = 0; j < b->np; j++) if (strstr(b->p[j]->t, "the site")) ok("latex: the link and the dashes", strstr(b->p[j]->t, "\xe2\x80\x93 or \xe2\x80\x94 not.") && para_fmt_at(b->p[j], (u32)(strstr(b->p[j]->t, "the site") - b->p[j]->t))->link);
+    {
+      Doc *again;
+      unsigned l2 = 0;
+      again = docx_again(b, &l2);
+      ok("latex: what was read saves as .docx", again && again->np == b->np);
+      doc_free(again);
+    }
+    doc_free(b);
+  } else printf("  %s\n", err);
+}
+
 void test_wp_parity(void)
 {
+  latex();
   wrap_sides();
   change_dates();
   spelling_options();
