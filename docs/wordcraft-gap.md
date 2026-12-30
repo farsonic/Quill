@@ -12,7 +12,7 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 
 ## Summary
 
-- **Ribbon commands:** 553 in WordCraft (its catalogue, the Zotero and Help tabs plus the Paragraph Tools and Markdown Source of its ribbon), 525 of them applicable to Quill. Quill has **523** (✅), **2** partly (🟨) and lacks **0** (⬜); 28 are ➖. So Quill covers 100% of the applicable commands fully and 100% at least in part.
+- **Ribbon commands:** 553 in WordCraft (its catalogue, the Zotero and Help tabs plus the Paragraph Tools and Markdown Source of its ribbon), 525 of them applicable to Quill. Quill has **524** (✅), **1** partly (🟨) and lacks **0** (⬜); 28 are ➖. So Quill covers 100% of the applicable commands fully and 100% at least in part.
 - **Beyond the ribbon (section 2):** 176 features: ✅ 154, 🟨 3, ⬜ 0, ➖ 19 (2026-11: nine added from WordCraft's new work; 2026-12: eleven more; 2026-12-30, the parity branch: 30 more done, half of them lines done long since and now marked; then on branch `arexx`: more than 8 tab stops, Word's number formats, indents in characters, positional tabs, page background pictures, Find in every story, kerning, ligatures and OpenType figures, alignment guides, tracked style changes, Word 6.0/95 files, the region, the navigation pane's collapsing and promoting, RTF, HTML and pictures pasted from other programs, tagged PDF, WMF/EMF, OLE objects and their embedded files, VML pictures, shapes and text boxes, table row exceptions, elbow and curved connectors, embedded fonts, latent styles and the font table, Restrict Editing's ranges in headers and table rows, shapes' line ends, caps and adjustments, 61 more preset shapes, .doc pictures' cropping, comments' dates, drawn shapes and text boxes; then 19 more presets (80 in all), numbering instances and level overrides, and the rest of VML: paths over formulas, curves, arcs, groups and Word 2000-2007 WordArt; a paragraph mark's formatting change, altChunk parts imported, Word 2010-2013 settings kept, glued connectors kept, Word's pieced presets drawn, Russian and Turkish hyphenation, tables in header tables, rejecting kept table and section changes, grammar rules for French, Spanish, Italian and German).
 - **Strongest:** Home (formatting, lists, styles), Table Layout, Header & Footer, Layout, Design, the views and the core editing keys.
 - **Missing whole:** nothing: every ribbon tab is covered (References, Mailings and Developer since WP2, WP3, WP4 and WP16). No ribbon command is missing any more (Drawing Canvas and Markdown Source were the last, 2026-11).
@@ -24,7 +24,7 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 | File | 24 | 22 | 0 | 0 | 2 |
 | Quick Access | 5 | 5 | 0 | 0 | 0 |
 | Title Bar | 1 | 1 | 0 | 0 | 0 |
-| Home | 119 | 117 | 1 | 0 | 1 |
+| Home | 119 | 118 | 0 | 0 | 1 |
 | Insert | 53 | 47 | 0 | 0 | 6 |
 | Draw | 11 | 10 | 0 | 0 | 1 |
 | Design | 10 | 10 | 0 | 0 | 0 |
@@ -48,7 +48,7 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 | Chart Design | 5 | 5 | 0 | 0 | 0 |
 | Editing | 41 | 41 | 0 | 0 | 0 |
 | Tools | 7 | 7 | 0 | 0 | 0 |
-| **All** | **553** | **523** | **2** | **0** | **28** |
+| **All** | **553** | **524** | **1** | **0** | **28** |
 
 | Area | ✅ | 🟨 | ⬜ | ➖ |
 |---|---|---|---|---|
@@ -195,7 +195,7 @@ In WordCraft's catalogue order (tab, then its groups), then the Zotero and Help 
 
 - ✅ Search (Tell Me) (Search) `tools.search` — the Tell Me box at the right of the tab strip (magnifier, "Tell me" when there is room), the Help key or View › Customize › Tell Me...: a field and the 12 best commands as you type, found by their name in the language shown (accents and case ignored, every word, word starts first) or in English, each with its tab and group; Return or a double-click runs it (a list opens on the ribbon); the recent ones show before anything is typed. Every ribbon tool and menu item, the packages' included (amiga/wp_custom.c; ranking core/custom.c `cmd_search`/`cmd_match`, tests/test_wp26.c) [WP26]
 
-### Home (119: ✅ 117 · 🟨 1 · ⬜ 0 · ➖ 1)
+### Home (119: ✅ 118 · 🟨 0 · ⬜ 0 · ➖ 1)
 
 - ✅ Paste (Clipboard) `edit.paste` — `ID_PASTEDD` split button / `ID_PASTE`
 - ✅ Paste Keep Text Only (Clipboard) `edit.pasteText` — `ID_PASTETEXT` (`CMD_PASTEAS`)
@@ -224,7 +224,7 @@ In WordCraft's catalogue order (tab, then its groups), then the Zotero and Help 
 - ✅ Superscript (Font) `format.superscript` — `ID_SUPER`
 - ✅ Text Effects Outline (Font) `format.outline` — `FX2_OUTLINE` (`w:outline`): Text Effects list, Font window, Format menu, right-button menu; hollow letters on screen, stroked (2 Tr) in the PDF [WP9]
 - ✅ Text Effects Shadow (Font) `format.shadow` — `FX2_SHADOW` (`w:shadow`): a grey copy behind, on screen and in the PDF [WP9]
-- 🟨 Text Effects and Typography (Font) `format.textEffects` — the Font group's Text Effects list (`ID_C_EFFECTS`): outline, shadow, emboss, engrave, hidden, shading, underline colour, enclose, standard ligatures and old-style/lining/tabular/proportional numbers and stylistic sets (`w14:ligatures`/`w14:numForm`/`w14:numSpacing`/`w14:stylisticSets`: drawn in PDFs and printouts and measured where the TrueType font has them (parity 2026-12-30, core/fonts.c GSUB), and Kerning for fonts (`w:kern`, GPOS and kern pairs). Still 🟨: every other `w14` text effect (fill, outline colour, glow, reflection, 3-D) and `w:effect` are kept verbatim on ordinary text, not drawn there through a save (`CharFmt.rx`, core/charfx.c); their galleries are WordArt's, WP19, which draws fill, outline, shadow, glow, reflection and bevel (core/wordart.c) and edits them in place in `rx` [WP9]
+- ✅ Text Effects and Typography (Font) `format.textEffects` — the Font group's Text Effects list (`ID_C_EFFECTS`): outline, shadow, emboss, engrave, hidden, shading, underline colour, enclose, standard ligatures and old-style/lining/tabular/proportional numbers and stylistic sets (`w14:ligatures`/`w14:numForm`/`w14:numSpacing`/`w14:stylisticSets`: drawn in PDFs and printouts and measured where the TrueType font has them (parity 2026-12-30, core/fonts.c GSUB), and Kerning for fonts (`w:kern`, GPOS and kern pairs). The other `w14` text effects are drawn on ordinary text too, on screen and in PDFs, as WordArt draws them (amiga/view.c `draw_text` and core/pdf.c `wp19_pdf_text` take any run whose `CharFmt.rx` has them, `WA_RICH`: fill, gradient, outline colour and width, shadow, glow, reflection, the top bevel), and (arexx branch) the 3-D contour (`w14:contourW`/`w14:contourClr`: a band round the letters, core/wordart.c; tests/test_wp19.c `contour`); their galleries are WordArt's, WP19, which edits them in place in `rx`. What Word shows and Quill doesn't: 3-D depth and materials, which in line text (Word's camera fixed straight on) show only through the lighting's shading; `w:effect` (Word 97's animated text) is kept and written back, and not shown, as in Word since 2007. [WP9]
 - ✅ Text Highlight Color (Font) `format.highlight` — `ID_HIGHLIGHT` (16 colours)
 - ✅ Font Color (Font) `format.color` — `ID_FONTCOLOR` (+ More Colours)
 - ✅ Character Shading (Font) `format.shading` — `CharFmt.shade`, apart from the highlight (`w:shd` on runs, Word's pct patterns as greys): Text Effects list and Format menu (grey on or off, `ID_C_SHADETOGGLE`), Font window "Shading" colours; drawn under the highlight on screen and in the PDF [WP9]

@@ -189,10 +189,13 @@ static void parse_fx(const char *s, TextFx *fx, int *any)
         }
       else xml_skip(&x);
       *any = 1;
-    } else if (r == 7) {                           /* props3d: its top bevel */
+    } else if (r == 7) {                           /* props3d: its top bevel (arexx branch: and its contour) */
+      long cw = anum(&x, "contourW", 0);
+      if (cw > 0 && cw < 2540000) { fx->cw = (i32)(cw / 635); if (!fx->cw) fx->cw = 1; fx->ccol = 0; *any = 1; }
       if (!x.pending_end)
         while (xml_next(&x) != XT_EOF) {
           if (x.type == XT_END && x.depth < d0) break;
+          if (x.type == XT_START && !strcmp(x.name, "contourClr")) { u8 a; fx->ccol = inner_colour(&x, &a); continue; }
           if (x.type == XT_START && !strcmp(x.name, "bevelT")) {
             const char *p = xml_attr(&x, "prst");
             fx->bevel = (u8)(!p || !strcmp(p, "circle") ? BV_CIRCLE : !strcmp(p, "relaxedInset") ? BV_RELAXED : !strcmp(p, "slope") ? BV_SLOPE :
@@ -284,13 +287,15 @@ static void w_elem(Buf *b, const TextFx *fx, int r)
     buf_adds(b, "<w14:textFill>"); w_fill(b, fx->fill, fx->fcol, fx->falpha, fx); buf_adds(b, "</w14:textFill>");
     break;
   case 6:
-    if (!fx->bevel) break;
+    if (!fx->bevel && !fx->cw) break;
     buf_adds(b, "<w14:scene3d><w14:camera w14:prst=\"orthographicFront\"/><w14:lightRig w14:rig=\"threePt\" w14:dir=\"t\"><w14:rot w14:lat=\"0\" w14:lon=\"0\" w14:rev=\"0\"/></w14:lightRig></w14:scene3d>");
     break;
   case 7:
-    if (!fx->bevel) break;
-    buf_printf(b, "<w14:props3d w14:extrusionH=\"0\" w14:contourW=\"0\" w14:prstMaterial=\"warmMatte\"><w14:bevelT w14:w=\"38100\" w14:h=\"38100\" w14:prst=\"%s\"/></w14:props3d>",
-               bevel_prst[fx->bevel < BV_N ? fx->bevel : 1]);
+    if (!fx->bevel && !fx->cw) break;
+    buf_printf(b, "<w14:props3d w14:extrusionH=\"0\" w14:contourW=\"%ld\" w14:prstMaterial=\"warmMatte\">", (long)fx->cw * 635);
+    if (fx->bevel) buf_printf(b, "<w14:bevelT w14:w=\"38100\" w14:h=\"38100\" w14:prst=\"%s\"/>", bevel_prst[fx->bevel < BV_N ? fx->bevel : 1]);
+    if (fx->cw) { buf_adds(b, "<w14:contourClr>"); w_colour(b, fx->ccol, 0); buf_adds(b, "</w14:contourClr>"); }
+    buf_adds(b, "</w14:props3d>");
     break;
   }
 }
@@ -912,7 +917,7 @@ int wa_render(const WaPath *p, const TextFx *fx, u32 color, long num, long den, 
 {
   static const TextFx plain;
   Xf t;
-  i32 bx0, by0, bx1, by1, m, mb, w, h, lw16 = 0, *s = NULL, bw, bh;
+  i32 bx0, by0, bx1, by1, m, mb, w, h, lw16 = 0, cw16 = 0, *s = NULL, bw, bh;
   u8 *fill = NULL, *ink = NULL, *tmp = NULL, *px;
   int hollow, ok = 0;
   long k, n;
@@ -927,6 +932,7 @@ int wa_render(const WaPath *p, const TextFx *fx, u32 color, long num, long den, 
   bw = bx1 - bx0; bh = by1 - by0;
   if (fx->line == WF_SOLID || p->bold) { lw16 = (i32)((long long)(fx->line == WF_SOLID ? fx->lw : 0) * num * 16 / den); if (lw16 < 12) lw16 = 12; }
   m = lw16 / 32 + 2;
+  if (fx->cw) { cw16 = (i32)((long long)fx->cw * num * 32 / den); if (cw16 < 16) cw16 = 16; m += cw16 / 32 + 1; }
   if ((layers & WL_SOFT) && fx->glow) m += TW(fx->glrad) + 2;
   if ((layers & WL_SOFT) && fx->shadow) { i32 sm = TW(fx->shdist) + TW(fx->shblur) + 2; if (sm > m) m = sm; }
   mb = m;
@@ -944,6 +950,7 @@ int wa_render(const WaPath *p, const TextFx *fx, u32 color, long num, long den, 
   /* the letters' ink: their fill, with their outline */
   if (!hollow) memcpy(ink, fill, (size_t)n);
   if (lw16) stroke_segs(ink, w, h, s, p->n, lw16);
+  if (cw16) stroke_segs(ink, w, h, s, p->n, cw16);         /* (the contour is part of the letters' solid) */
   fc = fx->fill == WF_SOLID ? fx->fcol : fx->fill == WF_GRAD ? fx->gcol[0] : color;
   if (layers & WL_SOFT) {
     if (fx->refl) {
@@ -982,6 +989,12 @@ int wa_render(const WaPath *p, const TextFx *fx, u32 color, long num, long den, 
   }
   if (layers & WL_LETTERS) {
     i32 y, x;
+    if (cw16) {
+      /* (arexx branch) the contour: a band round the letters, under them */
+      memset(tmp, 0, (size_t)n);
+      stroke_segs(tmp, w, h, s, p->n, cw16);
+      for (k = 0; k < n; k++) over(px + 4 * k, fx->ccol, tmp[k]);
+    }
     if (fx->fill == WF_GRAD) {
       /* across the letters' box at the gradient's angle, or out from its centre */
       long c = icos(fx->gangle), sn = isin(fx->gangle), cx = (bx0 + bx1) / 2 - t.ox, cy = (by0 + by1) / 2 - t.oy;
@@ -1065,6 +1078,13 @@ void wa_pdf_letters(Buf *b, const WaPath *p, const TextFx *fx, u32 color, i32 ox
   u32 fc;
   if (p->n <= 0) return;
   if (color == COLOR_AUTO) color = 0;
+  if (fx->cw) {
+    /* (arexx branch) the contour under the letters */
+    pdf_rgb(b, fx->ccol, "RG");
+    buf_printf(b, "%ld w 1 j 1 J ", (long)fx->cw * 2);
+    pdf_path(b, p, ox, oy);
+    buf_adds(b, "S\n");
+  }
   fc = fx->fill == WF_SOLID ? on_white(fx->fcol, fx->falpha) : fx->fill == WF_GRAD ? fx->gcol[0] : color;
   if (fx->fill == WF_GRAD) {
     /* the gradient as 64 bands across the letters' box, under the letters as a clip */

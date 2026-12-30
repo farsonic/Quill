@@ -29,7 +29,7 @@ Native tests (needs only a C compiler; this is what CI runs, and it must stay gr
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
        core/*.c tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest && /tmp/quill_coretest | tail -3
 
-Expected: `3654 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
+Expected: `3658 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
 `tests/data/` and `fonts/`).
 
 Amiga binary: `./build.sh` runs the native tests, then builds `Quill` with vbcc (about 10 minutes).
@@ -126,7 +126,7 @@ in the gap document.
 
 Branch `arexx` (2026-12-30, NEXT.md's first section): the ARexx interface above, the user's 0.16-test3 report
 (11 items), speed and memory (docs/performance.md), and parity: the WordCraft review to `1e855383` and section
-2 of the gap document at 154 done, 3 partly, none missing, 19 left out (ribbon: 523/2/0/28). Version
+2 of the gap document at 154 done, 3 partly, none missing, 19 left out (ribbon: 524/1/0/28). Version
 0.16-test4 (`amiga/version.h`, the one place). Next upstream review: WordCraft commits after `1e855383`.
 
 ## Issues

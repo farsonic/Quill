@@ -197,6 +197,37 @@ static void drawing(void)
   ok("render: a reflection goes below the letters", wa_render(&p, &fx, 0, 1, 10, WL_ALL, &r) && r.oy + r.h > 30);
   wa_raster_free(&r);
   {
+    /* (arexx branch) a 3-D contour: a red band round the black letters, read, drawn, written back and in PDFs */
+    static const char cx[] = "<w14:props3d w14:extrusionH=\"0\" w14:contourW=\"25400\" w14:prstMaterial=\"none\"><w14:contourClr><w14:srgbClr w14:val=\"FF0000\"/></w14:contourClr></w14:props3d>";
+    u16 crx = rx_add(cx, strlen(cx));
+    const TextFx *cf = wa_get(crx);
+    int red = 0, inside = 0;
+    Buf pb;
+    ok("contour: read", cf && cf->cw == 40 && cf->ccol == 0xFF0000 && !cf->bevel);
+    if (cf && wa_render(&p, cf, 0, 1, 10, WL_ALL, &r)) {
+      i32 y, x;
+      for (y = 0; y < r.h; y++) for (x = 0; x < r.w; x++) {
+        const u8 *q = r.px + ((size_t)y * r.w + x) * 4;
+        if (q[3] > 200 && q[0] > 200 && q[1] < 60) red++;
+        if (q[3] > 200 && q[0] < 40 && q[1] < 40) inside++;
+      }
+      ok("contour: drawn round the letters, under them", red > 20 && inside > 20);
+      wa_raster_free(&r);
+    } else ok("contour: drawn", 0);
+    buf_init(&pb);
+    if (cf) wa_pdf_letters(&pb, &p, cf, 0, 0, 0);
+    ok("contour: in PDFs", pb.data && strstr(pb.data, "1.000 0.000 0.000 RG 80 w 1 j 1 J"));
+    buf_free(&pb);
+    memset(&fx, 0, sizeof fx);
+    if (cf) fx = *cf;
+    fx.bevel = BV_CIRCLE;
+    {
+      u16 w = wa_set(crx, &fx, WA_3D);
+      const char *t = rx_text(w);
+      ok("contour: written back with a bevel added", t && strstr(t, "w14:contourW=\"25400\"") && strstr(t, "<w14:contourClr><w14:srgbClr w14:val=\"FF0000\"/></w14:contourClr>") && strstr(t, "bevelT"));
+    }
+  }
+  {
     i32 tb[4];
     i32 y0 = p.y0;
     tb[0] = p.x0 / WA_SUB; tb[1] = p.y0 / WA_SUB; tb[2] = p.x1 / WA_SUB; tb[3] = p.y1 / WA_SUB;

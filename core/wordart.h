@@ -40,6 +40,7 @@ typedef struct {
   u8  rsta, rena, renpos;
   i32 rblur, rdist;         /* twips */
   u8  bevel;                /* props3d's top bevel (BV_), 0 none: drawn as a light and a dark edge */
+  i32 cw; u32 ccol;         /* (arexx branch) props3d's contour: a band cw twips wide round the letters in ccol, 0 none */
 } TextFx;
 enum { BV_NONE, BV_CIRCLE, BV_RELAXED, BV_SLOPE, BV_ANGLE, BV_N };
 /* what wa_set changes */
