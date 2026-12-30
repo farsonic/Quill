@@ -5242,6 +5242,7 @@ static void test_object(int pic, Pos *ab)
 }
 /* back to the same document and view before the next command */
 static Object *test_win;                 /* the window of the document the commands are run on */
+static WORD test_box[4];                 /* and its place and size then */
 static void test_reset(void)
 {
   ULONG vm = VM_PRINT;
@@ -5258,6 +5259,13 @@ static void test_reset(void)
     win_close();
   }
   for (i = 0; i < MAXWIN; i++) if (wins[i].used && wins[i].win == test_win && i != curwin) win_switch(i);
+  {
+    /* the document window back where and as big as it was (Arrange All, Side by Side move it) */
+    struct Window *w = NULL;
+    get(win, MUIA_Window_Window, &w);
+    if (w && test_box[2] && (w->LeftEdge != test_box[0] || w->TopEdge != test_box[1] || w->Width != test_box[2] || w->Height != test_box[3]))
+      ChangeWindowBox(w, test_box[0], test_box[1], test_box[2], test_box[3]);
+  }
   if (back_shown) backstage_show(0, 0);
   if (doc->edit.kind) story_close(0);
   get(view, MUIA_Quill_ViewMode, &vm);
@@ -5568,6 +5576,7 @@ int main(int argc, char **argv)
   if (test_file) {
     test_load(test_file);
     if (test_n && test_hide) set(view, MUIA_ShowMe, FALSE);      /* (CMDHIDE=1: the page not drawn, so each command is quicker) */
+    if (test_n) { struct Window *w0 = NULL; get(win, MUIA_Window_Window, &w0); if (w0) { test_box[0] = w0->LeftEdge; test_box[1] = w0->TopEdge; test_box[2] = w0->Width; test_box[3] = w0->Height; } }
     if (test_n) { test_running = 1; test_win = win; test_i = test_from; test_next = ticks() + 4 * test_wait; lang_missing_hook = test_tr_missing; }
   }
   /* the input loop. NewInput lets MUI deal with whatever Intuition sent (redraws, typing in the page,
