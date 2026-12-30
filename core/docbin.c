@@ -2318,12 +2318,45 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
         break;
       }
     }
+    if (d->nsects == ns - 1 && ns > 1) {
+      /* (arexx branch) the other sections' own: each kind the nearest earlier section's that has
+         one (an empty story carries the one before on, as Word's Link to Previous) */
+      int q;
+      for (q = 0; q < d->nsects; q++) {
+        SectFmt *sf = &d->sects[q];
+        int any = 0;
+        if (!(sf->hf = (Story *)calloc(2 * HF_N, sizeof(Story)))) break;
+        for (k = 0; k < 6; k++) {
+          for (sct = q; sct >= 0; sct--) {
+            int e = 6 + sct * 6 + k;
+            u32 a = r->hdd[e], z = r->hdd[e + 1];
+            ParaList l;
+            if (z <= a) continue;
+            memset(&l, 0, sizeof l);
+            r->depth++;
+            read_story(r, base + a, base + z, &l, 0, base);
+            r->depth--;
+            if (l.np > 1 && !l.p[l.np - 1]->len) { para_free(l.p[l.np - 1]); l.np--; }
+            if (l.np == 1 && !l.p[0]->len) { pl_free(&l); continue; }
+            pl_to_story(&l, &sf->hf[(k < 2 || k == 4 ? 0 : HF_N) + kind[k]]);
+            any = 1;
+            break;
+          }
+        }
+        if (!any) { free(sf->hf); sf->hf = NULL; }
+        else if (!sf->titlepg) { story_free(&sf->hf[HF_FIRST]); story_free(&sf->hf[HF_N + HF_FIRST]); }
+      }
+    }
     if (!d->titlepg) { story_free(&d->hdr[HF_FIRST]); story_free(&d->ftr[HF_FIRST]); }
     if (d->hdr[HF_EVEN].np || d->ftr[HF_EVEN].np) {
       /* even pages' own only when the document says so (the DOP's fFacingPages) */
       u32 dop = FC(31);
       if (LCB(31) > 0 && dop < tn && (g8(tb, tn, dop) & 1)) d->evenodd = 1;
-      else { story_free(&d->hdr[HF_EVEN]); story_free(&d->ftr[HF_EVEN]); }
+      else {
+        int q;
+        story_free(&d->hdr[HF_EVEN]); story_free(&d->ftr[HF_EVEN]);
+        for (q = 0; q < d->nsects; q++) if (d->sects[q].hf) { story_free(&d->sects[q].hf[HF_EVEN]); story_free(&d->sects[q].hf[HF_N + HF_EVEN]); }
+      }
     }
   }
   finish_styles(r);

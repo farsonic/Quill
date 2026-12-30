@@ -524,6 +524,25 @@ static void num_overrides(void)
 }
 /* (parity 2026-12-30) .doc list overrides (LFOLVL) and LFOs sharing a list (tests/data/doc-lfo.doc, made by
    tests/mkdoclfo.py; LibreOffice shows it 1. 2. 5. 5. too) */
+/* (arexx branch) a Word 97-2003 file's sections with their own headers and footers (tests/data/doc-sections.doc:
+   LibreOffice's .doc of tests/data/doc-sections.rtf): an empty one carries the section before's on */
+static const char *hf_text(const Story *s) { static char b[80]; snprintf(b, sizeof b, "%.*s", s && s->np ? (int)s->p[0]->len : 0, s && s->np ? s->p[0]->t : ""); return b; }
+static void doc_sections(void)
+{
+  unsigned lost = 0;
+  char err[100];
+  Doc *d = doc_load_file("tests/data/doc-sections.doc", &lost, err, sizeof err), *e;
+  ok("doc sections: three, the first two with their own", d && d->nsects == 2 && d->sects[0].hf && d->sects[1].hf);
+  ok("doc sections: each section's header and footer", d && d->nsects == 2 && d->sects[0].hf && d->sects[1].hf
+     && !strcmp(hf_text(&d->sects[0].hf[HF_DEFAULT]), "Header of section one") && !strcmp(hf_text(&d->sects[0].hf[HF_N + HF_DEFAULT]), "Footer one")
+     && !strcmp(hf_text(&d->sects[1].hf[HF_DEFAULT]), "Header of section two") && !strcmp(hf_text(&d->sects[1].hf[HF_FIRST]), "First page of two")
+     && d->sects[1].titlepg && !strcmp(hf_text(&d->sects[1].hf[HF_N + HF_DEFAULT]), "Footer one"));
+  ok("doc sections: the last one's, the header carried on", d && !strcmp(hf_text(&d->hdr[HF_DEFAULT]), "Header of section two") && !strcmp(hf_text(&d->ftr[HF_DEFAULT]), "Footer three"));
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("doc sections: saved as .docx and read back", e && e->nsects == 2 && e->sects[1].hf && !strcmp(hf_text(&e->sects[1].hf[HF_FIRST]), "First page of two"));
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
 static void doc_lfolvl(void)
 {
   unsigned lost = 0;
@@ -573,8 +592,8 @@ static void doc_pictures(void)
   {
     /* damaged copies: changed bytes in the pictures read safely */
     int pass;
-    static const char *const files[6] = { "tests/data/lo-pictures.doc", "tests/data/lo-float.doc", "tests/data/lo-crop.doc", "tests/data/doc-dates.doc", "tests/data/doc-shapes.doc", "tests/data/doc-lfo.doc" };
-    for (pass = 0; pass < 6; pass++) {
+    static const char *const files[7] = { "tests/data/lo-pictures.doc", "tests/data/lo-float.doc", "tests/data/lo-crop.doc", "tests/data/doc-dates.doc", "tests/data/doc-shapes.doc", "tests/data/doc-lfo.doc", "tests/data/doc-sections.doc" };
+    for (pass = 0; pass < 7; pass++) {
     size_t len;
     u8 *b = file_read(files[pass], &len), *m = b ? (u8 *)malloc(len) : NULL;
     unsigned seed = 12345;
@@ -1539,6 +1558,7 @@ void test_wp_parity2(void)
   doc_picture_crop();
   doc_drawn_shapes();
   num_overrides();
+  doc_sections();
   doc_lfolvl();
   header_tables();
   perm_ranges();

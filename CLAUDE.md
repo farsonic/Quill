@@ -29,7 +29,7 @@ Native tests (needs only a C compiler; this is what CI runs, and it must stay gr
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
        core/*.c tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest && /tmp/quill_coretest | tail -3
 
-Expected: `3059 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
+Expected: `3599 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
 `tests/data/` and `fonts/`).
 
 Amiga binary: `./build.sh` runs the native tests, then builds `Quill` with vbcc (about 10 minutes).
@@ -77,6 +77,22 @@ Three layers, from cheapest to slowest:
    `tests/amiga/commands.docx`, the document the commands run on. Copperline at 100 MHz runs a command
    in a few emulated seconds; the full list takes hours, so run chunks (`--from`, `--to`).
 
+## ARexx
+
+Quill's port is `QUILL.1` (`QUILL.2`... for more copies): 115 commands of its own (ReadArgs templates, done by
+the core in `core/rexx.c`, tested natively by `tests/test_wp_arexx.c` without MUI) and every menu and ribbon
+command by name (`amiga/rexxnames.h`, generated from the command tables by `tools/cmdcheck.py`, so it can't
+drift). `docs/arexx.md` documents every command; `docs/arexx-commands.md` lists the names. `Rexx/` holds the
+example scripts and `TestAll.rexx`, which runs every command and checks the answers: on an Amiga (Copperline
+or FS-UAE) start RexxMast before Quill, then `RX Rexx/TestAll.rexx` (it writes `RAM:QuillRexxTest.log`).
+
+## Speed and memory
+
+`docs/performance.md` has the measurements (callgrind and massif on a `-m32` build, and on the Amiga) and what
+was changed; `tests/bench.c` is the benchmark (natively and, built with vbcc, as a Shell command on the Amiga),
+`tests/test_wp_perf.c` checks every optimised path against the plain one. Measure before and after a change to
+the layout, the writers, zip.c, raster.c or the rasteriser.
+
 ## Rules of the project
 
 - C99 that vbcc compiles: see the vbcc pitfalls in `NEXT.md` (`memchr` with bytes > 0x7F, `%.*s` with
@@ -106,7 +122,12 @@ start from the Normal template `PROGDIR:Normal.dotx` (core/normal.c) when Set As
 the next release (0.16): an emulator and real-Amiga check of everything added since 0.15 (new tabs and windows,
 ribbon collapsing at 640 px, right-to-left text, the Set As Default buttons), README "Since 0.15", version
 strings, package with the certificate check. Still open: WP30 (more interface languages) and the partial items
-in the gap document. Next upstream review: WordCraft commits after `402187ea`.
+in the gap document.
+
+Branch `arexx` (2026-12-30, NEXT.md's first section): the ARexx interface above, the user's 0.16-test3 report
+(11 items), speed and memory (docs/performance.md), and parity: the WordCraft review to `1e855383` and section
+2 of the gap document at 148 done, 9 partly, none missing, 19 left out (ribbon: 523/2/0/28). Version
+0.16-test4 (`amiga/version.h`, the one place). Next upstream review: WordCraft commits after `1e855383`.
 
 ## Issues
 
