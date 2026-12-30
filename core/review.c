@@ -6,6 +6,7 @@
 #include <string.h>
 #include "protect.h"   /* (WP7) */
 #include "review.h"
+#include "docx.h"   /* (docx_reject_kept) */
 #include "charfx.h"
 #include "layout.h"
 
@@ -756,9 +757,35 @@ int rv_resolve(Doc *d, Pos a, Pos b, int accept, int shownonly)
       if (pi + 1 == d->np) any |= kept_accept(d, 0, 0);
     }
   }
+  if (!accept && d->nkchg && !shownonly) {
+    /* (arexx branch) the kept table and section changes of the tables and sections in a..b rejected:
+       their old properties put back (core/docx.c docx_reject_kept) */
+    int k;
+    u16 tr = d->rvtrack;
+    d->rvtrack = 0;
+    for (k = d->nkchg; k-- > 0; ) {
+      const KeptChange *c = &d->kchg[k];
+      u32 q, lo = d->np, hi = 0;
+      if (c->kind == RK_SECT) { if (c->sect) { for (q = 0; q < d->np && d->p[q]->pf.sect != c->sect; q++) ; lo = hi = q; } else lo = hi = d->np - 1; }
+      else for (q = 0; q < d->np; q++) if (d->p[q]->pf.cell.table == c->table || d->p[q]->pf.outer.table == c->table) { if (q < lo) lo = q; hi = q; }
+      if (lo >= d->np || hi < a.para || lo > b.para) continue;
+      if (k < d->nkchg) any |= docx_reject_kept(d, k);
+    }
+    d->rvtrack = tr;
+  }
   if (!shownonly && a.para == 0 && a.off == 0 && b.para + 1 >= d->np && d->np && b.off >= d->p[d->np - 1]->len) any |= rv_resolve_styles(d, -1, accept);
   doc_end(d, a);
   return any;
+}
+int rv_reject_kept(Doc *d, int k)
+{
+  u16 tr = d->rvtrack;
+  int r;
+  if (!prot_resolve_ok(d)) return 0;
+  d->rvtrack = 0;
+  r = docx_reject_kept(d, k);
+  d->rvtrack = tr;
+  return r;
 }
 int rv_changes(Doc *d, RvChange *out, int max)
 {

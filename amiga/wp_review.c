@@ -412,7 +412,13 @@ static void rpane_resolve(int accept)
   c = rvch[i];
   wp_story_close();
   if (c.kind == RVC_COMMENT) { if (accept) { rv_set_done(d, c.k, 1); changed(c.a, c.a); } else delete_thread(c.k); panes_fill(); return; }
-  if ((c.kind == RVC_TABLE || c.kind == RVC_SECT) && !accept) { wp_ask("OK", "%s", tr("Quill keeps this change as it was read: it can be accepted, not rejected.")); return; }
+  if ((c.kind == RVC_TABLE || c.kind == RVC_SECT) && !accept) {
+    /* (arexx branch) the old properties put back */
+    if (!rv_reject_kept(d, c.k)) { wp_ask("OK", "%s", tr("Quill keeps this change as it was read: it can be accepted, not rejected.")); return; }
+    changed(c.a, c.a);
+    panes_fill();
+    return;
+  }
   if (c.kind == RVC_STYLE ? !rv_resolve_styles(d, c.frev, accept) : !rv_resolve(d, c.a, c.b, accept, 0)) { DisplayBeep(NULL); return; }   /* (a style's change: parity 2026-12-30) */
   changed(c.a, c.a);
   panes_fill();

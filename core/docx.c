@@ -36,6 +36,7 @@
 #include "docx_intl.h"   /* WP27: right-to-left and East Asian text */
 #include "intl.h"
 #include "review.h"
+#include "table.h"   /* (rejecting kept row and cell insertions) */
 #include "protect.h"  /* WP7: Restrict Editing, encryption */
 #include "cite.h"     /* WP3: the bibliography sources part */
 #include "sdt.h"   /* (WP16) */
@@ -8011,5 +8012,233 @@ int doc_save_file(Doc *d, const char *path)
   ok = file_write(path, data, n);
   free(data);
   if (ok) d->dirty = 0;
+  return ok;
+}
+
+/* ------------------------------------------------------------------ */
+/* (arexx branch) rejecting a kept table, row, cell or section change: the old properties it holds read
+   back (as when the document was opened) and put on the table, row, cell or section again. Undoable,
+   but for the last section's page setup (Doc.page, as Page Setup changes it) */
+static int kept_find_start(Xml *x, const char *name)
+{
+  while (xml_next(x) != XT_EOF) if (x->type == XT_START && !strcmp(x->name, name)) return 1;
+  return 0;
+}
+/* paragraphs a..b of table t: the table's own Cell (cell or outer) */
+static Cell *kept_cell(Para *p, int t) { return p->pf.cell.table == t ? &p->pf.cell : p->pf.outer.table == t ? &p->pf.outer : NULL; }
+static void kept_drop(Doc *d, int k, int table, int row)
+{
+  int i, o = 0;
+  for (i = 0; i < d->nkchg; i++) {
+    KeptChange *c = &d->kchg[i];
+    if (i == k) { free(c->xml); continue; }
+    if (row >= 0 && c->kind != RK_SECT && c->table == table && (c->kind == RK_TR || c->kind == RK_TRREV || c->kind == RK_TC || c->kind == RK_TCREV)) {
+      if (c->row == row) { free(c->xml); continue; }          /* (the row went: its other changes with it) */
+      if (c->row > row) c->row--;
+    }
+    d->kchg[o++] = *c;
+  }
+  d->nkchg = o;
+  d->dirty = 1; d->ver++;
+}
+static int reject_kept_(Doc *d, int k, Xml *xp);
+int docx_reject_kept(Doc *d, int k)
+{
+  Xml x;
+  int r;
+  if (!d || k < 0 || k >= d->nkchg) return 0;
+  xml_init(&x, d->kchg[k].xml, d->kchg[k].len);
+  r = reject_kept_(d, k, &x);
+  xml_free(&x);
+  return r;
+}
+static int reject_kept_(Doc *d, int k, Xml *xp)
+{
+  KeptChange *kc;
+  u32 i, a = 0, b = 0;
+  int t, ok = 0, rowgone = -1;
+  Pos at;
+  kc = &d->kchg[k];
+  t = kc->table;
+  if (kc->kind != RK_SECT) {
+    if (t < 1 || t > d->ntables) return 0;
+    for (a = 0; a < d->np && !kept_cell(d->p[a], t); a++) ;
+    if (a >= d->np) return 0;
+    for (b = a; b < d->np && kept_cell(d->p[b], t); b++) ;
+  }
+  at.para = a; at.off = 0;
+  switch (kc->kind) {
+  case RK_TBL: case RK_GRID: {
+    /* the table's old properties or grid: a new Table, every cell pointed at it; old table borders
+       laid on the cells again with the style's (the cells' own lines are not known apart from them) */
+    Table nt = d->tables[t - 1];
+    TBorder tb[TE_N];
+    unsigned set = 0;
+    int gotlook = 0, nrows = 0, id;
+    char tstyle[40] = "";
+    memset(tb, 0, sizeof tb);
+    if (kc->kind == RK_TBL) {
+      i32 ml = nt.marl, mr = nt.marr;
+      if (!kept_find_start(xp, "tblPr")) return 0;
+      nt.indent = 0; nt.jc = AL_LEFT; nt.autofit = 1; nt.mart = nt.marb = 0;
+      parse_tblpr(xp, &set, tb, &ml, &mr, &nt, tstyle, &gotlook);
+      nt.marl = (set & 2) ? ml : 108; nt.marr = (set & 2) ? mr : 108;
+      nt.tstyle = (u8)(tstyle[0] ? doc_tstyle(d, tstyle) : 0);
+      if (!gotlook) nt.look = LK_DEFAULT;
+    } else {
+      int n = 0;
+      if (!kept_find_start(xp, "tblGrid")) return 0;
+      while (xml_next(xp) != XT_EOF) {
+        i32 w;
+        if (xp->type == XT_START && !strcmp(xp->name, "gridCol") && n < MAX_COLS) { if (!attr_num(xp, "w", &w) || w < 0) w = 0; nt.grid[n++] = w; }
+      }
+      if (n < nt.ncols) return 0;                            /* (a grid with fewer columns than the cells use: refused) */
+      nt.ncols = (u8)n;
+    }
+    if (!(id = doc_add_table(d, &nt))) return 0;
+    for (i = a; i < b; i++) { Cell *c = kept_cell(d->p[i], t); if (c->row + 1 > nrows) nrows = c->row + 1; }
+    doc_begin(d, at);
+    for (i = a; i < b; i++) {
+      ParaFmt v = d->p[i]->pf;
+      Cell *c = kept_cell(d->p[i], t) == &d->p[i]->pf.cell ? &v.cell : &v.outer;
+      if (set & 1) {
+        CellLook lk;
+        int e;
+        tstyle_cell(d, nt.tstyle, nt.look, c->row, c->col, c->span, nrows, nt.ncols, tb, &lk);
+        c->borders = lk.borders;
+        for (e = 0; e < 4; e++) { c->bstyle[e] = lk.bstyle[e]; c->bwidth[e] = lk.bwidth[e]; c->bcolor[e] = lk.bcolor[e]; }
+      }
+      c->table = (u16)id;
+      doc_para_format(d, i, i, PM_CELL, &v);
+    }
+    doc_end(d, at);
+    /* its other kept changes follow it to the new number */
+    for (i = 0; i < (u32)d->nkchg; i++) if ((int)i != k && d->kchg[i].kind != RK_SECT && d->kchg[i].table == t) d->kchg[i].table = (u16)id;
+    ok = 1;
+    break;
+  }
+  case RK_TR: {
+    /* the row's old height and settings */
+    i16 rowh = 0;
+    u8 header = 0, cantsplit = 0;
+    int d0;
+    if (!kept_find_start(xp, "trPr")) return 0;
+    d0 = xp->depth;
+    while (xml_next(xp) != XT_EOF) {
+      i32 v;
+      if (xp->type == XT_END && xp->depth < d0) break;
+      if (xp->type != XT_START) continue;
+      if (!strcmp(xp->name, "trHeight") && attr_num(xp, "val", &v) && v > 0 && v < 32000) { const char *rule = xml_attr(xp, "hRule"); rowh = (i16)(rule && !strcmp(rule, "exact") ? -v : v); }
+      else if (!strcmp(xp->name, "tblHeader")) header = (u8)onoff(xp);
+      else if (!strcmp(xp->name, "cantSplit")) cantsplit = (u8)onoff(xp);
+    }
+    doc_begin(d, at);
+    for (i = a; i < b; i++) {
+      ParaFmt v = d->p[i]->pf;
+      Cell *c = kept_cell(d->p[i], t) == &d->p[i]->pf.cell ? &v.cell : &v.outer;
+      if (c->row != kc->row) continue;
+      c->rowh = rowh; c->header = header; c->cantsplit = cantsplit;
+      doc_para_format(d, i, i, PM_CELL, &v);
+    }
+    doc_end(d, at);
+    ok = 1;
+    break;
+  }
+  case RK_TC: {
+    /* the cell's old fill, alignment and lines (a cell that was merged or split differently: refused) */
+    TBorder cb[TE_N];
+    u32 shade = COLOR_AUTO;
+    int shd = 0, valign = 0, span = 1, e, d0;
+    if (!kept_find_start(xp, "tcPr")) return 0;
+    memset(cb, 0, sizeof cb);
+    d0 = xp->depth;
+    while (xml_next(xp) != XT_EOF) {
+      i32 v;
+      const char *val;
+      if (xp->type == XT_END && xp->depth < d0) break;
+      if (xp->type != XT_START) continue;
+      val = xml_attr(xp, "val");
+      if (!strcmp(xp->name, "gridSpan") && num(val, &v) && v > 1 && v < MAX_COLS) span = (int)v;
+      else if (!strcmp(xp->name, "vAlign") && val) valign = !strcmp(val, "center") ? 1 : !strcmp(val, "bottom") ? 2 : 0;
+      else if (!strcmp(xp->name, "shd")) { shade = hexcolor(xml_attr(xp, "fill")); shd = 1; }
+      else if (!strcmp(xp->name, "tcBorders")) { parse_borders(xp, cb); continue; }
+      xml_skip(xp);
+    }
+    for (i = a; i < b; i++) { Cell *c = kept_cell(d->p[i], t); if (c->row == kc->row && c->col == kc->col && c->span != span) return 0; }
+    doc_begin(d, at);
+    for (i = a; i < b; i++) {
+      ParaFmt v = d->p[i]->pf;
+      Cell *c = kept_cell(d->p[i], t) == &d->p[i]->pf.cell ? &v.cell : &v.outer;
+      if (c->row != kc->row || c->col != kc->col) continue;
+      c->valign = (u8)valign;
+      if (shd) c->shade = shade;
+      for (e = 0; e < 4; e++) if (cb[e].set) {
+        if (cb[e].style == PB_NONE) c->borders &= (u8)~(1 << e);
+        else { c->borders |= (u8)(1 << e); c->bstyle[e] = cb[e].style; c->bwidth[e] = cb[e].width; c->bcolor[e] = cb[e].color; }
+      }
+      doc_para_format(d, i, i, PM_CELL, &v);
+    }
+    doc_end(d, at);
+    ok = 1;
+    break;
+  }
+  case RK_TRREV: case RK_TCREV: {
+    /* an inserted row or cell taken out again; a deleted one (or a merge) simply stays */
+    int ins = xml_next(xp) == XT_START && (!strcmp(xp->name, "ins") || !strcmp(xp->name, "cellIns"));
+    if (xp->type == XT_START && !strcmp(xp->name, "cellMerge")) {
+      /* a vertical merge changed: the cell's merge as it was (w:vMergeOrig) */
+      const char *o = xml_attr(xp, "vMergeOrig");
+      u8 vm = (u8)(o && (!strcmp(o, "rest") || !strcmp(o, "restart")) ? VM_START : o && !strcmp(o, "cont") ? VM_CONT : 0);
+      doc_begin(d, at);
+      for (i = a; i < b; i++) {
+        ParaFmt v = d->p[i]->pf;
+        Cell *c = kept_cell(d->p[i], t) == &d->p[i]->pf.cell ? &v.cell : &v.outer;
+        if (c->row != kc->row || c->col != kc->col) continue;
+        c->vmerge = vm;
+        doc_para_format(d, i, i, PM_CELL, &v);
+      }
+      doc_end(d, at);
+    }
+    if (ins) {
+      Pos c0, c1;
+      for (i = a; i < b; i++) { Cell *c = kept_cell(d->p[i], t); if (c->row == kc->row && (kc->kind == RK_TRREV || c->col == kc->col)) break; }
+      if (i >= b || d->p[i]->pf.outer.table == t) return 0;   /* (a nested table's own rows only) */
+      c0.para = i; c0.off = 0; c1 = c0;
+      if (kc->kind == RK_TRREV) { if (!tbl_row_delete(d, &c0)) return 0; rowgone = kc->row; }
+      else if (!tbl_delete_cells(d, c0, c1, DC_LEFT, &c0)) return 0;
+    }
+    ok = 1;
+    break;
+  }
+  case RK_SECT: {
+    /* the section's old format: a new SectFmt on its last paragraph (the last section's page setup
+       straight into Doc.page) */
+    Ctx *c = (Ctx *)calloc(1, sizeof(Ctx));
+    SectFmt sf;
+    const SectFmt *cur;
+    u32 last;
+    int ns;
+    if (!c) return 0;
+    if (!kept_find_start(xp, "sectPr")) { free(c); return 0; }
+    c->d = d;
+    if (kc->sect) { for (last = 0; last < d->np && d->p[last]->pf.sect != kc->sect; last++) ; }
+    else last = d->np - 1;
+    if (last >= d->np) { free(c); return 0; }
+    cur = d->p[last]->pf.sect ? &d->sects[d->p[last]->pf.sect - 1] : NULL;
+    parse_sect(xp, c, &sf, kc->sect == 0);
+    free(c);
+    sf.hf = cur ? cur->hf : NULL;                            /* (its headers and footers as they are) */
+    if (!(ns = doc_add_sect(d, &sf))) return 0;
+    at.para = last;
+    doc_begin(d, at);
+    { ParaFmt v = d->p[last]->pf; v.sect = (u16)ns; doc_para_format(d, last, last, PM_SECT, &v); }
+    doc_end(d, at);
+    for (i = 0; i < (u32)d->nkchg; i++) if ((int)i != k && d->kchg[i].kind == RK_SECT && d->kchg[i].sect == kc->sect && kc->sect) d->kchg[i].sect = (u16)ns;
+    ok = 1;
+    break;
+  }
+  default: return 0;
+  }
+  if (ok) kept_drop(d, k, t, rowgone);
   return ok;
 }

@@ -57,6 +57,10 @@ int  rv_keep_change(Doc *d, int kind, int table, int row, int col, int sect, con
 /* the kept elements of a kind for that table, row and column (sect for RK_SECT) appended to o */
 void rv_write_kept(Buf *o, const Doc *d, int kind, int table, int row, int col, int sect);
 int  rv_has_kept(const Doc *d, int kind, int table, int row, int col, int sect);
+/* (arexx branch) kept change k rejected: the table's, row's, cell's or section's old properties put back
+   (an inserted row or cell taken out), undoably; 0 if Quill can't (a cell merged or split since, a
+   grid narrower than the cells) */
+int  rv_reject_kept(Doc *d, int k);
 
 /* ---- the people (people.xml) */
 typedef struct Person { char author[64]; char *raw; u32 rawlen; } Person;   /* raw: its w15:person element */

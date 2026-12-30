@@ -733,6 +733,81 @@ static void header_nested(void)
   if (e) doc_free(e);
   if (d) doc_free(d);
 }
+/* (arexx branch) rejecting the kept table, row, cell and section changes */
+static Doc *kept_doc(void)
+{
+  static const char body[] =
+    "<w:tbl><w:tblPr><w:tblW w:w=\"8000\" w:type=\"dxa\"/><w:jc w:val=\"right\"/><w:tblPrChange w:id=\"9\" w:author=\"Cy\" w:date=\"2026-01-07T10:00:00Z\"><w:tblPr><w:tblW w:w=\"8000\" w:type=\"dxa\"/><w:jc w:val=\"center\"/></w:tblPr></w:tblPrChange></w:tblPr>"
+    "<w:tblGrid><w:gridCol w:w=\"4000\"/><w:gridCol w:w=\"4000\"/></w:tblGrid>"
+    "<w:tr><w:trPr><w:trHeight w:val=\"400\"/><w:trPrChange w:id=\"13\" w:author=\"Cy\" w:date=\"2026-01-07T10:00:00Z\"><w:trPr><w:trHeight w:val=\"600\" w:hRule=\"exact\"/></w:trPr></w:trPrChange></w:trPr>"
+    "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:tcPrChange w:id=\"11\" w:author=\"Cy\" w:date=\"2026-01-07T10:00:00Z\"><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"FF0000\"/><w:vAlign w:val=\"bottom\"/></w:tcPr></w:tcPrChange></w:tcPr><w:p><w:r><w:t>A1</w:t></w:r></w:p></w:tc>"
+    "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>B1</w:t></w:r></w:p></w:tc></w:tr>"
+    "<w:tr><w:trPr><w:ins w:id=\"10\" w:author=\"Cy\" w:date=\"2026-01-07T10:00:00Z\"/></w:trPr>"
+    "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>A2</w:t></w:r></w:p></w:tc>"
+    "<w:tc><w:tcPr><w:tcW w:w=\"4000\" w:type=\"dxa\"/><w:vMerge/><w:cellMerge w:id=\"14\" w:author=\"Cy\" w:date=\"2026-01-07T10:00:00Z\" w:vMerge=\"cont\"/></w:tcPr><w:p><w:r><w:t>B2</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+    "<w:p><w:r><w:t>End</w:t></w:r></w:p>"
+    "<w:sectPr><w:pgSz w:w=\"11906\" w:h=\"16838\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/>"
+    "<w:sectPrChange w:id=\"12\" w:author=\"Cy\" w:date=\"2026-01-08T10:00:00Z\"><w:sectPr><w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"708\" w:footer=\"708\" w:gutter=\"0\"/><w:cols w:num=\"2\" w:space=\"720\"/></w:sectPr></w:sectPrChange></w:sectPr>";
+  static const char W[] = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"";
+  Buf b;
+  ZipWriter z;
+  Doc *d = NULL;
+  char err[100];
+  unsigned lost;
+  buf_init(&b);
+  buf_printf(&b, "<?xml version=\"1.0\"?><w:document %s><w:body>%s</w:body></w:document>", W, body);
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", b.data, b.len);
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&b);
+  return d;
+}
+static int kept_of(Doc *d, int kind)
+{
+  int k;
+  for (k = 0; k < d->nkchg; k++) if (d->kchg[k].kind == kind) return k;
+  return -1;
+}
+static int doc_has_text(Doc *d, const char *t)
+{
+  u32 i;
+  for (i = 0; i < d->np; i++) if (d->p[i]->len == strlen(t) && !memcmp(d->p[i]->t, t, d->p[i]->len)) return 1;
+  return 0;
+}
+static void kept_reject(void)
+{
+  Doc *d = kept_doc(), *e;
+  Pos c;
+  int k;
+  u32 n0;
+  ok("kept reject: six kept changes read", d && d->nkchg == 6 && d->ntables >= 1 && d->tables[d->p[0]->pf.cell.table - 1].jc == AL_RIGHT);
+  if (!d) return;
+  n0 = d->np;
+  k = kept_of(d, RK_TBL);
+  ok("kept reject: the table's old alignment back", k >= 0 && rv_reject_kept(d, k) && d->tables[d->p[0]->pf.cell.table - 1].jc == AL_CENTER && kept_of(d, RK_TBL) < 0 && d->nkchg == 5);
+  k = kept_of(d, RK_TR);
+  ok("kept reject: the row's old exact height back", k >= 0 && rv_reject_kept(d, k) && d->p[0]->pf.cell.rowh == -600 && d->p[1]->pf.cell.rowh == -600 && d->p[2]->pf.cell.rowh == 0);
+  k = kept_of(d, RK_TC);
+  ok("kept reject: the cell's old fill and alignment back", k >= 0 && rv_reject_kept(d, k) && d->p[0]->pf.cell.shade == 0xFF0000 && d->p[0]->pf.cell.valign == 2 && d->p[1]->pf.cell.shade != 0xFF0000);
+  for (k = 0; k < d->nkchg && !(d->kchg[k].kind == RK_TCREV && d->kchg[k].row == 1); k++) ;
+  ok("kept reject: the merge undone (the cell on its own again)", k < d->nkchg && d->p[3]->pf.cell.vmerge == VM_CONT && rv_reject_kept(d, k) && d->p[3]->pf.cell.vmerge == 0);
+  k = kept_of(d, RK_TRREV);
+  ok("kept reject: the inserted row taken out", k >= 0 && rv_reject_kept(d, k) && d->np == n0 - 2 && !doc_has_text(d, "A2") && doc_has_text(d, "B1") && d->p[0]->pf.cell.table);
+  ok("kept reject: and Undo brings it back", doc_undo(d, &c) && d->np == n0 && doc_has_text(d, "A2"));
+  ok("kept reject: Redo takes it out again", doc_redo(d, &c) && d->np == n0 - 2);
+  k = kept_of(d, RK_SECT);
+  ok("kept reject: the section's old page and columns back", k >= 0 && rv_reject_kept(d, k) && d->page.width == 12240 && d->page.height == 15840
+     && d->p[d->np - 1]->pf.sect && d->sects[d->p[d->np - 1]->pf.sect - 1].cols == 2 && d->nkchg == 0);
+  e = docx_again(d, NULL);
+  ok("kept reject: saved without the changes, as rejected", e && e->nkchg == 0 && e->page.width == 12240 && e->tables[e->p[0]->pf.cell.table - 1].jc == AL_CENTER && e->p[0]->pf.cell.shade == 0xFF0000 && !doc_has_text(e, "A2"));
+  if (e) doc_free(e);
+  doc_free(d);
+  /* Reject All: all of them at once */
+  d = kept_doc();
+  ok("kept reject all", d && doc_resolve(d, doc_start(d), doc_end_pos(d), 0) && d->nkchg == 0 && d->tables[d->p[0]->pf.cell.table - 1].jc == AL_CENTER
+     && !doc_has_text(d, "A2") && d->page.width == 12240 && d->p[0]->pf.cell.shade == 0xFF0000);
+  if (d) doc_free(d);
+}
 /* (parity 2026-12-30) Restrict Editing's ranges in headers and between a table's rows and cells */
 static Doc *hdr_docx(const char *hdr, const char *body, u8 **saved, size_t *slen)
 {
@@ -1614,6 +1689,7 @@ void test_wp_parity2(void)
   doc_lfolvl();
   header_tables();
   header_nested();
+  kept_reject();
   perm_ranges();
   many_tabs();
 }

@@ -52,6 +52,8 @@ u8  *txt_save(Doc *d, int latin1, size_t *len);
 /* a WordprocessingML number: an integer, or a Strict measure with a unit ("72pt", "1in", "2.5cm", "25mm")
    in twips, a percentage in fiftieths of a per cent; 0 if s is NULL or has no digits */
 int  docx_num(const char *s, i32 *out);
+/* (arexx branch) the kept change Doc.kchg[k] rejected (core/review.h rv_reject_kept, which turns tracking off) */
+int  docx_reject_kept(Doc *d, int k);
 
 u8  *file_read(const char *path, size_t *len);           /* NULL if it can't be read */
 int  file_write(const char *path, const void *data, size_t len);   /* 0 if it couldn't be written */
