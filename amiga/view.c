@@ -1635,9 +1635,9 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
   SetDrMd(rp, JAM1);
   if (pc->line == 0 && pl->label[0]) {
     Box lb;
-    CharFmt lf = pl->p->r[0].f;
+    CharFmt lf;
     memset(&lb, 0, sizeof lb);
-    lf.flags &= ~(CF_UNDERLINE | CF_STRIKE); lb.fp = &lf;
+    lay_label_fmt(L->d, pl->p, &lf); lb.fp = &lf;      /* (issue 12) the paragraph mark's formatting, not the first run's */
     lb.kind = BX_TEXT; lb.off = 0; lb.len = (u16)strlen(pl->label);
     draw_text(d, obj, rp, &lb, pl->label, lx + tx(d, ln->labelx), base);   /* (WP27: right to left on the right) */
   }

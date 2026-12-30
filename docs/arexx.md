@@ -168,7 +168,7 @@ MUI's own commands are there too: `QUIT`, `HIDE`, `SHOW`, `INFO`, `HELP` (see MU
 | `WORDCOUNT` | `VAR/K,STEM/K` | A record: WORDS, CHARACTERS, CHARACTERSNOSPACES, PARAGRAPHS (not empty ones), PAGES. |
 | `GETWORDS`, `GETPAGES` | `VAR/K` | The number of words, of pages. |
 | `CHECKWORD` | `WORD/A,VAR/K,STEM/K` | 1 if the spelling dictionary knows the word, else 0; with STEM, suggestions in it. |
-| `VERSION` | `VAR/K` | `Quill 0.16-test4` (the program's name and version). |
+| `VERSION` | `VAR/K` | `Quill 0.16-test5` (the program's name and version). |
 | `REQUESTERS` | `ON/S,OFF/S` | Requesters shown during commands or not (off at start). |
 | `LASTERROR` | `VAR/K` | The sentence for the last command that gave RC 5 or 10 (`""` after one that worked). |
 | `COMMANDS` | `MENUS/S,VAR/K,STEM/K` | Every command's name: Quill's own, then the menus' and ribbon's (MENUS: only those). |

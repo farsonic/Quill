@@ -11,6 +11,8 @@
 #include "../core/docx.h"
 #include "../core/info.h"
 #include "../core/fmtio.h"
+#include "../core/layout.h"
+#include "../core/charfx.h"
 
 static Doc *md_file(const char *path, const char *text)
 {
@@ -147,8 +149,69 @@ static void pictures(void)
   doc_free(d);
 }
 
+/* (0.16-test4 report, issue 12) a list item's number or bullet in the paragraph mark's formatting (its
+   style, the mark's own properties, the level's font), never its first run's: items starting with inline code */
+static void list_markers(void)
+{
+  Doc *d = md_file("/tmp/quill_md_mark.md", "1. `Riptide STATUS`: is the card up?\n2. `ping` your router.\n\n- `PAGE=Names` opens on that page.\n- Plain item.\n");
+  Layout *L;
+  CharFmt lf, sf;
+  u32 i, n = 0;
+  int good = 1, wsame = 1;
+  i32 w0 = -1;
+  if (!d) { ok("md list markers: read", 0); return; }
+  L = lay_new(d, &fs);
+  lay_update(L);
+  for (i = 0; i < d->np; i++) {
+    const Para *p = d->p[i];
+    if (!p->pf.list) continue;
+    n++;
+    lay_label_fmt(d, p, &lf);
+    sf = d->styles[p->pf.style].cf;
+    /* the first run is code (another font, smaller); the label isn't */
+    if (lf.font != sf.font || lf.size != sf.size || (p->r[0].f.font == lf.font && p->r[0].f.size == lf.size && p->nr > 1)) good = 0;
+    if (i < L->npl && L->pl[i].label[0] && !strcmp(L->pl[i].label, "\xE2\x80\xA2")) { if (w0 < 0) w0 = L->pl[i].labelw; else if (L->pl[i].labelw != w0) wsame = 0; }
+  }
+  ok("md list markers: numbers and bullets in the paragraph's style, not the code run's", n == 4 && good);
+  ok("md list markers: a bullet before code as wide as one before plain text", w0 > 0 && wsame);
+  /* the mark's own run properties and the level's font win over the style */
+  {
+    Para *p = d->p[0];
+    static const char mk[] = "<w:b/><w:sz w:val=\"32\"/><w:color w:val=\"FF0000\"/>";
+    u16 old = p->pf.mrx;
+    int k = doc_font(d, "Arial");
+    p->pf.mrx = rx_add(mk, strlen(mk));
+    lay_label_fmt(d, p, &lf);
+    ok("md list markers: the paragraph mark's bold, size and colour", (lf.flags & CF_BOLD) && lf.size == 32 && lf.color == 0xFF0000);
+    p->pf.mrx = old;
+    strcpy(d->lists[p->pf.list - 1].lvl[p->pf.level].font, "Arial");
+    lay_label_fmt(d, p, &lf);
+    ok("md list markers: the level's font", lf.font == k);
+    strcpy(d->lists[p->pf.list - 1].lvl[p->pf.level].font, "Symbol");
+    lay_label_fmt(d, p, &lf);
+    ok("md list markers: not a Symbol level font", lf.font == d->styles[p->pf.style].cf.font);
+    d->lists[p->pf.list - 1].lvl[p->pf.level].font[0] = 0;
+  }
+  /* .docx written as before: no run properties made up for the marks */
+  {
+    size_t m;
+    char *x;
+    Doc *e;
+    char err[200];
+    unsigned lost = 0;
+    ok("md list markers: saved", doc_save_file(d, "/tmp/quill_md_mark.docx"));
+    x = (char *)file_read("/tmp/quill_md_mark.docx", &m);
+    e = doc_load_file("/tmp/quill_md_mark.docx", &lost, err, sizeof err);
+    ok("md list markers: .docx round trip keeps the code runs and no mark formatting", x && e && e->np == d->np && e->p[0]->nr == d->p[0]->nr &&
+       e->p[0]->r[0].f.font == d->p[0]->r[0].f.font && e->p[0]->r[0].f.size == d->p[0]->r[0].f.size && !e->p[0]->pf.mrx);
+    free(x); doc_free(e);
+  }
+  lay_free(L);
+  doc_free(d);
+}
 void test_wp_mdfix(void)
 {
+  list_markers();
   front_matter();
   code_blocks();
   list_code();

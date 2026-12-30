@@ -208,6 +208,12 @@ int  lay_endnotes(Layout *L, u32 page, Furn *f, i32 *sepy);
    "iii", or as the Footnote and Endnote window set it: core/notes.h) */
 u32  lay_note_number(ParaLay *pl, u32 box);
 void lay_note_label(ParaLay *pl, u32 box, char *out);
+/* (arexx branch, issue 12 of the 0.16-test4 report) the formatting a list paragraph's number or bullet is
+   drawn and measured in, as Word does it: the paragraph style's character formatting, then the paragraph
+   mark's own run properties (ParaFmt.mrx: w:rStyle, w:rFonts, w:sz, w:b, w:i, w:color, w:caps), then the
+   level's font (not Symbol, Wingdings or Webdings: their bullets are read as Unicode); never the first
+   run's. Underline and strikethrough are left off, as before */
+void lay_label_fmt(const Doc *d, const Para *p, CharFmt *out);
 void lay_roman(u32 n, char *out);    /* lower case: i, ii, iii, iv...; out at least 16 bytes */
 /* what a BX_FIELD box shows on a page: its number, or the number of pages (a story being edited: those it was opened with);
    a field showing its code (WP1, core/field.h): the code. out: LAY_FIELD_TEXT bytes */

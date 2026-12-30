@@ -16,6 +16,7 @@
 #include "mathedit.h" /* WP14b: numbered equations */
 #include "review.h"
 #include "ink.h"
+#include "xml.h"
 
 #define DEFAULT_TAB 720                 /* half an inch, as Word */
 
@@ -648,6 +649,54 @@ static void wp10_distribute(Para *p, Work *w, u32 ls, u32 lend, u32 i, i32 extra
   ln->width += add;
 }
 #include "layout_intl.h"           /* WP27: bidi, right-to-left paragraphs, scripts, East Asian line breaking, the grid */
+static int font_of(const Doc *d, const char *fam)
+{
+  int k;
+  for (k = 0; k < d->nfonts; k++) if (!strcmp(d->fonts[k], fam)) return k;
+  return -1;
+}
+static int on_off(Xml *x)
+{
+  const char *v = xml_attr(x, "val");
+  return !v || !(!strcmp(v, "0") || !strcmp(v, "false") || !strcmp(v, "off"));
+}
+void lay_label_fmt(const Doc *d, const Para *p, CharFmt *out)
+{
+  const ParaFmt *pf = &p->pf;
+  int k;
+  *out = pf->style < d->nstyles ? d->styles[pf->style].cf : d->defcf;
+  out->cstyle = 0; out->rx = 0; out->link = 0; out->bmark = 0;
+  if (pf->mrx) {
+    const char *t = rx_text(pf->mrx);
+    Xml x;
+    xml_init(&x, t, strlen(t));
+    while (xml_next(&x) != XT_EOF) {
+      const char *v;
+      long n;
+      if (x.type != XT_START) continue;
+      v = xml_attr(&x, "val");
+      if (!strcmp(x.name, "rStyle") && v) {
+        for (k = 0; k < d->nstyles; k++)
+          if (d->styles[k].type == ST_CHAR && !strcmp(d->styles[k].id, v)) { cf_apply(out, d->styles[k].ecmask, &d->styles[k].cf); break; }
+      } else if (!strcmp(x.name, "rFonts")) {
+        const char *a = xml_attr(&x, "ascii");
+        if (!a) a = xml_attr(&x, "hAnsi");
+        if (a && (k = font_of(d, a)) >= 0) out->font = (u8)k;
+      } else if (!strcmp(x.name, "sz") && v && (n = strtol(v, NULL, 10)) > 1 && n < 3277) out->size = (u16)n;
+      else if (!strcmp(x.name, "b")) { if (on_off(&x)) out->flags |= CF_BOLD; else out->flags &= (u8)~CF_BOLD; }
+      else if (!strcmp(x.name, "i")) { if (on_off(&x)) out->flags |= CF_ITALIC; else out->flags &= (u8)~CF_ITALIC; }
+      else if (!strcmp(x.name, "caps")) { if (on_off(&x)) out->flags |= CF_CAPS; else out->flags &= (u8)~CF_CAPS; }
+      else if (!strcmp(x.name, "color") && v) out->color = !strcmp(v, "auto") ? COLOR_AUTO : (u32)strtoul(v, NULL, 16) & 0xFFFFFF;
+    }
+    xml_free(&x);
+  }
+  if (pf->list && pf->list <= d->nlists && pf->level <= 8) {
+    const char *lf = d->lists[pf->list - 1].lvl[pf->level].font;
+    if (lf[0] && !strstr(lf, "Symbol") && !strstr(lf, "Wingdings") && !strstr(lf, "Webdings") && (k = font_of(d, lf)) >= 0) out->font = (u8)k;
+  }
+  out->flags &= (u8)~(CF_UNDERLINE | CF_STRIKE);
+}
+
 static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *label, u32 notebase, u32 enotebase)
 {
   Work w;
@@ -682,7 +731,10 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
     }
   }
   if (label[0]) {
-    FaceSize *z = lay_face(L, &p->r[0].f);
+    CharFmt lf;
+    FaceSize *z;
+    lay_label_fmt(L->d, p, &lf);
+    z = lay_face(L, &lf);
     pl->labelw = z ? (i32)((fonts_text(z, label, (u32)strlen(label)) + QFINE / 2) / QFINE) : 240;
   }
   if (!make_boxes(L, p, &w, notebase, enotebase)) goto oom;

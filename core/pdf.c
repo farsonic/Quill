@@ -665,8 +665,8 @@ static void pdf_line(Pdf *p, Buf *b, ParaLay *pl, u32 line, i32 lx, i32 base)
   Line *ln = &pl->lines[line];
   u32 k;
   if (line == 0 && pl->label[0]) {
-    CharFmt f = pl->p->r[0].f;
-    f.flags &= (u8)~(CF_UNDERLINE | CF_STRIKE);
+    CharFmt f;
+    lay_label_fmt(p->L->d, pl->p, &f);      /* (issue 12) the paragraph mark's formatting, not the first run's */
     text(p, b, &f, pl->label, (u32)strlen(pl->label), lx + ln->labelx, base, pl->labelw);   /* (WP27: right to left on the right) */
   }
   /* highlighting behind the text first (trailing spaces left out); character shading under it (WP9) */

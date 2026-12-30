@@ -1,4 +1,4 @@
-; $VER: Install-Quill 0.16-test4 (30.12.2026)
+; $VER: Install-Quill 0.16-test5 (30.12.2026)
 ;
 ; Installer script for Quill, the word processor (Commodore's Installer 43 or later, or AROS's).
 ; Started from its icon (default tool Installer). It installs or updates Quill in a drawer of your
@@ -19,7 +19,7 @@
 ; in lower case (AROS's Installer doesn't know "IN", only "in").
 
 (set @app-name "Quill")
-(set #version "0.16-test4")
+(set #version "0.16-test5")
 
 ; the Bureau suite (Quill, Ledger, Easel, Folio, Dispatch sharing one set of fonts and dictionaries):
 ; #bureau if the Bureau: assign is there, #shared if its files are too
