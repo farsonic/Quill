@@ -71,6 +71,7 @@
 #define NFONTS 48
 #define NCOLS 24
 
+int view_marks_always;                  /* (parity, Options > Display) MKA_ marks shown even with the formatting marks off */
 struct Data {
   Doc *doc;
   Layout *lay;
@@ -745,7 +746,7 @@ static void draw_text(struct Data *d, Object *obj, struct RastPort *rp, const Bo
     if ((b->f.flags & CF_STRIKE) || rvm == RVO_STRIKE) deco_line(rp, UL_SINGLE, x, sy, w);
     if ((b->f.fx & FX_DSTRIKE) || rvm == RVO_DSTRIKE) deco_line(rp, UL_DOUBLE, x, sy, w);
   }
-  if ((b->f.fx2 & FX2_HIDDEN) && d->marks) {
+  if ((b->f.fx2 & FX2_HIDDEN) && (d->marks || (view_marks_always & MKA_HIDDEN))) {
     /* (WP9) hidden text shown with the formatting marks: a dotted line under it */
     SetAPen(rp, d->pen_marks);
     deco_line(rp, UL_DOTTED, x, base + 2 + d->zoom / 100, tx(d, b->w));
@@ -1730,25 +1731,27 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
         else { Move(rp, i - step / 3, base - tx(d, b->f.size * 10 / 4)); Draw(rp, i, base - tx(d, b->f.size * 10 / 4)); }
       }
     }
-    if (d->marks) {
-      /* formatting marks: a dot for each space, an arrow for a tab, a bent arrow for a line break */
+    if (d->marks || (view_marks_always & (MKA_TAB | MKA_SPACE))) {
+      /* formatting marks: a dot for each space, an arrow for a tab, a bent arrow for a line break
+         (parity: Options > Display can show spaces or tabs always) */
+      int all = d->marks;
       LONG x = lx + tx(d, b->x), w = tx(d, b->w), my = base - tx(d, b->f.size * 10 / 4);
       SetAPen(rp, d->pen_marks);
-      if (b->kind == BX_SPACE) {
+      if (b->kind == BX_SPACE && (all || (view_marks_always & MKA_SPACE))) {
         int i;
         for (i = 0; i < b->nspace; i++) { LONG cx = x + w * (2 * i + 1) / (2 * b->nspace); RectFill(rp, cx, my, cx + (d->zoom > 120), my + (d->zoom > 120)); }
-      } else if (b->kind == BX_TAB) {
+      } else if (b->kind == BX_TAB && (all || (view_marks_always & MKA_TAB))) {
         LONG ax = x + (w > 12 ? w / 2 + 4 : w), a0 = ax - (w > 12 ? 8 : w);
         if (a0 < x) a0 = x;
         Move(rp, a0, my); Draw(rp, ax, my); Move(rp, ax - 2, my - 2); Draw(rp, ax, my); Draw(rp, ax - 2, my + 2);
-      } else if (b->kind == BX_BREAK) {
+      } else if (b->kind == BX_BREAK && all) {
         LONG bx0 = x + 2, by = my;
         Move(rp, bx0 + 6, by - 4); Draw(rp, bx0 + 6, by); Draw(rp, bx0, by); Move(rp, bx0 + 2, by - 2); Draw(rp, bx0, by); Draw(rp, bx0 + 2, by + 2);
       }
     }
   }
   wp27_draw_marks(d, obj, rp, pl, ln, lx, base);         /* (WP27: phonetic guides, emphasis marks) */
-  if (d->marks && pc->line + 1 == pl->nlines && (pl->nboxes == 0 || pl->boxes[pl->nboxes - 1].kind != BX_BREAK || ln->nbox == 0)) {
+  if ((d->marks || (view_marks_always & MKA_PARA)) && pc->line + 1 == pl->nlines && (pl->nboxes == 0 || pl->boxes[pl->nboxes - 1].kind != BX_BREAK || ln->nbox == 0)) {
     /* the paragraph mark after its last line */
     LONG x = lx + tx(d, ln->nbox ? pl->boxes[ln->box0 + ln->nbox - 1].x + pl->boxes[ln->box0 + ln->nbox - 1].w : 0) + 1;
     struct TextFont *tf = screen_font(d, &pl->p->r[pl->p->nr - 1].f);
@@ -2701,7 +2704,7 @@ static void relayout(struct Data *d, Object *obj)
   {
     LONG t0 = qlog ? ticks50() : 0;
     int ok_;
-    d->lay->showhidden = (u8)(d->marks != 0);                  /* (WP9: hidden text shown with the formatting marks) */
+    d->lay->showhidden = (u8)(d->marks != 0 || (view_marks_always & MKA_HIDDEN));                  /* (WP9: hidden text shown with the formatting marks) */
     ok_ = lay_update_part(d->lay, d->lay->complete ? 0 : FIRST_PARAS);
     ww_laid(d);                                  /* WP25: the version laid out */
     if (qlog) { fprintf(qlog, "[ok %d, free %lu] ", ok_, (unsigned long)AvailMem(MEMF_ANY)); fprintf(qlog, "layout: %lu laid, %lu pages%s, %ld ticks (mode %d, web %ld, zoom %ld)\n", (unsigned long)d->lay->laid, (unsigned long)d->lay->npages, d->lay->complete ? "" : " so far", (long)(ticks50() - t0), d->vmode, (long)d->lay->webw, (long)d->zoom); fflush(qlog); }

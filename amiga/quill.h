@@ -84,6 +84,9 @@ struct Toolbar {
 /* the page view class (view.c), a subclass of Area made on first call (NULL if MUI couldn't); free it
    at the end, once every view has been disposed of */
 struct MUI_CustomClass *view_class(void);
+/* (parity, Options > Display) formatting marks shown even while Show/Hide is off */
+enum { MKA_TAB = 1, MKA_SPACE = 2, MKA_PARA = 4, MKA_HIDDEN = 8 };
+extern int view_marks_always;
 void view_class_free(void);
 
 /* the ruler above the page: margins, indents and tab stops of the caret's paragraph, or a table's columns */

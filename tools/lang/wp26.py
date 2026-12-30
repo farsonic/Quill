@@ -129,4 +129,9 @@ W = [
 ("Right only", "Nur rechts", "À droite uniquement", "Solo a la derecha", "Solo a destra"),
 ("Largest only", "Nur größte Seite", "Côté le plus large uniquement", "Solo el lado más ancho", "Solo sul lato più ampio"),
 ("Paste Options", "Einfügeoptionen", "Options de collage", "Opciones de pegado", "Opzioni Incolla"),
+("Always show these formatting marks on the screen", "Diese Formatierungszeichen immer anzeigen", "Toujours afficher ces marques de mise en forme à l'écran", "Mostrar siempre estas marcas de formato en la pantalla", "Mostra sempre questi segni di formattazione"),
+("Tab characters", "Tabstoppzeichen", "Caractères de tabulation", "Caracteres de tabulación", "Caratteri di tabulazione"),
+("Spaces", "Leerzeichen", "Espaces", "Espacios", "Spazi"),
+("Paragraph marks", "Absatzmarken", "Marques de paragraphe", "Marcas de párrafo", "Segni di paragrafo"),
+("Hidden text", "Ausgeblendeter Text", "Texte masqué", "Texto oculto", "Testo nascosto"),
 ]

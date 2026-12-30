@@ -121,6 +121,12 @@ static void up_set(LONG v) { spell_ignore_upper = v != 0; }
 static LONG ad_get(void) { return spell_ignore_addr; }
 static void ad_set(LONG v) { spell_ignore_addr = v != 0; }
 static void proof_changed(void) { if (wp_view()) DoMethod(wp_view(), MUIM_Quill_Relayout); }
+static LONG mk_get(int bit) { return (view_marks_always & bit) != 0; }
+static void mk_set(int bit, LONG v) { if (v) view_marks_always |= bit; else view_marks_always &= ~bit; }
+static LONG mkt_get(void) { return mk_get(MKA_TAB); }      static void mkt_set(LONG v) { mk_set(MKA_TAB, v); }
+static LONG mks_get(void) { return mk_get(MKA_SPACE); }    static void mks_set(LONG v) { mk_set(MKA_SPACE, v); }
+static LONG mkp_get(void) { return mk_get(MKA_PARA); }     static void mkp_set(LONG v) { mk_set(MKA_PARA, v); }
+static LONG mkh_get(void) { return mk_get(MKA_HIDDEN); }   static void mkh_set(LONG v) { mk_set(MKA_HIDDEN, v); }
 static const WpOption own[] = {
   { OP_GENERAL, OT_HEAD, "Personalize your copy of Quill" },
   { OP_GENERAL, OT_STRING, "User name:", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, ui_name, sizeof ui_name },
@@ -130,6 +136,11 @@ static const WpOption own[] = {
   { OP_GENERAL, OT_BUTTON, "Window and screen...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_WINPREFS },
   { OP_GENERAL, OT_HEAD, "User interface options" },
   { OP_GENERAL, OT_CHECK, "Show the File page when Quill starts", "start.filepage", NULL, 0, 1, 0, &start_fp },
+  { OP_DISPLAY, OT_HEAD, "Always show these formatting marks on the screen" },
+  { OP_DISPLAY, OT_CHECK, "Tab characters", "marks.tab", NULL, 0, 1, 0, NULL, mkt_get, mkt_set, NULL, 0, proof_changed },
+  { OP_DISPLAY, OT_CHECK, "Spaces", "marks.space", NULL, 0, 1, 0, NULL, mks_get, mks_set, NULL, 0, proof_changed },
+  { OP_DISPLAY, OT_CHECK, "Paragraph marks", "marks.para", NULL, 0, 1, 0, NULL, mkp_get, mkp_set, NULL, 0, proof_changed },
+  { OP_DISPLAY, OT_CHECK, "Hidden text", "marks.hidden", NULL, 0, 1, 0, NULL, mkh_get, mkh_set, NULL, 0, proof_changed },
   { OP_SAVE, OT_HEAD, "Save documents" },
   { OP_SAVE, OT_CHECK, "AutoSave a saved document after a pause in typing", NULL, NULL, 0, 1, 0, NULL, as_get, as_set },
   { OP_SAVE, OT_TEXT, "Recovery copies of unsaved documents are kept every minute (File > Info)." },

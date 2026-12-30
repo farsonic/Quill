@@ -4274,6 +4274,11 @@
   { { "Right only", "Nur rechts", "\300 droite uniquement", "Solo a la derecha", "Solo a destra" } },
   { { "Largest only", "Nur gr\366\337te Seite", "C\364t\351 le plus large uniquement", "Solo el lado m\341s ancho", "Solo sul lato pi\371 ampio" } },
   { { "Paste Options", "Einf\374geoptionen", "Options de collage", "Opciones de pegado", "Opzioni Incolla" } },
+  { { "Always show these formatting marks on the screen", "Diese Formatierungszeichen immer anzeigen", "Toujours afficher ces marques de mise en forme \340 l'\351cran", "Mostrar siempre estas marcas de formato en la pantalla", "Mostra sempre questi segni di formattazione" } },
+  { { "Tab characters", "Tabstoppzeichen", "Caract\350res de tabulation", "Caracteres de tabulaci\363n", "Caratteri di tabulazione" } },
+  { { "Spaces", "Leerzeichen", "Espaces", "Espacios", "Spazi" } },
+  { { "Paragraph marks", "Absatzmarken", "Marques de paragraphe", "Marcas de p\341rrafo", "Segni di paragrafo" } },
+  { { "Hidden text", "Ausgeblendeter Text", "Texte masqu\351", "Texto oculto", "Testo nascosto" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },
