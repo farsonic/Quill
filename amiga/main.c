@@ -51,6 +51,7 @@
 #include "../core/normal.h"
 #include "../core/spell.h"
 #include "wp_proof.h"   /* (WP8, WP31) */
+#include "wp_custom.h"  /* ribbon_list_value, ribbon_item_of: ribbon lists chosen from the menus */
 #include "../core/hyph.h"
 #include "../core/table.h"
 #include "../core/tstyle.h"
@@ -5137,12 +5138,12 @@ int main(int argc, char **argv)
     int ni = 0, ns = 0, k;
     const char *title = "", *item = "";
     for (k = 0; menubar[k].nm_Type != NM_END; k++) {
-      if (menubar[k].nm_Type == NM_TITLE) { title = (const char *)menubar[k].nm_Label; ni = 0; ns = 0; }
+      if (menubar[k].nm_Type == NM_TITLE) { if (k) fprintf(qlog, "menu %s: %d items\n", title, ni); title = (const char *)menubar[k].nm_Label; ni = 0; ns = 0; }
       else if (menubar[k].nm_Type == NM_ITEM) { item = menubar[k].nm_Label == NM_BARLABEL ? "-" : (const char *)menubar[k].nm_Label; ns = 0;
         if (++ni == 65) fprintf(qlog, "menu %s: more than 64 items\n", title); }
       else if (menubar[k].nm_Type == NM_SUB && ++ns == 33) fprintf(qlog, "menu %s > %s: more than 32 subitems\n", title, item);
     }
-    fprintf(qlog, "menus: %d entries\n", k); fflush(qlog);
+    fprintf(qlog, "menu %s: %d items\nmenus: %d entries\n", title, ni, k); fflush(qlog);
   }
   for (i = 0; menubar[i].nm_Type != NM_END; i++)    /* the menus in the language chosen (titles have words of their own) */
     if (menubar[i].nm_Label && menubar[i].nm_Label != NM_BARLABEL)
@@ -5205,6 +5206,17 @@ int main(int argc, char **argv)
       win_switch((int)(id - ID_WINCLOSE));
       win_close();
       if (!win_count()) break;
+      id = 0;
+    }
+    if ((id & 0xC0000000UL) == 0x40000000UL) {
+      /* (wphooks.c menus_ribbon) a ribbon list's entry chosen from the menus: as if chosen on the ribbon */
+      ULONG lid = (id >> 8) & 0x3FFFFFUL;
+      LONG v = ribbon_list_value(ribbon_item_of(lid), (int)(id & 255));
+      if (qlog) { fprintf(qlog, "menu list %lu entry %lu\n", (unsigned long)lid, (unsigned long)(id & 255)); fflush(qlog); }
+      if (doc->edit.kind && story_ends(lid)) story_close(1);
+      wp12_note(lid, v);
+      if (lid >= ID_WP_FIRST && lid <= ID_WP_LAST) wp_focus_kept = wp_run(lid, v) == WPR_KEEPFOCUS;
+      else ribbon_pick(lid, v);
       id = 0;
     }
     if (id && doc->edit.kind && story_ends(id)) story_close(1);

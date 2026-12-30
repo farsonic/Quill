@@ -14,3 +14,5 @@ jobs:
       - name: Run them
         shell: bash   # bash -eo pipefail: a failing test fails the step (a plain pipe into tail hid it)
         run: ./quill_coretest | tail -5
+      - name: Every command reaches a handler, has its words and a menu entry; every tab fits 640 pixels
+        run: python3 tools/cmdcheck.py

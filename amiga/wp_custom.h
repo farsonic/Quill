@@ -27,6 +27,8 @@ int  ribbon_tab_count(void);
 const char *ribbon_tab_name(int t);        /* English; NULL for the File tab and tabs no one has filled */
 int  ribbon_tab_contextual(int t);
 int  ribbon_tab_groups(int t, const char **names, int max);   /* the groups tab t has before hiding (English) */
+int  ribbon_list_labels(const Item *it, const char *const **labels);   /* a list item's entries (0: they come from the document) */
+LONG ribbon_list_value(const Item *it, int i);   /* what choosing entry i gives (a colour list: the colour) */
 const Item *ribbon_item_of(ULONG id);      /* a ribbon item for the command (NULL: only a menu has it) */
 void ribbon_item_name(const Item *it, char *out, size_t cap);  /* its name (English): the label, or its help up to "(" or ":" */
 int  ribbon_is_list(ULONG id);             /* the command is a list on the ribbon (choosing it opens the list) */

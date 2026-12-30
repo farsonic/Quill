@@ -11,6 +11,7 @@
 #include <clib/alib_protos.h>
 #include "wphooks.h"
 #include "lang.h"
+#include "wp_custom.h"                  /* ribbon_commands, ribbon_list_labels */
 
 extern const WpPackage wp1_package, wp2_package, wp3_package, wp4_package, wp5_package, wp6_package, wp7_package,
   wp8_package, wp9_package, wp10_package, wp11_package, wp12_package, wp13_package, wp14a_package, wp14b_package,
@@ -106,6 +107,7 @@ void wp_cleanup(void)
 
 /* the menu bar: base's titles and items, each title's followed by the items the packages add to it
    (WpMenu.menu: the title's number), in package order. Made once */
+static struct NewMenu *menus_ribbon(struct NewMenu *base);
 struct NewMenu *wp_menus(struct NewMenu *base)
 {
   static struct NewMenu *merged;
@@ -113,7 +115,7 @@ struct NewMenu *wp_menus(struct NewMenu *base)
   if (merged) return merged;
   for (nbase = 0; base[nbase].nm_Type != NM_END; nbase++) ;
   for (i = 0; i < WP_NPKG; i++) nadd += packages[i]->nmenus;
-  if (!nadd || !(merged = (struct NewMenu *)malloc((size_t)(nbase + nadd + 1) * sizeof *merged))) return base;
+  if (!nadd || !(merged = (struct NewMenu *)malloc((size_t)(nbase + nadd + 1) * sizeof *merged))) return merged = menus_ribbon(base);
   o = 0; t = -1;
   for (k = 0; k <= nbase; k++) {
     if (k == nbase || base[k].nm_Type == NM_TITLE) {
@@ -127,7 +129,150 @@ struct NewMenu *wp_menus(struct NewMenu *base)
     }
     merged[o++] = base[k];               /* (the last is base's NM_END) */
   }
-  return merged;
+  return menus_ribbon(merged);
+}
+
+/* ---- (parity) the project's rule is menus alongside the ribbon for every command: a ribbon command no
+   menu item gives, by its id or by its name (Layout > Margins > Normal gives the Margins list), gets one
+   here, in the menu of its tab (or the next with room): a list as an item with its entries as subitems
+   (the entry chosen comes back as WP_CTX_LIST(id, entry), main()'s loop hands it to the list's
+   command with the value the list itself would give), the tab's buttons as subitems of an item named
+   after the tab. tools/cmdcheck.py checks the same rule from the sources */
+#define MENU_ITEMS 63                    /* Intuition: items a menu, subitems an item */
+#define MENU_SUBS 31
+static int norm_eq(const char *a, const char *b)
+{
+  /* the same words: case, dots, underscores, colons and a bracketed part at the end aside */
+  char x[2][80];
+  int k;
+  for (k = 0; k < 2; k++) {
+    const char *s = k ? b : a;
+    int o = 0;
+    for (; *s && o < 79; s++) {
+      if (*s == '(') break;
+      if (*s == '.' || *s == '_' || *s == ':') continue;
+      x[k][o++] = (char)(*s >= 'A' && *s <= 'Z' ? *s + 32 : *s);
+    }
+    while (o && x[k][o - 1] == ' ') o--;
+    x[k][o] = 0;
+  }
+  return x[0][0] && !strcmp(x[0], x[1]);
+}
+static int in_menus(const struct NewMenu *m, ULONG id, const char *label)
+{
+  int k;
+  for (k = 0; m[k].nm_Type != NM_END; k++) {
+    if (m[k].nm_Type == NM_TITLE || m[k].nm_Label == NM_BARLABEL) continue;
+    if ((ULONG)m[k].nm_UserData == id) return 1;
+    if (label && m[k].nm_Label && norm_eq((const char *)m[k].nm_Label, label)) return 1;
+  }
+  return 0;
+}
+/* which menus a tab's commands go to, best first (WM_) */
+static const UBYTE tab_menus[TAB_N][3] = {
+  { WM_FILE, WM_EDIT, WM_VIEW },                 /* File */
+  { WM_FORMAT, WM_EDIT, WM_LAYOUT },             /* Home */
+  { WM_INSERT, WM_EDIT, WM_LAYOUT },             /* Insert */
+  { WM_INSERT, WM_EDIT, WM_VIEW },               /* Draw */
+  { WM_LAYOUT, WM_FORMAT, WM_EDIT },             /* Design */
+  { WM_LAYOUT, WM_FORMAT, WM_EDIT },             /* Layout */
+  { WM_INSERT, WM_REVIEW, WM_EDIT },             /* References */
+  { WM_FILE, WM_REVIEW, WM_EDIT },               /* Mailings */
+  { WM_REVIEW, WM_EDIT, WM_VIEW },               /* Review */
+  { WM_VIEW, WM_EDIT, WM_LAYOUT },               /* View */
+  { WM_INSERT, WM_EDIT, WM_VIEW },               /* Developer */
+  { WM_EDIT, WM_VIEW, WM_LAYOUT },               /* (the user's own tab) */
+  { WM_TABLE, WM_EDIT, WM_LAYOUT },              /* Table Design */
+  { WM_TABLE, WM_EDIT, WM_LAYOUT },              /* Table Layout */
+  { WM_EDIT, WM_FORMAT, WM_LAYOUT },             /* Picture Format */
+  { WM_EDIT, WM_FORMAT, WM_LAYOUT },             /* Shape Format */
+  { WM_VIEW, WM_INSERT, WM_EDIT },               /* Header & Footer */
+  { WM_EDIT, WM_VIEW, WM_LAYOUT },               /* Edit Text */
+  { WM_INSERT, WM_EDIT, WM_VIEW },               /* Equation */
+  { WM_EDIT, WM_LAYOUT, WM_VIEW },               /* Chart Design */
+  { WM_EDIT, WM_LAYOUT, WM_VIEW },               /* SmartArt Design */
+  { WM_VIEW, WM_EDIT, WM_LAYOUT },               /* Outlining */
+};
+#define MAXADD 900
+static struct NewMenu *menus_ribbon(struct NewMenu *base)
+{
+  static RibbonCmd cmds[700];
+  static struct NewMenu add[MAXADD];
+  static UBYTE addmenu[MAXADD];          /* the menu each added row goes to */
+  int ncmd = ribbon_commands(cmds, 700), nadd = 0, nbase, i, k, t, o;
+  int items[WM_N];
+  struct NewMenu *out;
+  for (nbase = 0; base[nbase].nm_Type != NM_END; nbase++) ;
+  for (k = 0; k < WM_N; k++) items[k] = 1;    /* (the line before what is added)*/
+  for (k = 0, t = -1; k < nbase; k++) { if (base[k].nm_Type == NM_TITLE) t++; else if (base[k].nm_Type == NM_ITEM && t >= 0 && t < WM_N) items[t]++; }
+  for (t = 0; t < TAB_N; t++) {
+    const char *tname = ribbon_tab_name(t);
+    int buttons = -1, nsub = 0, m;
+    if (!tname) continue;
+    for (i = 0; i < ncmd && nadd < MAXADD - 40; i++) {
+      const char *const *labels;
+      const char *label = cmds[i].label ? cmds[i].label : cmds[i].it ? cmds[i].it->help : NULL;
+      int n, j;
+      if (!cmds[i].tab || strcmp(cmds[i].tab, tname) || !label || in_menus(base, cmds[i].id, label)) continue;
+      for (j = 0; j < nadd && !(add[j].nm_Type == NM_ITEM && (ULONG)add[j].nm_UserData == cmds[i].id); j++) ;
+      if (j < nadd) continue;
+      n = ribbon_list_labels(cmds[i].it, &labels);
+      if (cmds[i].it && (cmds[i].it->kind == K_DROP || cmds[i].it->kind == K_FIELD || cmds[i].it->kind == K_GALLERY) && !(cmds[i].it->flags & F_SPLIT) && !n) continue;
+      /* the menu: the tab's first with room */
+      for (m = 0; m < 3 && items[tab_menus[t][m]] >= MENU_ITEMS - 1; m++) ;
+      if (m == 3) continue;
+      m = tab_menus[t][m];
+      if (n) {
+        /* a list: an item, its entries under it */
+        if (items[m] + 1 > MENU_ITEMS) continue;
+        add[nadd].nm_Type = NM_ITEM; add[nadd].nm_Label = (STRPTR)label; add[nadd].nm_UserData = (APTR)cmds[i].id; addmenu[nadd++] = (UBYTE)m;
+        items[m]++;
+        for (j = 0; j < n && j < MENU_SUBS && j < 255; j++) {
+          add[nadd].nm_Type = NM_SUB; add[nadd].nm_Label = (STRPTR)labels[j];
+          add[nadd].nm_UserData = (APTR)WP_CTX_LIST(cmds[i].id, j); addmenu[nadd++] = (UBYTE)m;
+        }
+      } else {
+        /* a button: under the tab's own item */
+        if (buttons < 0 || nsub >= MENU_SUBS || addmenu[buttons] != m) {
+          if (items[m] + 1 > MENU_ITEMS) continue;
+          buttons = nadd; nsub = 0;
+          add[nadd].nm_Type = NM_ITEM; add[nadd].nm_Label = (STRPTR)tname; add[nadd].nm_UserData = 0; addmenu[nadd++] = (UBYTE)m;
+          items[m]++;
+          /* (the tab's buttons follow at the end, kept together: see below) */
+        }
+        add[nadd].nm_Type = NM_SUB; add[nadd].nm_Label = (STRPTR)label; add[nadd].nm_UserData = (APTR)cmds[i].id; addmenu[nadd] = (UBYTE)m;
+        add[nadd].nm_Flags = (UWORD)(nadd - buttons);     /* (its place under the tab's item, for the sorting below) */
+        nadd++; nsub++;
+      }
+    }
+  }
+  if (!nadd || !(out = (struct NewMenu *)malloc((size_t)(nbase + nadd + 1) * sizeof *out))) return base;
+  /* each menu's own items, then the rows added to it, in order; a button row goes after its tab's
+     item (the rows of a list come straight after their item already) */
+  o = 0; t = -1;
+  for (k = 0; k <= nbase; k++) {
+    if (k == nbase || base[k].nm_Type == NM_TITLE) {
+      if (t >= 0 && t < WM_N) {
+        int j, first = 1;
+        for (j = 0; j < nadd; j++) {
+          if (addmenu[j] != t || add[j].nm_Type != NM_ITEM) continue;
+          if (first) { out[o].nm_Type = NM_ITEM; out[o].nm_Label = NM_BARLABEL; out[o].nm_CommKey = 0; out[o].nm_Flags = 0; out[o].nm_MutualExclude = 0; out[o].nm_UserData = 0; o++; first = 0; }
+          out[o] = add[j]; out[o].nm_Flags = 0; o++;
+          {
+            int q;
+            for (q = 0; q < nadd; q++) {
+              if (add[q].nm_Type != NM_SUB || addmenu[q] != t) continue;
+              /* its subitems: a list's right after it, a tab item's buttons by their offset */
+              if (q > j && (add[j].nm_UserData ? (ULONG)add[q].nm_UserData >> 8 == ((ULONG)add[j].nm_UserData | 0x400000UL) : q - (int)add[q].nm_Flags == j)) { out[o] = add[q]; out[o].nm_Flags = 0; o++; }
+            }
+          }
+        }
+      }
+      t++;
+    }
+    out[o++] = base[k];
+  }
+  return out;
 }
 
 /* the right-button menu: an item (label NM_BARLABEL: a separator), greyed if not enabled */

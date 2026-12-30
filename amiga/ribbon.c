@@ -2106,6 +2106,25 @@ int ribbon_commands(RibbonCmd *out, int max)
   }
   return n;
 }
+/* (the menus, wphooks.c) a list item's entries for a submenu: their labels (Latin-1, shown through
+   tr()) and how many; 0 when the entries come from the document or the system (fonts, styles, table
+   styles). ribbon_list_value: what choosing entry i hands main.c, as the list itself would (a colour
+   list's colour, else the entry's number) */
+int ribbon_list_labels(const Item *it, const char *const **labels)
+{
+  const List *l;
+  if (!it || (it->kind != K_DROP && it->kind != K_FIELD && it->kind != K_GALLERY)) return 0;
+  l = item_list(it);
+  if (!l->labels || l->kind == PL_FONTS || l->kind == PL_STYLES || l->kind == PL_TSTYLES) return 0;
+  *labels = l->labels;
+  return l->n;
+}
+LONG ribbon_list_value(const Item *it, int i)
+{
+  const List *l = it ? item_list(it) : NULL;
+  if (l && l->kind == PL_COLOR && l->colors && i >= 0 && i < l->n) return (LONG)l->colors[i];
+  return i;
+}
 /* the Quick Access Toolbar's buttons from the user's list: each command's ribbon item, or a plain
    button named by the command (the menus' commands) */
 static void qa_build(void)
