@@ -158,4 +158,17 @@ W = [
 ("Select fewer paragraphs: at most %s at once.", "Wählen Sie weniger Absätze: höchstens %s auf einmal.", "Sélectionnez moins de paragraphes : %s au plus à la fois.", "Seleccione menos párrafos: como máximo %s a la vez.", "Selezionare meno paragrafi: al massimo %s alla volta."),
 # (the parity work's Amiga run found it shown untranslated: the Symbol window's "from" before the character set)
 ("from", "von", "de", "de", "da"),
+# (the parity work's Amiga run in German found these shown in English)
+("(any)", "(beliebig)", "(quelconque)", "(cualquiera)", "(qualsiasi)"),
+("Argument:", "Argument:", "Argument :", "Argumento:", "Argomento:"),
+("Categories:", "Kategorien:", "Catégories :", "Categorías:", "Categorie:"),
+("Formats:", "Formate:", "Formats :", "Formatos:", "Formati:"),
+("Language:", "Sprache:", "Langue :", "Idioma:", "Lingua:"),
+("Property:", "Eigenschaft:", "Propriété :", "Propiedad:", "Proprietà:"),
+("Size:", "Größe:", "Taille :", "Tamaño:", "Dimensioni:"),
+("hex", "hexadezimal", "hexadécimal", "hexadecimal", "esadecimale"),
+("i, ii, iii", "i, ii, iii", "i, ii, iii", "i, ii, iii", "i, ii, iii"),
+("I, II, III", "I, II, III", "I, II, III", "I, II, III", "I, II, III"),
+("i, ii, iii, ...", None, None, None, None),
+("I, II, III, ...", None, None, None, None),
 ]

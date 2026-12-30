@@ -2359,6 +2359,16 @@
   { { "Remove Extra Spaces in the Whole Document", "\334berz\344hlige Leerzeichen im ganzen Dokument entfernen", "Supprimer les espaces superflus dans tout le document", "Quitar espacios sobrantes en todo el documento", "Rimuovi gli spazi in eccesso in tutto il documento" } },
   { { "Select fewer paragraphs: at most %s at once.", "W\344hlen Sie weniger Abs\344tze: h\366chstens %s auf einmal.", "S\351lectionnez moins de paragraphes : %s au plus \340 la fois.", "Seleccione menos p\341rrafos: como m\341ximo %s a la vez.", "Selezionare meno paragrafi: al massimo %s alla volta." } },
   { { "from", "von", "de", "de", "da" } },
+  { { "(any)", "(beliebig)", "(quelconque)", "(cualquiera)", "(qualsiasi)" } },
+  { { "Argument:", "Argument:", "Argument :", "Argumento:", "Argomento:" } },
+  { { "Categories:", "Kategorien:", "Cat\351gories :", "Categor\355as:", "Categorie:" } },
+  { { "Formats:", "Formate:", "Formats :", "Formatos:", "Formati:" } },
+  { { "Language:", "Sprache:", "Langue :", "Idioma:", "Lingua:" } },
+  { { "Property:", "Eigenschaft:", "Propri\351t\351 :", "Propiedad:", "Propriet\340:" } },
+  { { "Size:", "Gr\366\337e:", "Taille :", "Tama\361o:", "Dimensioni:" } },
+  { { "hex", "hexadezimal", "hexad\351cimal", "hexadecimal", "esadecimale" } },
+  { { "i, ii, iii", "i, ii, iii", "i, ii, iii", "i, ii, iii", "i, ii, iii" } },
+  { { "I, II, III", "I, II, III", "I, II, III", "I, II, III", "I, II, III" } },
 /* ---- end WP10 */
 /* ---- begin WP11 (tools/lang/wp11.py) */
   { { "Outline level", "Gliederungsebene", "Niveau hi\351rarchique", "Nivel de esquema", "Livello struttura" } },
