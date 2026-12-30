@@ -531,6 +531,46 @@ static void docx_canvas(void)
     if (d) doc_free(d);
   }
 }
+/* (arexx branch) a canvas's connector glued to two of its shapes: the ends kept, with the ids the shapes get when saved */
+static void docx_glued(void)
+{
+  Buf body;
+  Doc *d, *e;
+  const Image *o;
+  char *xml;
+  buf_init(&body);
+  buf_printf(&body, "<w:p><w:r><w:drawing><wp:inline %s><wp:extent cx=\"5486400\" cy=\"3200400\"/><wp:docPr id=\"1\" name=\"Canvas 1\"/>"
+             "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingCanvas\"><wpc:wpc><wpc:bg><a:noFill/></wpc:bg><wpc:whole><a:ln><a:noFill/></a:ln></wpc:whole>"
+             "<wps:wsp><wps:cNvPr id=\"20\" name=\"Rectangle 20\"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"635000\"/></a:xfrm><a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>"
+             "<wps:wsp><wps:cNvPr id=\"21\" name=\"Oval 21\"/><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"3175000\" y=\"1905000\"/><a:ext cx=\"1270000\" cy=\"635000\"/></a:xfrm><a:prstGeom prst=\"ellipse\"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>"
+             "<wps:wsp><wps:cNvPr id=\"22\" name=\"Elbow Connector 22\"/><wps:cNvCnPr><a:stCxn id=\"20\" idx=\"3\"/><a:endCxn id=\"21\" idx=\"1\"/></wps:cNvCnPr><wps:spPr><a:xfrm><a:off x=\"1270000\" y=\"317500\"/><a:ext cx=\"1905000\" cy=\"1905000\"/></a:xfrm>"
+             "<a:prstGeom prst=\"bentConnector3\"><a:avLst/></a:prstGeom><a:ln><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln></wps:spPr><wps:bodyPr/></wps:wsp>"
+             "<wps:wsp><wps:cNvPr id=\"23\" name=\"Straight Connector 23\"/><wps:cNvCnPr><a:stCxn id=\"21\" idx=\"7\"/><a:endCxn id=\"99\" idx=\"0\"/></wps:cNvCnPr><wps:spPr><a:xfrm><a:off x=\"3810000\" y=\"0\"/><a:ext cx=\"0\" cy=\"1905000\"/></a:xfrm>"
+             "<a:prstGeom prst=\"straightConnector1\"><a:avLst/></a:prstGeom></wps:spPr><wps:bodyPr/></wps:wsp>"
+             "</wpc:wpc></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>", NS);
+  d = wp9_mini_docx(body.data, NULL);
+  buf_free(&body);
+  o = d ? first_obj(d) : NULL;
+  ok("glued connector read", o && o->nkids == 5 && o->kids[1].nvid == 20 && o->kids[3].cxn[0] == 20 && o->kids[3].cxi[0] == 3 && o->kids[3].cxn[1] == 21 && o->kids[3].cxi[1] == 1
+     && o->kids[3].shape == SH_FREEFORM && o->kids[4].cxn[0] == 21 && o->kids[4].cxi[0] == 7);
+  /* written: the canvas takes id 1, the shapes 2 and 3; an end glued to a shape that isn't there is dropped */
+  xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+  {
+    const char *p = xml ? strstr(xml, "<wpc:wpc") : NULL;
+    unsigned long a = 0;
+    char w1[120], w2[80];
+    if (p && (p = strstr(p, "<wps:cNvPr id=\""))) a = strtoul(p + 15, NULL, 10);
+    snprintf(w1, sizeof w1, "<wps:cNvCnPr><a:stCxn id=\"%lu\" idx=\"3\"/><a:endCxn id=\"%lu\" idx=\"1\"/></wps:cNvCnPr>", a, a + 1);
+    snprintf(w2, sizeof w2, "<wps:cNvCnPr><a:stCxn id=\"%lu\" idx=\"7\"/></wps:cNvCnPr>", a + 1);
+    ok("glued connector written with the shapes' new ids", a && strstr(xml, w1) && strstr(xml, w2) && !strstr(xml, "id=\"99\""));
+  }
+  free(xml);
+  e = d ? docx_again(d, NULL) : NULL;
+  o = e ? first_obj(e) : NULL;
+  ok("glued connector read back", o && o->nkids == 5 && o->kids[3].cxn[0] == o->kids[1].nvid && o->kids[3].cxn[1] == o->kids[2].nvid && o->kids[3].cxi[0] == 3);
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
 /* Word's own ink: a w14:contentPart naming an InkML part, with a picture standing in for it */
 static void docx_native(void)
 {
@@ -615,4 +655,5 @@ void test_wp20(void)
   preset_more();
   insert_connectors();
   docx_native();
+  docx_glued();
 }

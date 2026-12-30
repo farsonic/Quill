@@ -4436,7 +4436,19 @@ static void wp20_part_xfrm(const char *raw, size_t rl, i32 *offx, i32 *offy, i32
 static int wp20_dshape(Xml *x, PCtx *pc, DShape *s)
 {
   const char *n = x->name;
-  if (!strcmp(n, "cNvPr")) { ink_parse_name(xml_attr(x, "name"), &w20_tool, &w20_order); return 0; }
+  if (!strcmp(n, "cNvPr")) {
+    i32 v;
+    if (attr_num(x, "id", &v) && v > 0) s->im.nvid = (u32)v;
+    ink_parse_name(xml_attr(x, "name"), &w20_tool, &w20_order);
+    return 0;
+  }
+  if (!strcmp(n, "stCxn") || !strcmp(n, "endCxn")) {
+    /* (arexx branch) a connector's end glued to another member of its group */
+    i32 v, ix = 0;
+    int e = n[0] == 'e';
+    if (attr_num(x, "id", &v) && v > 0) { s->im.cxn[e] = (u32)v; if (attr_num(x, "idx", &ix) && ix >= 0 && ix < 256) s->im.cxi[e] = (u8)ix; }
+    return 1;
+  }
   if (!strcmp(n, "custGeom") && s->insp) {
     Freeform *f;
     if (s->im.kind != OBJ_SHAPE) { xml_skip(x); return 1; }      /* (a picture cut to a freeform shows whole) */
@@ -5960,6 +5972,42 @@ static int wp20_write_obj(Buf *o, Doc *d, const Image *im, int child, long offx,
 /* *id counts the drawing ids (every object, and each child of a group, needs its own). Sizes go
    from twips to EMU (635 a twip). A picture must already be in save_ml, since its relationship id
    is rIdImg plus its media number. */
+/* (arexx branch) glued connectors: the group whose members are being written, and the id before its first */
+static const Image *w_cxn_grp;
+static u32 w_cxn_base;
+/* how many ids an object takes when written (a group: its members' too) */
+static u32 obj_ids(const Image *im)
+{
+  u32 n = 1;
+  int k;
+  if (im->kind == OBJ_GROUP) for (k = 0; k < im->nkids; k++) if (im->kids[k].canvas != CANVAS_BG && obj_saved(&im->kids[k])) n += obj_ids(&im->kids[k]);
+  return n;
+}
+/* the id the member read as nvid gets now, 0 if it isn't in the group (or isn't written) */
+static u32 cxn_target(u32 nvid)
+{
+  u32 at = w_cxn_base;
+  int k;
+  if (!w_cxn_grp || !nvid) return 0;
+  for (k = 0; k < w_cxn_grp->nkids; k++) {
+    const Image *m = &w_cxn_grp->kids[k];
+    if (m->canvas == CANVAS_BG || !obj_saved(m)) continue;
+    if (m->nvid == nvid) return at + 1;
+    at += obj_ids(m);
+  }
+  return 0;
+}
+/* a shape's non-visual properties: a connector glued to members of its group, else a plain shape */
+static void w_cnvsppr(Buf *o, const Image *im)
+{
+  u32 a = cxn_target(im->cxn[0]), b = cxn_target(im->cxn[1]);
+  if (!a && !b) { buf_adds(o, "<wps:cNvSpPr/>"); return; }
+  buf_adds(o, "<wps:cNvCnPr>");
+  if (a) buf_printf(o, "<a:stCxn id=\"%lu\" idx=\"%d\"/>", (unsigned long)a, im->cxi[0]);
+  if (b) buf_printf(o, "<a:endCxn id=\"%lu\" idx=\"%d\"/>", (unsigned long)b, im->cxi[1]);
+  buf_adds(o, "</wps:cNvCnPr>");
+}
+
 static void w_obj(Buf *o, Doc *d, const Image *im, int child, long offx, long offy, u32 *id)
 {
   if (wp20_write_obj(o, d, im, child, offx, offy, id)) return;    /* WP20: freeforms and ink, drawing canvases */
@@ -5986,13 +6034,20 @@ static void w_obj(Buf *o, Doc *d, const Image *im, int child, long offx, long of
     else buf_adds(o, "<wpg:wgp xmlns:wpg=\"http://schemas.microsoft.com/office/word/2010/wordprocessingGroup\"><wpg:cNvGrpSpPr/><wpg:grpSpPr>");
     w_xfrm(o, im, offx, offy, cx, cy);
     buf_adds(o, "</wpg:grpSpPr>");
-    for (k = 0; k < im->nkids; k++)
-      if (obj_saved(&im->kids[k])) w_obj(o, d, &im->kids[k], 1, (long)im->kids[k].x * 635, (long)im->kids[k].y * 635, id);
+    {
+      const Image *sg = w_cxn_grp;         /* (its members' ids from the next one on: glued connectors) */
+      u32 sb = w_cxn_base;
+      w_cxn_grp = im; w_cxn_base = *id;
+      for (k = 0; k < im->nkids; k++)
+        if (obj_saved(&im->kids[k])) w_obj(o, d, &im->kids[k], 1, (long)im->kids[k].x * 635, (long)im->kids[k].y * 635, id);
+      w_cxn_grp = sg; w_cxn_base = sb;
+    }
     buf_adds(o, child ? "</wpg:grpSp>" : "</wpg:wgp>");
   } else {
     buf_adds(o, "<wps:wsp xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\">");
     if (child) buf_printf(o, "<wps:cNvPr id=\"%lu\" name=\"Shape %lu\"/>", (unsigned long)me, (unsigned long)me);
-    buf_adds(o, im->kind == OBJ_TEXTBOX ? "<wps:cNvSpPr txBox=\"1\"/><wps:spPr>" : "<wps:cNvSpPr/><wps:spPr>");
+    if (im->kind == OBJ_TEXTBOX) buf_adds(o, "<wps:cNvSpPr txBox=\"1\"/><wps:spPr>");
+    else { if (child) w_cnvsppr(o, im); else buf_adds(o, "<wps:cNvSpPr/>"); buf_adds(o, "<wps:spPr>"); }
     w_xfrm(o, im, offx, offy, cx, cy);
     objfx_write_geom(o, im, im->shape < SH_N ? prst_names[im->shape] : NULL);    /* WP18: more shapes, icons */
     if (im->fx.filltype != FT_PIC && im->fx.filltype != FT_GRAD && !im->fx.falpha && im->fill != COLOR_AUTO && theme_ref_ok(d, im->thfill, im->fill)) {
@@ -7165,12 +7220,14 @@ static int wp20_write_obj(Buf *o, Doc *d, const Image *im, int child, long offx,
     if (bg) w_outline(o, bg); else buf_adds(o, "<a:ln><a:noFill/></a:ln>");
     buf_adds(o, "</wpc:whole>");
     /* the objects in it, in the canvas's own EMU (its space stretched over its size) */
+    w_cxn_grp = im; w_cxn_base = *id;      /* (glued connectors: the members' ids) */
     for (k = bg ? 1 : 0; k < im->nkids; k++) {
       Image t = im->kids[k];
       if (!obj_saved(&t)) continue;
       t.cx = (i32)((long long)t.cx * im->cx / sw); t.cy = (i32)((long long)t.cy * im->cy / sh);
       w_obj(o, d, &t, t.kind == OBJ_GROUP ? 0 : 1, (long)((long long)im->kids[k].x * im->cx / sw) * 635, (long)((long long)im->kids[k].y * im->cy / sh) * 635, id);
     }
+    w_cxn_grp = NULL;
     buf_adds(o, "</wpc:wpc>");
     return 1;
   }
@@ -7186,7 +7243,9 @@ static int wp20_write_obj(Buf *o, Doc *d, const Image *im, int child, long offx,
     if (!name) { snprintf(nm, sizeof nm, "Freeform %lu", (unsigned long)me); name = nm; }
     buf_printf(o, "<wps:wsp xmlns:wps=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:cNvPr id=\"%lu\" name=\"", (unsigned long)me);
     xml_escape(o, name, strlen(name));
-    buf_adds(o, "\"/><wps:cNvSpPr/><wps:spPr>");
+    buf_adds(o, "\"/>");
+    if (child) w_cnvsppr(o, im); else buf_adds(o, "<wps:cNvSpPr/>");
+    buf_adds(o, "<wps:spPr>");
     w_xfrm(o, im, offx, offy, (long)im->cx * 635, (long)im->cy * 635);
     ff_write_custgeom(o, f);
     for (k = 0; k < f->np; k++) if (f->p[k].closed) closed = 1;

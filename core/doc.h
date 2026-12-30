@@ -570,6 +570,11 @@ typedef struct DocImage {
   /* (parity 2026-12-30) an OLE object (w:object): its o:OLEObject element as read, its r:id the kept
      part holding the object's file (core/keep.h); written back round the picture. NULL for others */
   char *ole;
+  /* (arexx branch) a member of a group or canvas: its id there as read (cNvPr), and for a connector the
+     members its ends are glued to (a:stCxn, a:endCxn: their ids, 0 none, and connection sites), written
+     back with the ids the members get then. Members move only with their group, so the ends stay put */
+  u32 nvid, cxn[2];
+  u8 cxi[2];
 } Image;
 enum { WS_BOTH, WS_LEFT, WS_RIGHT, WS_LARGEST };
 /* an object copied (dst a new entry): its text, objects and outline copied; its picture shared (it
