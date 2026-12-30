@@ -10,6 +10,7 @@
 enum { LANG_EN, LANG_DE, LANG_FR, LANG_ES, LANG_IT, UI_NLANG };
 extern const char *const ui_languages[UI_NLANG];   /* each language's name in itself */
 
+int lang_utc_offset(void);                  /* (parity) minutes east of UTC, from Locale */
 const char *tr(const char *english);                /* the words in the language chosen (or as given) */
 extern void (*lang_missing_hook)(const char *english);   /* (testing, main.c CMDS=) called for a string with no row */
 /* the same words where they mean something else (the Format menu's title, not the Format Painter):

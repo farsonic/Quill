@@ -71,6 +71,18 @@ struct Library *LocaleBase;
 /* the first of the user's preferred languages in Locale prefs that Quill speaks, else English.
    Locale names them in their own words, lower case ("deutsch"), so they are matched by their
    start against names[]. The library is opened just for this and closed again */
+/* (parity) the local time's minutes east of UTC, from the Locale preferences (0 without locale.library) */
+int lang_utc_offset(void)
+{
+  struct Library *lb = OpenLibrary((STRPTR)"locale.library", 38);
+  struct Locale *loc;
+  int off = 0;
+  if (!lb) return 0;
+  LocaleBase = lb;
+  if ((loc = OpenLocale(NULL))) { off = -(int)loc->loc_GMTOffset; CloseLocale(loc); }
+  CloseLibrary(lb); LocaleBase = NULL;
+  return off;
+}
 int lang_system(void)
 {
   int found = LANG_EN, i, k;

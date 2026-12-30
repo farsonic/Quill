@@ -27,6 +27,11 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
 /* the document as a .docx (malloc'd, caller frees), *len its size; NULL if out of memory. Not
    re-entrant: it keeps its working state in statics while it runs. */
 u8  *docx_save(Doc *d, size_t *len);
+/* (parity, WordCraft #6851) tracked changes are dated in local time (w:date, with a Z as Word writes
+   it) and in UTC (w16du:dateUtc): docx_utc_offset is the local time's minutes east of UTC (0 unless the
+   program sets it). iso_shift: an ISO 8601 time moved by min minutes into out (32 bytes); 0 if it isn't one */
+extern int docx_utc_offset;
+int iso_shift(const char *s, int min, char *out);
 /* while saving, a cross-reference to a bookmark's page (PAGEREF) is written with the page this
    returns (from 1; 0 or no function: 1), so Word shows the right number before it updates fields.
    The page view sets it, with its layout as ctx */

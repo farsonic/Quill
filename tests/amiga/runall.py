@@ -63,7 +63,7 @@ def run_from(k, total):
     with open(os.path.join(a.work, 'autorun'), 'w') as f:
         f.write('Wait 20\nStack 300000\nCD Work:Quill\n')
         f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d\n' % (k, a.wait))
-    secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 0.6)
+    secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 3.0)
     cmd = ['flock', '/tmp/claude-0/copperline.lock', 'copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
     shots = []
     if a.shots and a.shot_every:

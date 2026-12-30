@@ -5399,6 +5399,7 @@ int main(int argc, char **argv)
   memset(&tb, 0, sizeof tb);
   tb.uibits = uibits;
   load_prefs();
+  docx_utc_offset = lang_utc_offset();             /* (tracked changes' w16du:dateUtc) */
   doc_paste_spacing = wp_pref_num("pastespace", 1) != 0;   /* (Options > Advanced; the row reads it again when the window is made) */
   /* the screen: PUBSCREEN= from the Shell or the icon, else the one chosen in Options; the default
      one if it isn't open */

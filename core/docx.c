@@ -186,6 +186,53 @@ static void copy_attr(Xml *x, const char *name, char *dst, size_t cap)
   strncpy(dst, v, cap - 1);
   dst[cap - 1] = 0;
 }
+/* (parity 2026-12, WordCraft #6851) tracked changes' times: w:date is wall-clock time (with a Z, as
+   Word writes it) and w16du:dateUtc the UTC time. docx_utc_offset: the program's minutes east of UTC
+   (0 natively; the Amiga's from its locale). A change's date is kept as its w:date; a file with only
+   w16du:dateUtc gets it turned into local time */
+int docx_utc_offset;
+static int iso_parse(const char *s, int *f)
+{
+  int k;
+  if (strlen(s) < 16 || s[4] != '-' || s[7] != '-' || s[10] != 'T' || s[13] != ':') return 0;
+  f[0] = atoi(s); f[1] = atoi(s + 5); f[2] = atoi(s + 8); f[3] = atoi(s + 11); f[4] = atoi(s + 14); f[5] = strlen(s) >= 19 && s[16] == ':' ? atoi(s + 17) : 0;
+  for (k = 1; k < 6; k++) if (f[k] < 0) return 0;
+  return f[1] >= 1 && f[1] <= 12 && f[2] >= 1 && f[2] <= 31 && f[3] <= 23 && f[4] <= 59;
+}
+/* s moved by min minutes into out ("YYYY-MM-DDTHH:MM:SSZ"); 0 if s isn't such a time */
+int iso_shift(const char *s, int min, char *out)
+{
+  static const int md[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  int f[6], dm;
+  long t;
+  if (!iso_parse(s, f)) return 0;
+  t = (long)f[3] * 60 + f[4] + min;
+  while (t < 0) {
+    t += 1440;
+    if (--f[2] < 1) { if (--f[1] < 1) { f[1] = 12; f[0]--; } f[2] = md[f[1] - 1] + (f[1] == 2 && f[0] % 4 == 0 && (f[0] % 100 || f[0] % 400 == 0)); }
+  }
+  while (t >= 1440) {
+    t -= 1440;
+    dm = md[f[1] - 1] + (f[1] == 2 && f[0] % 4 == 0 && (f[0] % 100 || f[0] % 400 == 0));
+    if (++f[2] > dm) { f[2] = 1; if (++f[1] > 12) { f[1] = 1; f[0]++; } }
+  }
+  sprintf(out, "%04d-%02d-%02dT%02ld:%02ld:%02dZ", f[0], f[1], f[2], t / 60, t % 60, f[5]);
+  return 1;
+}
+static void rev_date_attr(Xml *x, char *dst, size_t cap)
+{
+  const char *u;
+  char t[32];
+  copy_attr(x, "date", dst, cap);
+  if (!*dst && (u = xml_attr(x, "dateUtc")) && iso_shift(u, docx_utc_offset, t)) { strncpy(dst, t, cap - 1); dst[cap - 1] = 0; }
+}
+static void w_rev_date(Buf *o, const char *dt)
+{
+  char u[32];
+  if (!*dt) return;
+  buf_adds(o, " w:date=\""); xml_escape(o, dt, strlen(dt)); buf_adds(o, "\"");
+  if (iso_shift(dt, -docx_utc_offset, u)) { buf_adds(o, " w16du:dateUtc=\""); buf_adds(o, u); buf_adds(o, "\""); }
+}
 /* a colour written as six hex digits (RRGGBB) as 0xRRGGBB; COLOR_AUTO for "auto", NULL or
    anything malformed */
 static u32 hexcolor(const char *v)
@@ -2259,7 +2306,7 @@ static void parse_children(Xml *x, PCtx *pc)
       u8 orev = pc->rev;
       u16 orid = pc->rid;
       char author[64] = "", date[24] = "";
-      copy_attr(x, "author", author, sizeof author); copy_attr(x, "date", date, sizeof date);
+      copy_attr(x, "author", author, sizeof author); rev_date_attr(x, date, sizeof date);
       pc->rev = (n[0] == 'i' || !strcmp(n, "moveTo")) ? REV_INS : REV_DEL;
       pc->rid = (u16)doc_add_rev(c->d, author, date);
       parse_children(x, pc);
@@ -3039,7 +3086,7 @@ static void wp5_read_rprchange(Xml *x, Ctx *c)
 {
   int d0 = x->depth;
   char au[64] = "", dt[24] = "";
-  copy_attr(x, "author", au, sizeof au); copy_attr(x, "date", dt, sizeof dt);
+  copy_attr(x, "author", au, sizeof au); rev_date_attr(x, dt, sizeof dt);
   memset(&c->w5rold, 0, sizeof c->w5rold);
   c->w5rstyle[0] = 0; c->w5rraw = NULL; c->w5rrawn = 0;
   while (xml_next(x) != XT_EOF) {
@@ -3063,7 +3110,7 @@ static void wp5_read_pprchange(Xml *x, Ctx *c)
 {
   int d0 = x->depth;
   char au[64] = "", dt[24] = "";
-  copy_attr(x, "author", au, sizeof au); copy_attr(x, "date", dt, sizeof dt);
+  copy_attr(x, "author", au, sizeof au); rev_date_attr(x, dt, sizeof dt);
   memset(&c->w5pold, 0, sizeof c->w5pold);
   c->w5pstyle[0] = 0; c->w5praw = NULL; c->w5prawn = 0;
   while (xml_next(x) != XT_EOF) {
@@ -3133,7 +3180,7 @@ static int wp5_read_move(Xml *x, PCtx *pc)
   Para *p0 = pc->p;
   u32 l0 = p0 ? p0->len : 0;
   int id;
-  copy_attr(x, "author", au, sizeof au); copy_attr(x, "date", dt, sizeof dt);
+  copy_attr(x, "author", au, sizeof au); rev_date_attr(x, dt, sizeof dt);
   pc->rev = !strcmp(x->name, "moveTo") ? REV_INS : REV_DEL;
   pc->rid = (u16)doc_add_rev(c->d, au, dt);
   if (!c->w5move[0]) snprintf(c->w5move, sizeof c->w5move, "move%d", c->d->nrvmoves + 1);
@@ -3175,7 +3222,7 @@ static void wp5_scan(Xml *x, Ctx *c, int kind, int table, int row, int col, int 
       char au[64] = "", dt[24] = "";
       const char *raw;
       size_t rl;
-      copy_attr(&y, "author", au, sizeof au); copy_attr(&y, "date", dt, sizeof dt);
+      copy_attr(&y, "author", au, sizeof au); rev_date_attr(&y, dt, sizeof dt);
       rl = xml_raw(&y, &raw);
       rv_keep_change(c->d, k, table, row, col, sect, raw, (u32)rl, doc_add_rev(c->d, au, dt));
     }
@@ -4139,7 +4186,7 @@ static void w5_change_attrs(Buf *o, Doc *d, int rid)
   buf_printf(o, " w:id=\"%d\" w:author=\"", w5_revid++);
   xml_escape(o, au, strlen(au));
   buf_adds(o, "\"");
-  if (*dt) { buf_adds(o, " w:date=\""); xml_escape(o, dt, strlen(dt)); buf_adds(o, "\""); }
+  w_rev_date(o, dt);
 }
 /* a run's w:rPr (all of b) gets the run's w:rPrChange, its last child: the old w:rPr as read, or written
    from the old look against base (the paragraph style's character format) */
@@ -4252,7 +4299,9 @@ static const char *const XMLHDR = "<?xml version=\"1.0\" encoding=\"UTF-8\" stan
 static const char *const WNS = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
                                "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" "
                                "xmlns:wp=\"http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing\" "
-                               "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\"";   /* (w14: WP9's kept text effects) */
+                               "xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" "
+                               "xmlns:w16du=\"http://schemas.microsoft.com/office/word/2023/wordml/word16du\" "
+                               "xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"w14 w16du\"";   /* (w14: WP9's kept text effects; w16du: changes' UTC times) */
 /* while saving: each picture's media number (0: not used: shapes and text boxes have none, and entries
    sharing a file share its number), and a counter for drawing ids */
 /* the pictures saved, each file once (by its data), numbered for the media folder */
@@ -5248,7 +5297,7 @@ static void w_para_ex(Buf *o, Doc *d, Para *p, const char *lead, const char *tai
         buf_printf(o, "<w:%s w:id=\"%d\" w:author=\"", wp5_rev_tag(f), revid++);      /* (WP5: w:ins, w:del, w:moveTo, w:moveFrom) */
         xml_escape(o, au, strlen(au));
         buf_adds(o, "\"");
-        if (*dt) { buf_adds(o, " w:date=\""); xml_escape(o, dt, strlen(dt)); buf_adds(o, "\""); }
+        w_rev_date(o, dt);
         buf_adds(o, ">");
         w_deleted = f->rev == REV_DEL;
       }
@@ -5424,7 +5473,6 @@ static char *w_endnotes(Doc *d, size_t *len)
   return buf_take(&o);
 }
 /* ---- WP5: comments' paragraph ids (w14:paraId), which commentsExtended and commentsIds name them by */
-#define WP5_NS14 " xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" mc:Ignorable=\"w14\""
 static u32 wp5_paraid(int k) { return 0x10000000UL + (u32)save_comments[k]; }
 /* the last w:p written into o since from gets comment k's w14:paraId */
 static void wp5_para_id(Buf *o, size_t from, int k)
@@ -5451,7 +5499,7 @@ static char *w_comments(Doc *d, size_t *len)
   size_t from;
   buf_init(&o);
   buf_adds(&o, XMLHDR);
-  buf_adds(&o, "<w:comments "); buf_adds(&o, WNS); buf_adds(&o, WP5_NS14); buf_adds(&o, ">");
+  buf_adds(&o, "<w:comments "); buf_adds(&o, WNS); buf_adds(&o, ">");   /* (WNS has w14 and mc:Ignorable) */
   for (k = 0; k < d->ncomments; k++) {
     Comment *c = &d->comments[k];
     if (!save_comments[k]) continue;
