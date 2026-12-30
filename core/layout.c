@@ -1730,29 +1730,48 @@ static void cell_geom(Doc *d, const ParaFmt *pf, i32 avail, i32 *x, i32 *w);
 static i32 cmar(const Table *t, const Cell *c, int e);
 /* (parity 2026-12-30) a table in a header or footer: its rows from paragraph *i on (st->p[*i] the
    first of the table), each cell's paragraphs laid out in the cell, its box with the first; *total
-   grows by the table's height, *i is the paragraph after it. 0 if out of memory */
-static int lay_story_table(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, u32 *i, i32 *total)
+   grows by the table's height, *i is the paragraph after it. (arexx branch) A table in a cell (inner 1:
+   the paragraphs' own cells, inside the outer cell x0 from the text's left, avail wide) is laid out
+   the same way inside it; its boxes go after the outer cell's on their paragraphs. 0 if out of memory */
+static int story_rows(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, u32 *i, i32 *total, int inner, i32 x0, i32 avail)
 {
-  i32 body = pg->width - pg->left - pg->right;
-  u16 tid = st->p[*i]->pf.cell.table;
-  const Table *t = doc_table(L->d, &st->p[*i]->pf);
+#define SKEY(k) (inner ? &st->p[k]->pf.cell : top_cell(&st->p[k]->pf))
+  u16 tid = SKEY(*i)->table;
+  const Table *t;
   u32 j = *i;
-  while (j < st->np && st->p[j]->pf.cell.table == tid) {
-    u16 row = st->p[j]->pf.cell.row;
-    u32 rs = j, re = j, a, first = f->n;
+  {
+    ParaFmt tmp;
+    tmp.cell = *SKEY(*i);
+    if (!(t = doc_table(L->d, &tmp))) { (*i)++; return 1; }
+  }
+  while (j < st->np && SKEY(j)->table == tid) {
+    u16 row = SKEY(j)->row;
+    u32 rs = j, re = j, a, nrc = 0, q;
     i32 top = *total, rowh = 0;
-    while (re < st->np && st->p[re]->pf.cell.table == tid && st->p[re]->pf.cell.row == row) re++;
-    /* each cell: its paragraphs one under another, inside its margins */
+    struct { u32 fp, end; } rc[64];
+    while (re < st->np && SKEY(re)->table == tid && SKEY(re)->row == row) re++;
+    /* each cell: its paragraphs one under another, inside its margins (a table in it laid out there) */
     for (a = rs; a < re; ) {
-      const Cell *c = &st->p[a]->pf.cell;
+      const Cell *c = SKEY(a);
       u32 b = a, k, c0 = f->n;
       i32 cx, cw, ml = cmar(t, c, E_LEFT), mr = cmar(t, c, E_RIGHT), y = top + cmar(t, c, E_TOP), in;
-      while (b < re && st->p[b]->pf.cell.col == c->col) b++;
-      cell_geom(L->d, &st->p[a]->pf, body, &cx, &cw);
+      ParaFmt tmp;
+      while (b < re && SKEY(b)->col == c->col) b++;
+      tmp.cell = *c;
+      cell_geom(L->d, &tmp, avail, &cx, &cw);
+      cx += x0;
       in = cw - ml - mr < 240 ? 240 : cw - ml - mr;
-      for (k = a; k < b; k++) {
+      for (k = a; k < b; ) {
         FPara *fp = &f->f[f->n];
         u32 l;
+        if (!inner && is_nested(&st->p[k]->pf)) {
+          /* a table in this cell */
+          u32 k2 = k;
+          if (!story_rows(L, pg, st, page, pages, f, &k2, &y, 1, cx + ml, in)) return 0;
+          if (k2 > b) k2 = b;
+          k = k2 > k ? k2 : k + 1;
+          continue;
+        }
         if (!(fp->p = fill_fields(L, st->p[k], page, pages))) return 0;
         f->n++;
         if (!layout_para(L, &fp->pl, fp->p, in, "", 0, 0)) return 0;
@@ -1761,38 +1780,51 @@ static int lay_story_table(Layout *L, const PageSetup *pg, Story *st, u32 page, 
         fp->y = y;
         for (l = 0; l < fp->pl.nlines; l++) y += fp->pl.lines[l].height;
         y += fp->p->pf.after;
+        k++;
       }
       y += cmar(t, c, E_BOTTOM);
       if (y - top > rowh) rowh = y - top;
-      if (f->n > c0 && (f->f[c0].cell = (CellBox *)calloc(1, sizeof(CellBox)))) {
-        CellBox *cb = f->f[c0].cell;
+      if (f->n > c0) {
+        /* the cell's box, first on its first paragraph (a table in it adds its own after) */
+        FPara *p0 = &f->f[c0];
+        CellBox *nb = (CellBox *)realloc(p0->cell, (p0->ncell + 1) * sizeof(CellBox)), *cb;
         int e;
+        if (!nb) return 0;
+        p0->cell = nb;
+        memmove(nb + 1, nb, p0->ncell * sizeof(CellBox));
+        p0->ncell++;
+        cb = &nb[0];
+        memset(cb, 0, sizeof *cb);
         cb->page = page; cb->x = pg->left + cx; cb->y = top; cb->w = cw; cb->h = y - top;   /* (y from the page top for now) */
-        cb->borders = c->borders; cb->shade = c->shade; cb->table = c->table; cb->row = c->row; cb->col = c->col; cb->span = c->span;
+        cb->borders = c->borders; cb->shade = c->shade; cb->table = c->table; cb->row = c->row; cb->col = c->col; cb->span = c->span; cb->depth = (u8)inner;
         for (e = 0; e < 4; e++) { cb->bstyle[e] = c->bstyle[e]; cb->bwidth[e] = c->bwidth[e]; cb->bcolor[e] = c->bcolor[e]; }
+        if (nrc < 64) { rc[nrc].fp = c0; rc[nrc].end = f->n; nrc++; }
       }
       a = b;
     }
-    if (st->p[rs]->pf.cell.rowh > 0 && rowh < st->p[rs]->pf.cell.rowh) rowh = st->p[rs]->pf.cell.rowh;
-    if (st->p[rs]->pf.cell.rowh < 0) rowh = -st->p[rs]->pf.cell.rowh;
+    if (SKEY(rs)->rowh > 0 && rowh < SKEY(rs)->rowh) rowh = SKEY(rs)->rowh;
+    if (SKEY(rs)->rowh < 0) rowh = -SKEY(rs)->rowh;
     /* the row's cells all as tall as the row, their text placed by each cell's vertical alignment */
-    {
-      u32 k = first;
-      while (k < f->n) {
-        u32 e = k + 1;
-        i32 h = f->f[k].cell ? f->f[k].cell->h : rowh, shift;
-        while (e < f->n && !f->f[e].cell) e++;
-        shift = f->f[k].p->pf.cell.valign == 1 ? (rowh - h) / 2 : f->f[k].p->pf.cell.valign == 2 ? rowh - h : 0;
-        if (shift > 0) { u32 q; for (q = k; q < e; q++) f->f[q].y += shift; }
-        if (f->f[k].cell) { f->f[k].cell->h = rowh; f->f[k].cell->y -= f->f[k].y; }    /* (from the paragraph's y) */
-        k = e;
-      }
+    for (q = 0; q < nrc; q++) {
+      FPara *p0 = &f->f[rc[q].fp];
+      CellBox *cb = &p0->cell[0];
+      i32 h = cb->h, shift;
+      u32 r;
+      int va = inner ? p0->p->pf.cell.valign : top_cell(&p0->p->pf)->valign;    /* (the cell's alignment: its paragraphs carry it) */
+      shift = va == 1 ? (rowh - h) / 2 : va == 2 ? rowh - h : 0;
+      if (shift > 0) for (r = rc[q].fp; r < rc[q].end; r++) f->f[r].y += shift;
+      cb->h = rowh; cb->y -= p0->y;                  /* (from the paragraph's y: the box stays at the row's top) */
     }
     *total = top + rowh;
     j = re;
   }
   *i = j;
   return 1;
+#undef SKEY
+}
+static int lay_story_table(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, u32 *i, i32 *total)
+{
+  return story_rows(L, pg, st, page, pages, f, i, total, 0, 0, pg->width - pg->left - pg->right);
 }
 static int lay_story(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, i32 *total)
 {

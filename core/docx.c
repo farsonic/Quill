@@ -3281,7 +3281,7 @@ static void parse_table(Xml *x, PCtx *pc)
   Cell cell, outer;
   int tstyle, tsnum, tnrows, tncols;
   u16 tlook;
-  if ((pc->c->story && pc->cell.table) || (pc->cell.table && pc->outer.table)) { parse_nested(x, pc); return; }   /* ((parity 2026-12-30) a header's own tables are tables; tables in their cells flattened) */
+  if (pc->cell.table && pc->outer.table) { parse_nested(x, pc); return; }   /* (a header's tables are tables, and tables in their cells too since the arexx branch; deeper ones flattened) */
   if (!pc->cell.table) { parse_table_body(x, pc); return; }
   cell = pc->cell; outer = pc->outer;
   tstyle = pc->tstyle; tsnum = pc->tsnum; tlook = pc->tlook; tnrows = pc->tnrows; tncols = pc->tncols;

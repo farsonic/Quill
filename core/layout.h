@@ -178,7 +178,7 @@ extern i32 lay_caret_w;
 /* a header or footer laid out for one page (its page fields filled in) */
 /* (parity 2026-12-30) cell: the first paragraph of a table cell in a header or footer has its cell's
    box (x from the page's left, y from this paragraph's y; malloc'd, NULL for others) */
-typedef struct { Para *p; ParaLay pl; i32 y; CellBox *cell; } FPara;     /* y: the top of its first line from the page top */
+typedef struct { Para *p; ParaLay pl; i32 y; CellBox *cell; u8 ncell; } FPara;     /* y: the top of its first line from the page top; cell: ncell boxes (a table's cell, then a table's in it) starting here, y from the paragraph's */
 typedef struct { FPara *f; u32 n; FloatBox *fb; u32 nfb; } Furn;    /* fb: floating objects in a header or footer */
 
 /* a new, empty layout of d measured with fs (neither is copied or freed by it); NULL if out of

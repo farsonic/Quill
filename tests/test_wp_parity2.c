@@ -681,6 +681,58 @@ static void header_tables(void)
   if (e) doc_free(e);
   if (d) doc_free(d);
 }
+/* (arexx branch) a table inside a header table's cell: a table too, laid out inside the cell */
+static void header_nested(void)
+{
+  static const char W[] = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+  static const char rels[] = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+      "<Relationship Id=\"rIdH\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/></Relationships>";
+  static const char inner[] = "<w:tbl><w:tblPr><w:tblW w:w=\"4000\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid><w:tr>"
+      "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"FFEECC\"/></w:tcPr><w:p><w:r><w:t>In one</w:t></w:r></w:p></w:tc>"
+      "<w:tc><w:tcPr><w:tcW w:w=\"2000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>In two</w:t></w:r></w:p><w:p><w:r><w:t>and more</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+  Buf h, b;
+  ZipWriter z;
+  Doc *d = NULL, *e = NULL;
+  char err[100];
+  unsigned lost = 0;
+  Story *st;
+  buf_init(&h); buf_init(&b);
+  buf_printf(&h, "<?xml version=\"1.0\"?><w:hdr %s><w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"6360\"/></w:tblGrid><w:tr>"
+                 "<w:tc><w:tcPr><w:tcW w:w=\"3000\" w:type=\"dxa\"/></w:tcPr><w:p><w:r><w:t>Left</w:t></w:r></w:p></w:tc>"
+                 "<w:tc><w:tcPr><w:tcW w:w=\"6360\" w:type=\"dxa\"/><w:shd w:val=\"clear\" w:fill=\"DDEEFF\"/></w:tcPr>%s<w:p><w:r><w:t>After</w:t></w:r></w:p></w:tc></w:tr></w:tbl>"
+                 "<w:p><w:r><w:t>under</w:t></w:r></w:p></w:hdr>", W, inner);
+  buf_printf(&b, "<?xml version=\"1.0\"?><w:document %s><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdH\"/>"
+                 "<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>", W);
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", b.data, b.len);
+  zip_add(&z, "word/header1.xml", h.data, h.len);
+  zip_add(&z, "word/_rels/document.xml.rels", rels, strlen(rels));
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&h); buf_free(&b);
+  st = d ? &d->hdr[HF_DEFAULT] : NULL;
+  /* Left | [In one | In two, and more] After ; under */
+  ok("header nested table read as one", st && st->np == 6 && !is_nested(&st->p[0]->pf) && is_nested(&st->p[1]->pf) && is_nested(&st->p[3]->pf)
+     && st->p[1]->pf.outer.col == 1 && st->p[2]->pf.cell.col == 1 && !is_nested(&st->p[4]->pf) && st->p[4]->pf.cell.col == 1 && !(lost & LOST_TABLES));
+  if (d) {
+    Layout *L = lay_new(d, &fs);
+    Furn f;
+    if (L && lay_update(L) && lay_furniture(L, 0, 0, &f)) {
+      ok("header nested: the outer cell's box and the inner table's first on one paragraph", f.n == 6 && f.f[0].ncell == 1 && f.f[1].ncell == 2 && f.f[2].ncell == 1
+         && f.f[1].cell[0].shade == 0xDDEEFF && f.f[1].cell[1].shade == 0xFFEECC && f.f[1].cell[1].depth == 1);
+      ok("header nested: the inner cells inside the outer one", f.n == 6 && f.f[1].ncell == 2 && f.f[1].cell[1].x >= f.f[1].cell[0].x && f.f[2].cell[0].x == f.f[1].cell[1].x + 2000
+         && f.f[2].pl.nlines && f.f[2].pl.lines[0].left > f.f[1].pl.lines[0].left);
+      ok("header nested: the paragraph after the inner table below it", f.n == 6 && f.f[4].y >= f.f[3].y + 200 && f.f[4].y >= f.f[1].y + f.f[1].cell[1].y + f.f[1].cell[1].h);
+      ok("header nested: the outer row as tall as what is in it", f.n == 6 && f.f[0].ncell && f.f[0].y + f.f[0].cell[0].y + f.f[0].cell[0].h >= f.f[4].y + 200 && f.f[5].y >= f.f[4].y + 200);
+      lay_furniture_free(&f);
+    } else ok("header nested laid out", 0);
+    if (L) { size_t pn = 0; u8 *pdf = pdf_export(L, &pn); ok("header nested: exported", pdf && pn > 100); free(pdf); }
+    lay_free(L);
+    e = docx_again(d, &lost);
+    ok("header nested written back", e && e->hdr[HF_DEFAULT].np == 6 && is_nested(&e->hdr[HF_DEFAULT].p[2]->pf) && !strcmp(e->hdr[HF_DEFAULT].p[5]->t, "under"));
+  }
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
 /* (parity 2026-12-30) Restrict Editing's ranges in headers and between a table's rows and cells */
 static Doc *hdr_docx(const char *hdr, const char *body, u8 **saved, size_t *slen)
 {
@@ -1561,6 +1613,7 @@ void test_wp_parity2(void)
   doc_sections();
   doc_lfolvl();
   header_tables();
+  header_nested();
   perm_ranges();
   many_tabs();
 }

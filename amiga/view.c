@@ -2279,9 +2279,10 @@ static void draw_page(struct Data *d, Object *obj, struct RastPort *rp, u32 k, L
       }
       for (j = 0; j < f.n; j++) {
         Placed fp;
-        if (f.f[j].cell) {
-          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines */
-          CellBox *c = f.f[j].cell;
+        u32 cq;
+        for (cq = 0; cq < f.f[j].ncell; cq++) {
+          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines (arexx branch: and a table's in it) */
+          CellBox *c = &f.f[j].cell[cq];
           LONG x0 = pl + tx(d, c->x), x1 = pl + tx(d, c->x + c->w), y0 = pt + tx(d, f.f[j].y + c->y), y1 = pt + tx(d, f.f[j].y + c->y + c->h);
           if (c->shade != COLOR_AUTO && y1 >= 0 && y0 <= h) { SetAPen(rp, pen_bg(d, obj, c->shade == 0 ? 0x010101 : c->shade)); RectFill(rp, x0, y0 < 0 ? 0 : y0, x1, y1 > h ? h : y1); }
           SetAPen(rp, d->pen_text);

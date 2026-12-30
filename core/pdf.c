@@ -1270,9 +1270,9 @@ static void page_content(Pdf *p, u32 page, Buf *b)
       if (w >= 2 && sepy >= 0) buf_printf(b, "0 0 0 RG 10 w %ld %ld m %ld %ld l S\n", (long)pg->left, (long)(H - sepy), (long)(pg->left + L->sepw), (long)(H - sepy));   /* (WP22b: L->sepw) */
       for (j = 0; j < f.n; j++) {
         i32 y = f.f[j].y;
-        if (f.f[j].cell) {
-          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines */
-          CellBox c = *f.f[j].cell;
+        for (k = 0; k < f.f[j].ncell; k++) {
+          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines (arexx branch: and a table's in it) */
+          CellBox c = f.f[j].cell[k];
           c.y += f.f[j].y;
           if (c.shade != COLOR_AUTO) { colour(b, c.shade, "rg"); buf_printf(b, "%ld %ld %ld %ld re f\n", (long)c.x, (long)(H - c.y - c.h), (long)c.w, (long)c.h); }
           cell_edge(b, &c, E_TOP, c.x, H - c.y, c.x + c.w, H - c.y);
