@@ -58,6 +58,7 @@ Quill 0.16-test4 is a native word processor for AmigaOS with a MUI interface. It
 - **Tracked table and section changes** another reviewer made in Word (a table's, row's or cell's properties, a section's page and columns, inserted rows and cells, merges) can be rejected as well as accepted: Quill puts the old properties back. Tables inside a header's table cells are tables too.
 - **Restrict Editing's exceptions** in headers, footers and around table rows are kept.
 - **Pictures, shapes and text boxes in Word 97-2003 files** (.doc), in the text and floating, are read, with pictures' cropping and borders; so are comments' dates and numbering that restarts or changes a level part way (in .docx files too: Word's numbering instances and level overrides).
+- **Text effects:** Word's 3-D contour round letters (a band of colour) is drawn on the screen and in PDFs and kept, as the other text effects (fill, outline, shadow, glow, reflection, bevel) have been.
 - **Speed and memory:** see docs/performance.md; laying out, typing, Cut and Redo on long documents, saving .docx and PDF export take much less time, and a long document takes about a quarter of the memory it did.
 
 ## Since 0.15: Set As Default and more from WordCraft (not released yet)
