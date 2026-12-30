@@ -106,6 +106,19 @@ char *fx_block_text(Doc *d, const Pos *r, u32 n, u32 *len);
    selection is read the same way. One undo step; *caret: after the result. 0 if nothing to do */
 int  fx_toggle_unicode(Doc *d, Pos a, Pos b, Pos *caret);
 
+/* (parity 2026-12-30) Find in headers, footers, notes, comments and text boxes too (Word's Find In,
+   Main Document and the other stories). The stories are searched in Word's order: the body, the
+   footnotes and endnotes as their marks come in the body, the comments the same, text boxes, then
+   the document's headers and footers (first page, even page, the rest) and each section's own. A
+   place is (kind SK_, index, sect: a section format's own header or footer, else 0); FxStoryAt
+   *from is where the search starts (its pos in that story), FX_BACK not used: forwards only, round
+   to the body's start once. Nothing may be being edited (Doc.edit.kind 0). 1 and the next match's
+   story in *at and the match in *a..*b, else 0 */
+typedef struct { int kind, index, sect; Pos pos; } FxStoryAt;
+int  fx_find_stories(Doc *d, const FxPattern *p, const FxStoryAt *from, FxStoryAt *at, Pos *a, Pos *b);
+/* Replace All in the body (one undo step) and in every story (each kept changed): how many */
+u32  fx_replace_all_stories(Doc *d, const FxPattern *p, const char *with, const char *clip, const FxFormat *rf);
+
 /* (WP28e) Delete Previous Sentence: where the sentence before the caret c starts (at a sentence's start
    already, the one before it; at a paragraph's start, in the paragraph before) */
 Pos fx_sentence_back(Doc *d, Pos c);

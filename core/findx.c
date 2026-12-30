@@ -1077,3 +1077,94 @@ Pos fx_sentence_back(Doc *d, Pos c)
   c.off = i;
   return c;
 }
+
+/* (parity 2026-12-30) the stories in Word's search order (see findx.h): how many places, into st */
+static int story_list(Doc *d, FxStoryAt *st, int max)
+{
+  int n = 0, pass, k, w;
+  u32 i;
+  if (n < max) { st[n].kind = SK_NONE; st[n].index = 0; st[n].sect = 0; n++; }
+  for (pass = 0; pass < 4; pass++)              /* footnotes, endnotes, comments, text boxes: as their marks come */
+    for (i = 0; i < d->np; i++) {
+      const Para *q = d->p[i];
+      u32 o = 0;
+      while (o < q->len) {
+        int used, kind = 0, idx = 0;
+        u32 c = utf8_get(q->t + o, q->len - o, &used);
+        if (pass == 0 && c >= 0xF4000 && c < 0xF8000) { kind = SK_NOTE; idx = (int)(c - 0xF4000); }
+        else if (pass == 1 && c >= 0x100000 && c < 0x104000) { kind = SK_ENOTE; idx = (int)(c - 0x100000); }
+        else if (pass == 2 && c >= 0xF8000 && c < 0xFC000) {
+          Pos e;
+          idx = (int)(c - 0xF8000);
+          if (doc_comment_mark(d, idx, 0, &e) && e.para == i && e.off == o) kind = SK_COMMENT;   /* (at its start mark) */
+        }
+        else if (pass == 3 && c >= 0xF0000 && c < 0xF4000 && (int)(c - 0xF0000) < d->nimages && d->images[c - 0xF0000].text) { kind = SK_TEXTBOX; idx = (int)(c - 0xF0000); }
+        if (kind && doc_story(d, kind, idx, 0) && n < max) {
+          for (k = 0; k < n && !(st[k].kind == kind && st[k].index == idx); k++) ;
+          if (k == n) { st[n].kind = kind; st[n].index = idx; st[n].sect = 0; n++; }
+        }
+        o += (u32)used;
+      }
+    }
+  for (w = 0; w <= d->nsects; w++) {             /* the headers and footers: the document's, then each section's own */
+    int f;
+    if (w && !d->sects[w - 1].hf) continue;
+    for (f = 0; f < 2; f++)
+      for (k = 0; k < HF_N; k++) {
+        static const int order[3] = { 1, 2, 0 };     /* (first page, even page, the rest: Word's order) */
+        int h = HF_N == 3 ? order[k] : k;
+        Story *s = doc_story(d, f ? SK_FOOTER : SK_HEADER, h, w);
+        if (s && s->np && n < max) { st[n].kind = f ? SK_FOOTER : SK_HEADER; st[n].index = h; st[n].sect = w; n++; }
+      }
+  }
+  return n;
+}
+int fx_find_stories(Doc *d, const FxPattern *p, const FxStoryAt *from, FxStoryAt *at, Pos *a, Pos *b)
+{
+  FxStoryAt *st;
+  int n, k, start = 0, step;
+  FxPattern *q;
+  if (d->edit.kind) return 0;
+  if (!(st = (FxStoryAt *)malloc(512 * sizeof *st))) return 0;
+  if (!(q = (FxPattern *)malloc(sizeof *q))) { free(st); return 0; }      /* (5 KB: not on the stack) */
+  n = story_list(d, st, 512);
+  *q = *p;
+  q->flags = (q->flags & ~(unsigned)FX_BACK) | FX_NOWRAP;
+  for (k = 0; k < n; k++) if (st[k].kind == from->kind && st[k].index == from->index && st[k].sect == from->sect) { start = k; break; }
+  for (step = 0; step <= n; step++) {
+    int i = (start + step) % n, found, story = st[i].kind != SK_NONE;
+    Pos r[2];
+    if (step == n && !pos_cmp(from->pos, doc_start(d))) break;     /* (back where it began: once round) */
+    if (story && !doc_story_begin(d, st[i].kind, st[i].index, st[i].sect, 0, 1)) continue;
+    r[0] = step == 0 ? from->pos : doc_start(d);
+    r[1] = doc_end_pos(d);
+    if (step == n) { r[0] = doc_start(d); r[1] = from->pos; }
+    if (r[0].para >= d->np) r[0] = doc_start(d);
+    if (r[1].para >= d->np || (r[1].para == d->np - 1 && r[1].off > d->p[d->np - 1]->len)) r[1] = doc_end_pos(d);
+    found = pos_cmp(r[0], r[1]) <= 0 && fx_find(d, q, r[0], r, a, b);
+    if (story) doc_story_end(d, 0);
+    if (found) { *at = st[i]; at->pos = *a; free(q); free(st); return 1; }
+  }
+  free(q);
+  free(st);
+  return 0;
+}
+u32 fx_replace_all_stories(Doc *d, const FxPattern *p, const char *with, const char *clip, const FxFormat *rf)
+{
+  FxStoryAt *st;
+  int n, i;
+  u32 all;
+  if (d->edit.kind) return 0;
+  all = fx_replace_all(d, p, NULL, with, clip, rf);
+  if (!(st = (FxStoryAt *)malloc(512 * sizeof *st))) return all;
+  n = story_list(d, st, 512);
+  for (i = 0; i < n; i++) {
+    u32 k;
+    if (st[i].kind == SK_NONE || !doc_story_begin(d, st[i].kind, st[i].index, st[i].sect, 0, 1)) continue;
+    k = fx_replace_all(d, p, NULL, with, clip, rf);
+    doc_story_end(d, k > 0);
+    all += k;
+  }
+  free(st);
+  return all;
+}

@@ -98,8 +98,8 @@ static const char *const special_codes[] = {
 static const char *special_tr[NSPECIAL + 1];
 static const char *const dir_names[] = { "All", "Down", "Up" };
 static const char *dir_tr[4];
-static const char *const in_names[] = { "Main Document", "Current Selection" };
-static const char *in_tr[3];
+static const char *const in_names[] = { "Main Document", "Current Selection", "Headers, Notes and Comments Too" };   /* (the last: parity 2026-12-30) */
+static const char *in_tr[4];
 static const char *const go_names[GT_N] = { "Page", "Section", "Line", "Bookmark", "Comment", "Footnote", "Endnote", "Field",
                                             "Table", "Graphic", "Object", "Heading" };
 static const char *go_tr[GT_N + 1];
@@ -164,7 +164,7 @@ static void make_window(void)
   fx_format_none(&ffmt); fx_format_none(&rfmt);
   for (i = 0; i < NSPECIAL; i++) special_tr[i] = tr(special_labels[i]);
   for (i = 0; i < 3; i++) dir_tr[i] = tr(dir_names[i]);
-  for (i = 0; i < 2; i++) in_tr[i] = tr(in_names[i]);
+  for (i = 0; i < 3; i++) in_tr[i] = tr(in_names[i]);
   for (i = 0; i < GT_N; i++) go_tr[i] = tr(go_names[i]);
   pages[0] = tr("Find and Replace"); pages[1] = tr("Go To"); pages[2] = NULL;
   fwin = QWindowObject, MUIA_Window_Title, (ULONG)tr("Find and Replace"), MUIA_Window_ID, MAKE_ID('W','1','2','F'),
@@ -321,7 +321,7 @@ static int read_search(int back)
 static const Pos *range(void)
 {
   Pos a, c;
-  if (!search_sel) { selrange_ok = 0; return NULL; }
+  if (search_sel != 1) { selrange_ok = 0; return NULL; }
   a = get_pos(MUIA_Quill_Anchor); c = get_pos(MUIA_Quill_Caret);
   if (pos_cmp(a, c) > 0) { Pos t = a; a = c; c = t; }
   if (!selrange_ok || pos_cmp(a, lastmatch[0]) || pos_cmp(c, lastmatch[1])) {
@@ -330,12 +330,36 @@ static const Pos *range(void)
   }
   return selrange;
 }
+/* (parity 2026-12-30) Find In: Headers, Notes and Comments Too: from the caret on through every story
+   (core/findx.c fx_find_stories), the one with the next match opened in the text's place */
+static int find_stories(void)
+{
+  Doc *d = wp_doc();
+  Pos a = get_pos(MUIA_Quill_Anchor), c = get_pos(MUIA_Quill_Caret), fa, fb;
+  FxStoryAt from, at;
+  if (pos_cmp(a, c) < 0) a = c;
+  from.kind = d->edit.kind; from.index = d->edit.index; from.sect = d->edit.sect; from.pos = a;
+  wp_story_close();
+  d = wp_doc();
+  if (!fx_find_stories(d, &fpat, &from, &at, &fa, &fb)) {
+    if (from.kind) wp_story_open(from.kind, from.index, from.sect);
+    message(tr("Not found."));
+    beep();
+    return 0;
+  }
+  if (at.kind && !wp_story_open(at.kind, at.index, at.sect)) return 0;
+  lastmatch[0] = fa; lastmatch[1] = fb;
+  sel(fa, fb);
+  message("");
+  return 1;
+}
 static int find_next(int back)
 {
   Doc *d = wp_doc();
   Pos a = get_pos(MUIA_Quill_Anchor), c = get_pos(MUIA_Quill_Caret), from, fa, fb;
   const Pos *r;
   if (!d || !fpat_ok) return 0;
+  if (search_sel == 2 && !back && search_dir != 2) return find_stories();
   if (back) fpat.flags |= FX_BACK; else if (search_dir != 2) fpat.flags &= ~FX_BACK;
   r = range();
   if (pos_cmp(a, c) > 0) { Pos t = a; a = c; c = t; }
@@ -394,7 +418,9 @@ static void replace_all(void)
   const Pos *r = range();
   char *clip = strstr(withu, "^c") ? clip_utf8() : NULL;
   Pos c = get_pos(MUIA_Quill_Caret);
-  u32 n = fx_replace_all(d, &fpat, r, withu, clip, &rfmt);
+  u32 n;
+  if (search_sel == 2) { wp_story_close(); d = wp_doc(); c = get_pos(MUIA_Quill_Caret); }
+  n = search_sel == 2 ? fx_replace_all_stories(d, &fpat, withu, clip, &rfmt) : fx_replace_all(d, &fpat, r, withu, clip, &rfmt);
   free(clip);
   sprintf(m, tr("%lu replaced."), (unsigned long)n);
   message(m);

@@ -9,6 +9,7 @@
 #include "../core/charfx.h"
 #include "../core/zip.h"
 #include "../core/pages.h"
+#include "../core/findx.h"
 #include "../core/pdf.h"
 
 static Doc *reload(Doc *d, const char *path)
@@ -121,6 +122,45 @@ static void background_picture(void)
   ok("background picture: cleared", !d->bgpic);
   doc_free(d);
 }
+/* Find in headers, footers, notes and comments too (fx_find_stories) */
+static void find_stories(void)
+{
+  Doc *d = doc_new();
+  Pos at = { 0, 0 }, a, b;
+  int k = doc_add_note(d);
+  char mark[8];
+  u32 c = 0xF4000 + (u32)(k < 0 ? 0 : k);
+  FxStoryAt from, got;
+  FxPattern *p = (FxPattern *)malloc(sizeof *p);
+  mark[0] = (char)(0xF0 | c >> 18); mark[1] = (char)(0x80 | (c >> 12 & 63)); mark[2] = (char)(0x80 | (c >> 6 & 63)); mark[3] = (char)(0x80 | (c & 63)); mark[4] = 0;
+  doc_insert(d, &at, "Apple pie", 9, &d->p[0]->r[0].f);
+  doc_insert(d, &at, mark, 4, &d->p[0]->r[0].f);
+  doc_insert(d, &at, " and pear.", 10, &d->p[0]->r[0].f);
+  if (k >= 0) story_set_text(d, &d->notes[k], "A banana note.", -1, -1);
+  story_set_text(d, &d->hdr[HF_DEFAULT], "Banana header", -1, -1);
+  ok("find in stories: compiled", p && fx_compile(p, "banana", 0, NULL));
+  memset(&from, 0, sizeof from);
+  ok("find in stories: the footnote first", k >= 0 && fx_find_stories(d, p, &from, &got, &a, &b) && got.kind == SK_NOTE && got.index == k && a.off == 2 && b.off == 8);
+  from = got; from.pos = b;
+  ok("find in stories: then the header", fx_find_stories(d, p, &from, &got, &a, &b) && got.kind == SK_HEADER && got.index == HF_DEFAULT && a.off == 0);
+  from = got; from.pos = b;
+  ok("find in stories: round to the footnote", fx_find_stories(d, p, &from, &got, &a, &b) && got.kind == SK_NOTE);
+  ok("find in stories: the body", fx_compile(p, "pear", 0, NULL) && fx_find_stories(d, p, &from, &got, &a, &b) && got.kind == SK_NONE && a.off == 18);
+  ok("find in stories: nothing", fx_compile(p, "cherry", 0, NULL) && !fx_find_stories(d, p, &from, &got, &a, &b));
+  {
+    char *t = story_text(&d->hdr[HF_DEFAULT]);
+    ok("find in stories: nothing changed", !d->edit.kind && d->np == 1 && d->p[0]->len == 23 && t && !strcmp(t, "Banana header"));
+    free(t);
+  }
+  ok("find in stories: Replace All everywhere", fx_compile(p, "banana", 0, NULL) && fx_replace_all_stories(d, p, "kiwi", NULL, NULL) == 2);
+  {
+    char *t = story_text(&d->hdr[HF_DEFAULT]), *u = k >= 0 ? story_text(&d->notes[k]) : NULL;
+    ok("find in stories: replaced in the header and the note", t && u && !strcmp(t, "kiwi header") && !strcmp(u, "A kiwi note."));
+    free(t); free(u);
+  }
+  free(p);
+  doc_free(d);
+}
 /* more than 8 tab stops a paragraph (16 now, ParaFmt.tabs) through .docx, .odt and .rtf */
 static void many_tabs(void)
 {
@@ -220,5 +260,6 @@ void test_wp_parity2(void)
   char_indents();
   positional_tabs();
   background_picture();
+  find_stories();
   many_tabs();
 }

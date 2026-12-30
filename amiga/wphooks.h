@@ -145,6 +145,7 @@ Object *wp_dialog_x(const char *title, ULONG windowid, Object *contents, const c
 int     wp_default_scope(const char *what);
 void    wp_latin1_utf8(const char *latin1, char *utf8, size_t cap);   /* gadget text to document text */
 void    wp_story_close(void);                        /* back to the body if a header, note... is edited */
+int     wp_story_open(int kind, int index, int sect); /* (parity 2026-12-30) a story (SK_) edited in the text's place */
 void    wp_refresh(void);                            /* the ribbon, status bar and rulers shown afresh */
 /* the ASL file requester (title tr()'d), starting at path, which becomes the choice; pattern: an
    AmigaDOS pattern for the files shown ("#?.(png|jpg)"), NULL none. 1 if a file was chosen */

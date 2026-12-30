@@ -1595,6 +1595,7 @@ Object *wp_dialog_x(const char *title, ULONG wid, Object *contents, const char *
 { return dialog_x(title, wid, contents, oklabel, okid, xlabel, xid); }
 void wp_latin1_utf8(const char *latin1, char *utf8, size_t cap) { latin1_utf8(latin1, utf8, cap); }
 void wp_story_close(void) { if (doc->edit.kind) story_close(1); }
+int wp_story_open(int kind, int index, int sect) { return story_open(kind, index, sect, 0); }
 void wp_refresh(void) { DoMethod(view, MUIM_Quill_Command, CMD_REFRESH, 0); }
 const char *wp_docpath(void) { return docpath; }     /* (WP29: the document's file, "" untitled) */
 Object *wp_workarea(void) { return workarea; }       /* (WP13: the docked Styles pane goes in here) */
