@@ -324,6 +324,7 @@ int tb_end(TableBld *t, Doc *d, ParaList *l, i32 width)
   tb.indent = 0;
   tb.look = LK_DEFAULT;
   tb.autofit = 1;
+  tb.pctw = 5000;                          /* (issue 15) the whole text width, whatever the paper */
   if (!(num = doc_add_table(d, &tb))) { free(t->busy); t->busy = NULL; return 0; }
   /* stable sort of the table's paragraphs by row and column (insertion: tables are small) */
   cells = l->p + t->first;

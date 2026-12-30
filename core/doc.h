@@ -150,7 +150,11 @@ typedef struct {
   char caption[128];        /* w:tblCaption (UTF-8) */
   char descr[256];          /* w:tblDescription (UTF-8) */
   u8 bidivisual;            /* (WP27) a right-to-left table (w:bidiVisual): its columns from the right */
+  u16 pctw;                 /* (arexx branch, issue 15) its width as a share of the text's (w:tblW w:type="pct": fiftieths of a
+                               per cent, 5000 the whole width), 0 none: the layout scales grid to it, so it follows the page */
 } Table;
+/* (issue 15) t's columns scaled to pctw of avail if it has a pctw and they don't add up to it already */
+void  tbl_fit_pct(Table *t, i32 avail);
 enum { TA_TEXT, TA_MARGIN, TA_PAGE };
 
 /* table styles: lines and fill for the whole table, and for parts of it (Word's conditional
@@ -908,6 +912,17 @@ void  story_free(Story *s);                      /* its paragraphs freed, s left
 /* a header or footer of one paragraph of text in style (index), aligned; "{page}" and "{pages}" in the
    text become the fields. Empty text: none. 0 if out of memory */
 int   story_set_text(Doc *d, Story *s, const char *text, int style, int align);
+/* (arexx branch) the Header or Footer style, made as Word's is if the document has none: Normal with no space
+   around and a centre tab at the middle of the text width and a right tab at its right edge, so "title<Tab><Tab>page"
+   lines up; its index (0, Normal, if out of room) */
+int   doc_hf_style(Doc *d, int footer);
+/* (arexx branch, issue 14) a new paragraph's "page break before" as its style has it now: what code making a
+   paragraph sets instead of 0, so a style's break (its own or its base's) reaches paragraphs made after it changed */
+void  pf_style_break(const Doc *d, ParaFmt *pf);
+/* (issue 15) after the paper or margins changed the text width from oldw to neww: the tables that may widen
+   (autofit, no pctw) and were as wide as the text (their indent and columns within 2 twips of oldw) are made
+   neww wide, keeping their proportions; how many changed */
+int   doc_tables_follow(Doc *d, i32 oldw, i32 neww);
 /* the plain text of a story (fields as "{page}", "{pages}"; paragraphs joined by " / "), malloc'd */
 char *story_text(const Story *s);
 /* s's text set to text ('\n' between paragraphs), the paragraphs and characters formatted as like's

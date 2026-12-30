@@ -208,7 +208,8 @@ Para *ri_para(Doc *d, int style)
   if (!(p = para_new(&d->styles[style].pf, &d->styles[style].cf))) return NULL;
   p->pf.style = (u8)style;
   memset(&p->pf.cell, 0, sizeof p->pf.cell); memset(&p->pf.outer, 0, sizeof p->pf.outer);
-  p->pf.sect = 0; p->pf.pagebreak = 0;
+  p->pf.sect = 0;
+  pf_style_break(d, &p->pf);                /* (issue 14: the style's own break, e.g. TOC Heading's from Heading 1) */
   return p;
 }
 int ri_text(Para *p, const char *s, const CharFmt *f) { return !*s || para_append(p, s, (u32)strlen(s), f ? f : &p->r[p->nr - 1].f); }

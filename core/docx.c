@@ -767,6 +767,14 @@ static void parse_tblpr(Xml *x, unsigned *set, TBorder *b, i32 *marl, i32 *marr,
     }
     if (t) {
       if (!strcmp(n, "tblInd")) attr_num(x, "w", &t->indent);
+      else if (!strcmp(n, "tblW")) {
+        /* (issue 15) a share of the text width: 5000 for all of it, or "100%" */
+        const char *ty = xml_attr(x, "type"), *w = xml_attr(x, "w");
+        if (ty && !strcmp(ty, "pct") && w) {
+          long k = strtol(w, NULL, 10) * (strchr(w, 37) ? 50 : 1);
+          t->pctw = (u16)(k > 0 && k <= 5000 ? k : 0);
+        } else t->pctw = 0;
+      }
       else if (!strcmp(n, "jc") && v) t->jc = (u8)(!strcmp(v, "center") ? AL_CENTER : (!strcmp(v, "right") || !strcmp(v, "end")) ? AL_RIGHT : AL_LEFT);
       else if (!strcmp(n, "tblLayout")) { const char *ty = xml_attr(x, "type"); t->autofit = (u8)!(ty && !strcmp(ty, "fixed")); }
       else if (!strcmp(n, "tblLook")) {
@@ -5547,7 +5555,8 @@ static void w_tbl_start(Buf *o, Doc *d, const Table *t)
   }
   write_tblppr_wp21(o, t);                           /* WP21b: a floating table's place */
   if (t->bidivisual) buf_adds(o, "<w:bidiVisual/>");  /* (WP27) */
-  buf_printf(o, "<w:tblW w:w=\"%ld\" w:type=\"dxa\"/>", (long)sum);
+  if (t->pctw) buf_printf(o, "<w:tblW w:w=\"%u\" w:type=\"pct\"/>", (unsigned)t->pctw);   /* (issue 15) */
+  else buf_printf(o, "<w:tblW w:w=\"%ld\" w:type=\"dxa\"/>", (long)sum);
   if (t->jc && t->jc < 3) buf_printf(o, "<w:jc w:val=\"%s\"/>", jc[t->jc]);
   buf_printf(o, "<w:tblInd w:w=\"%ld\" w:type=\"dxa\"/><w:tblLayout w:type=\"%s\"/><w:tblCellMar>", (long)t->indent, t->autofit ? "autofit" : "fixed");
   if (t->mart) buf_printf(o, "<w:top w:w=\"%ld\" w:type=\"dxa\"/>", (long)t->mart);

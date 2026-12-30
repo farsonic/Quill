@@ -27,6 +27,7 @@
 #include "../core/custom.h"
 #include "../core/region.h"
 #include <proto/locale.h>
+#include <proto/dos.h>
 
 #ifndef MAKE_ID
 #define MAKE_ID(a, b, c, d) ((ULONG)(a) << 24 | (ULONG)(b) << 16 | (ULONG)(c) << 8 | (ULONG)(d))
@@ -130,11 +131,22 @@ extern LONG view_guides;
    of core/region.c's; it decides new documents' paper, the units with none chosen, the decimal mark */
 static const char *regions[20];
 static LONG rg_get(void) { const char *t = wp_pref("region"); int k; for (k = 0; t && region_tags[k]; k++) if (!strcmp(t, region_tags[k])) return k + 1; return 0; }
+extern FILE *qlog;
+static void rg_log(int how, const char *tag)
+{
+  if (qlog) { fprintf(qlog, "region: %s%s: new documents on %s, %s, decimal '%c'\n", how == 0 ? "" : how == 1 ? "Automatic, no Locale preferences saved" : "Automatic, from the Locale preferences", tag, doc_region_set ? (doc_region.letter ? "US Letter" : "A4") : "A4 (none set)",
+                      doc_region_set && doc_region.inches ? "inches" : "centimetres", doc_region_set ? doc_region.dec : '.'); fflush(qlog); }
+}
 static void rg_apply(LONG v)
 {
-  if (v > 0 && v <= 16 && region_tags[v - 1]) { region_use(region_tags[v - 1]); return; }
+  if (v > 0 && v <= 16 && region_tags[v - 1]) { region_use(region_tags[v - 1]); rg_log(0, region_tags[v - 1]); return; }
   {
     struct Locale *loc;
+    /* (0.16-test4 report, issue 15) a Workbench with no Locale preferences saved gives locale.library's built-in
+       default, the United States, which nobody chose: A4 and centimetres as Quill always had then, not Letter */
+    BPTR lk = Lock((STRPTR)"ENV:Sys/locale.prefs", ACCESS_READ);
+    if (!lk) { region_use(""); rg_log(1, ""); return; }
+    UnLock(lk);
     LocaleBase = (void *)OpenLibrary((STRPTR)"locale.library", 38);      /* (lang.c's base, opened and closed as there) */
     loc = LocaleBase ? OpenLocale(NULL) : NULL;
     region_use(loc && loc->loc_MeasuringSystem == MS_AMERICAN ? "en-US" : "en-GB");
@@ -146,6 +158,7 @@ static void rg_apply(LONG v)
     if (LocaleBase) CloseLibrary((struct Library *)LocaleBase);
     LocaleBase = NULL;
     if (!loc) doc_region_set = 0;                      /* (no locale.library: as before, A4 and the paper's units) */
+    rg_log(2, "");
   }
 }
 static void rg_set(LONG v) { wp_pref_set("region", v > 0 && v <= 16 ? region_tags[v - 1] : ""); rg_apply(v); }

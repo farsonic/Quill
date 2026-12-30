@@ -187,6 +187,7 @@ static Para *cover_para(Doc *d, const char *style, const char *text, u8 align, i
   Para *p;
   pf.style = (u8)(si < 0 ? 0 : si);
   pf.align = align; pf.before = before; pf.pagebreak = 0; pf.list = 0;
+  pf_style_break(d, &pf);
   cf.bmark = bm;
   if (color != COLOR_AUTO) cf.color = color;
   if (!(p = para_new(&pf, &cf))) return NULL;

@@ -915,6 +915,17 @@ static int c_getformat(Rx *r)
   rec_addl(&c, "KEEPLINES", pf->keeplines != 0);
   rec_addl(&c, "PAGEBREAK", pf->pagebreak != 0);
   rec_addl(&c, "OUTLINELEVEL", (long)pf->outlvl);
+  {
+    /* (issue 13) its tab stops as SETPARAGRAPH TABS= takes them: R9026,C4513/DOT ("" none) */
+    char tb[16 * 16];
+    size_t o = 0;
+    int k;
+    static const char kinds[] = "LCRD", *const leads[] = { "", "/DOT", "/HYPHEN", "/LINE" };
+    tb[0] = 0;
+    for (k = 0; k < MAX_TABS && pf->tabs[k] > 0 && o + 16 < sizeof tb; k++)
+      o += (size_t)sprintf(tb + o, "%s%c%d%s", k ? "," : "", kinds[pf->tabkind[k] & 3], (int)pf->tabs[k], leads[pf->tablead[k] & 3]);
+    rec_add(&c, "TABS", tb);
+  }
   return rec_end(&c);
 }
 /* a switch given as 0 or 1 (or ON/OFF, YES/NO) */
@@ -955,6 +966,57 @@ static int c_setformat(Rx *r)
   if ((s = rx_str(r->a, "HIGHLIGHT"))) { u32 c; if (!color_of(s, &c)) return fail(10, "%s isn't a colour", s); q.cf.hl = c == COLOR_AUTO ? 0 : HL_ON | c; q.mask |= CM_HL; }
   if (!q.mask) return fail(10, "nothing to set", NULL);
   return edit(r, CMD_CHARFMT, (long)&q);
+}
+/* (issue 13) tab stops from TABS=: stops separated by commas or spaces, each a kind (L left, C centre, R right,
+   D decimal; L if left out), a position (whole twips, or a length with its unit: 16cm, 2in, 450pt) and a
+   leader after a slash (/DOT, /HYPHEN, /LINE, /NONE). "" or NONE clears them. NULL if it went, else what's wrong */
+static const char *parse_tabs(const char *v, ParaFmt *pf, char *bad, size_t cap)
+{
+  ParaFmt t = *pf;
+  int n = 0, k;
+  const char *s = v;
+  memset(t.tabs, 0, sizeof t.tabs); memset(t.tabkind, 0, sizeof t.tabkind); memset(t.tablead, 0, sizeof t.tablead);
+  if (str_ieq(v, "NONE")) s = "";
+  while (*s) {
+    char item[40], pos[40], *sl;
+    size_t m = 0;
+    int kind = TAB_LEFT, lead = LEAD_NONE;
+    i32 tw;
+    const char *q;
+    while (*s == ',' || *s == ' ' || *s == ';') s++;
+    if (!*s) break;
+    while (*s && *s != ',' && *s != ' ' && *s != ';' && m + 1 < sizeof item) item[m++] = *s++;
+    item[m] = 0;
+    snprintf(bad, cap, "%s", item);
+    q = item;
+    switch (*q) {
+    case 'L': case 'l': kind = TAB_LEFT; q++; break;
+    case 'C': case 'c': kind = TAB_CENTER; q++; break;
+    case 'R': case 'r': kind = TAB_RIGHT; q++; break;
+    case 'D': case 'd': kind = TAB_DECIMAL; q++; break;
+    case 'B': case 'b': return "%s: bar tabs aren't kept by Quill";
+    }
+    snprintf(pos, sizeof pos, "%s", q);
+    if ((sl = strchr(pos, '/'))) {
+      *sl++ = 0;
+      if (str_ieq(sl, "DOT") || str_ieq(sl, "DOTS") || !strcmp(sl, ".")) lead = LEAD_DOT;
+      else if (str_ieq(sl, "HYPHEN") || !strcmp(sl, "-")) lead = LEAD_HYPHEN;
+      else if (str_ieq(sl, "LINE") || str_ieq(sl, "UNDERSCORE") || !strcmp(sl, "_")) lead = LEAD_LINE;
+      else if (!str_ieq(sl, "NONE")) return "%s: the leader isn't DOT, HYPHEN, LINE or NONE";
+    }
+    for (k = 0; pos[k] >= '0' && pos[k] <= '9'; k++) {}
+    if (k && !pos[k]) tw = (i32)atol(pos);                    /* whole twips */
+    else if (!rx_length(pos, &tw)) return "%s isn't a tab stop (like R9026, C8cm or L2in/DOT)";
+    if (tw <= 0 || tw > 31680) return "%s: a tab stop goes from 1 to 31680 twips (22 inches)";
+    if (n >= MAX_TABS) return "%s: a paragraph has at most 16 tab stops";
+    /* in order */
+    for (k = n; k > 0 && t.tabs[k - 1] > tw; k--) { t.tabs[k] = t.tabs[k - 1]; t.tabkind[k] = t.tabkind[k - 1]; t.tablead[k] = t.tablead[k - 1]; }
+    if (k > 0 && t.tabs[k - 1] == tw) return "%s: two tab stops at one place";
+    t.tabs[k] = (i16)tw; t.tabkind[k] = (u8)kind; t.tablead[k] = (u8)lead;
+    n++;
+  }
+  memcpy(pf->tabs, t.tabs, sizeof t.tabs); memcpy(pf->tabkind, t.tabkind, sizeof t.tabkind); memcpy(pf->tablead, t.tablead, sizeof t.tablead);
+  return NULL;
 }
 static int c_setparagraph(Rx *r)
 {
@@ -999,6 +1061,12 @@ static int c_setparagraph(Rx *r)
   if (onoff(r, "KEEPLINES", &v)) { q.pf.keeplines = (u8)v; q.mask |= PM_PAGINATION; }
   if (onoff(r, "PAGEBREAK", &v)) { q.pf.pagebreak = (u8)v; q.mask |= PM_BREAK; }
   if ((s = rx_str(r->a, "OUTLINELEVEL"))) { long n = atol(s); if (n < 0 || n > 9) return fail(10, "%s isn't an outline level 0-9", s); q.pf.outlvl = (u8)n; q.mask |= PM_OUTLINE; }
+  if ((s = rx_str(r->a, "TABS"))) {
+    char bad[40];
+    const char *e = parse_tabs(s, &q.pf, bad, sizeof bad);
+    if (e) return fail(10, e, bad);
+    q.mask |= PM_TABS;
+  }
   if (!q.mask) return fail(10, "nothing to set", NULL);
   return edit(r, CMD_PARAFMT, (long)&q);
 }
@@ -1527,9 +1595,16 @@ static char *hf_text(const char *t)
 }
 static int headfoot(Rx *r, int footer)
 {
-  const char *t = rx_str(r->a, "TEXT"), *al = rx_str(r->a, "ALIGN");
-  int k = doc_style(r->d, footer ? "Footer" : "Header"), a = footer ? AL_CENTER : AL_LEFT, i;
+  const char *t = rx_str(r->a, "TEXT"), *al = rx_str(r->a, "ALIGN"), *tabs = rx_str(r->a, "TABS");
+  int k = doc_hf_style(r->d, footer), a = footer ? AL_CENTER : AL_LEFT, i;
   char *u;
+  ParaFmt tp;
+  memset(&tp, 0, sizeof tp);
+  if (tabs) {
+    char bad[40];
+    const char *e = parse_tabs(tabs, &tp, bad, sizeof bad);
+    if (e) return fail(10, e, bad);
+  }
   if (al) {
     a = str_ieq(al, "LEFT") ? AL_LEFT : (str_ieq(al, "CENTER") || str_ieq(al, "CENTRE")) ? AL_CENTER : str_ieq(al, "RIGHT") ? AL_RIGHT : -1;
     if (a < 0) return fail(10, "%s isn't LEFT, CENTER or RIGHT", al);
@@ -1540,6 +1615,19 @@ static int headfoot(Rx *r, int footer)
   for (i = 0; i < r->d->nsects; i++)
     if (r->d->sects[i].hf) story_set_text(r->d, &r->d->sects[i].hf[(footer ? HF_N : 0) + HF_DEFAULT], u, k < 0 ? 0 : k, a);
   free(u);
+  if (tabs) {
+    /* the stops given, on the header's or footer's paragraph (the document's and each section's own) */
+    Story *ss[1 + 64];
+    int ns = 0, j;
+    ss[ns++] = footer ? &r->d->ftr[HF_DEFAULT] : &r->d->hdr[HF_DEFAULT];
+    for (i = 0; i < r->d->nsects && ns < 65; i++) if (r->d->sects[i].hf) ss[ns++] = &r->d->sects[i].hf[(footer ? HF_N : 0) + HF_DEFAULT];
+    for (j = 0; j < ns; j++)
+      if (ss[j]->np) {
+        ParaFmt *pf = &ss[j]->p[0]->pf;
+        memcpy(pf->tabs, tp.tabs, sizeof tp.tabs); memcpy(pf->tabkind, tp.tabkind, sizeof tp.tabkind); memcpy(pf->tablead, tp.tablead, sizeof tp.tablead);
+        ss[j]->p[0]->ver++;
+      }
+  }
   if (rx_has(r->a, "FIRSTPAGE")) {
     /* a different first page: nothing on it */
     r->d->titlepg = 1;
@@ -1682,7 +1770,7 @@ static const RxCmd cmds[] = {
   { "FONT", "NAME/A/F", c_font }, { "SIZE", "POINTS/A", c_size }, { "COLOR", "RGB/A", c_color }, { "COLOUR", "RGB/A", c_color },
   { "HIGHLIGHT", "RGB/A", c_highlight }, { "GETFORMAT", RS, c_getformat },
   { "SETFORMAT", "FONT/K,SIZE/K,BOLD/K,ITALIC/K,UNDERLINE/K,STRIKE/K,SUPERSCRIPT/K,SUBSCRIPT/K,CAPS/K,SMALLCAPS/K,HIDDEN/K,COLOR=COLOUR/K,HIGHLIGHT/K", c_setformat },
-  { "SETPARAGRAPH", "ALIGN/K,LEFT/K,RIGHT/K,FIRST/K,BEFORE/K,AFTER/K,LINESPACING/K,KEEPNEXT/K,KEEPLINES/K,PAGEBREAK/K,OUTLINELEVEL/K", c_setparagraph },
+  { "SETPARAGRAPH", "ALIGN/K,LEFT/K,RIGHT/K,FIRST/K,BEFORE/K,AFTER/K,LINESPACING/K,KEEPNEXT/K,KEEPLINES/K,PAGEBREAK/K,OUTLINELEVEL/K,TABS/K", c_setparagraph },
   { "ALIGN", "MODE/A", c_align }, { "BULLETS", NULL, c_bullets }, { "NUMBERING", NULL, c_numbering },
   { "INDENT", NULL, c_indent }, { "OUTDENT", NULL, c_outdent }, { "CLEARFORMAT", NULL, c_clearformat },
   /* styles */
@@ -1709,7 +1797,7 @@ static const RxCmd cmds[] = {
   /* counts, spelling, the program, the menus' commands */
   { "WORDCOUNT", RS, c_wordcount }, { "GETWORDS", RV, c_getwords }, { "GETPAGES", RV, c_getpages },
   { "CHECKWORD", "WORD/A," RS, c_checkword }, { "TOC", "UPDATE/S", c_toc },
-  { "HEADER", "TEXT/F,ALIGN/K,FIRSTPAGE/S,SAMEFIRST/S", c_header }, { "FOOTER", "TEXT/F,ALIGN/K,FIRSTPAGE/S,SAMEFIRST/S", c_footer },
+  { "HEADER", "TEXT/F,ALIGN/K,TABS/K,FIRSTPAGE/S,SAMEFIRST/S", c_header }, { "FOOTER", "TEXT/F,ALIGN/K,TABS/K,FIRSTPAGE/S,SAMEFIRST/S", c_footer },
   { "STYLEPAGEBREAK", "NAME/A,ON/S,OFF/S", c_stylepagebreak },
   { "STYLESET", "NAME/A/F", c_styleset }, { "THEMEFONTS", "NAME/A/F", c_themefonts },
   { "COLORSET", "NAME/A/F", c_colorset }, { "COLOURSET", "NAME/A/F", c_colorset },

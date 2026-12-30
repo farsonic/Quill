@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-farsonic-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/farsonic)
 
-Quill 0.16-test5 is a native word processor for AmigaOS with a MUI interface. It reads and writes Word documents (.docx) and lays them out the way Word does. It is written in C for a 68040 or better with plenty of RAM. Its design and look follow WordCraft, an open-source word processor in Rust (see "Why C, not a port").
+Quill 0.16-test6 is a native word processor for AmigaOS with a MUI interface. It reads and writes Word documents (.docx) and lays them out the way Word does. It is written in C for a 68040 or better with plenty of RAM. Its design and look follow WordCraft, an open-source word processor in Rust (see "Why C, not a port").
 
 ![Quill with the Welcome template](docs/quill-home.png)
 
@@ -60,6 +60,9 @@ Quill 0.16-test5 is a native word processor for AmigaOS with a MUI interface. It
 - **Pictures, shapes and text boxes in Word 97-2003 files** (.doc), in the text and floating, are read, with pictures' cropping and borders; so are comments' dates and numbering that restarts or changes a level part way (in .docx files too: Word's numbering instances and level overrides).
 - **Text effects:** Word's 3-D contour round letters (a band of colour) is drawn on the screen and in PDFs and kept, as the other text effects (fill, outline, shadow, glow, reflection, bevel) have been.
 - **List numbers and bullets** take the paragraph's formatting (its style, its paragraph mark's own, the list level's font), as Word does, not the first word's: an item starting with `code` no longer gets a Courier number or a small bullet (0.16-test4 report, issue 12).
+- **Tab stops over ARexx:** `SETPARAGRAPH TABS="R16cm/DOT,C8cm,L2in"` (left, centre, right or decimal, in twips or with units, with a leader) and `HEADER`/`FOOTER ... TABS=`; GETFORMAT gives them back. The Header and Footer styles, when Quill makes them, are Word's: a centre tab in the middle and a right tab at the right margin, so "title, Tab, Tab, page" lines up (0.16-test4 report, issue 13).
+- **A style's change reaches paragraphs made later:** a table of contents' title (TOC Heading, based on Heading 1) and a heading split with Return keep the page break before their style gives them, at once rather than after saving and opening the file again (issue 14).
+- **Tables from Markdown and web pages** take the whole text width as a share of it (Word's `tblW` in per cent, read and written), so they fit A4 and Letter alike; a table as wide as the text follows a change of paper or margins. With no Locale preferences saved, Automatic region now means A4 and centimetres rather than locale.library's built-in United States, and `DEBUG=` logs the paper chosen (issue 15).
 - **Speed and memory:** see docs/performance.md; laying out, typing, Cut and Redo on long documents, saving .docx and PDF export take much less time, and a long document takes about a quarter of the memory it did.
 
 ## Since 0.15: Set As Default and more from WordCraft (not released yet)
@@ -466,7 +469,7 @@ Quill draws its own window, as WordCraft does, in WordCraft's light colours, wit
 
 ## Setting up
 
-1. Unpack the archive (`lha x Quill-0.16-test5.lha`). You get a **Quill** drawer with its own icon. Open it and either:
+1. Unpack the archive (`lha x Quill-0.16-test6.lha`). You get a **Quill** drawer with its own icon. Open it and either:
    - **double-click Install-Quill** (it needs Installer, which comes with Workbench 3.x and AROS). It asks where to put Quill, makes a Quill drawer there and copies everything with its icons. The example documents and the source code are optional. Installing over an older Quill updates it and keeps your settings and spelling words. It can also remove an installed Quill. If Workbench can't find Installer, select the Install-Quill icon, choose **Icons > Information...** and set its Default Tool to where Installer is (`C:Installer`, `SYS:Utilities/Installer` or `SYS:System/Installer`). On AROS, start it from a Shell in the Quill drawer instead: `Installer SCRIPT Install-Quill APPNAME Quill`;
    - or just use the drawer where it is, or drag it anywhere. Quill needs `Quill`, `Fonts`, `TrueType` and `Dict` kept together (`Dict` holds the spelling list and the hyphenation patterns).
 

@@ -298,6 +298,17 @@ static void format_commands(void)
      d->p[0]->pf.align == AL_JUSTIFY && d->p[0]->pf.left == 567 && d->p[0]->pf.first == -283 && d->p[0]->pf.before == 120 && d->p[0]->pf.after == 240 &&
      d->p[0]->pf.line == 360 && d->p[0]->pf.linerule == LS_AUTO && d->p[0]->pf.keepnext && d->p[0]->pf.outlvl == 2);
   ok("arexx SETPARAGRAPH exact line", rx_ok("SETPARAGRAPH LINESPACING==14pt") && d->p[0]->pf.linerule == LS_EXACT && d->p[0]->pf.line == 280);
+  /* (issue 13) tab stops */
+  ok("arexx SETPARAGRAPH TABS", rx_ok("SETPARAGRAPH TABS=\"R16cm/DOT,C8cm,L2in\"") && d->p[0]->pf.tabs[0] == 2880 && d->p[0]->pf.tabkind[0] == TAB_LEFT &&
+     d->p[0]->pf.tabs[1] == 4536 && d->p[0]->pf.tabkind[1] == TAB_CENTER && d->p[0]->pf.tabs[2] == 9072 && d->p[0]->pf.tabkind[2] == TAB_RIGHT &&
+     d->p[0]->pf.tablead[2] == LEAD_DOT && d->p[0]->pf.tabs[3] == 0);
+  ok("arexx GETFORMAT TABS", rx_ok("GETFORMAT STEM p") && var_is("P.TABS", "L2880,C4536,R9072/DOT"));
+  ok("arexx SETPARAGRAPH TABS in twips", rx_ok("SETPARAGRAPH TABS=R9026") && d->p[0]->pf.tabs[0] == 9026 && d->p[0]->pf.tabkind[0] == TAB_RIGHT && !d->p[0]->pf.tabs[1]);
+  ok("arexx SETPARAGRAPH TABS decimal", rx_ok("SETPARAGRAPH TABS=D3cm") && d->p[0]->pf.tabkind[0] == TAB_DECIMAL);
+  ok("arexx SETPARAGRAPH TABS undoes", rx_ok("UNDO") && d->p[0]->pf.tabs[0] == 9026);
+  ok("arexx SETPARAGRAPH TABS bad", rx("SETPARAGRAPH TABS=X5cm") == 10 && rx("SETPARAGRAPH TABS=B5cm") == 10 && rx("SETPARAGRAPH TABS=R5cm/STARS") == 10 &&
+     rx("SETPARAGRAPH TABS=\"L1cm,L1cm\"") == 10 && d->p[0]->pf.tabs[0] == 9026);
+  ok("arexx SETPARAGRAPH TABS=NONE clears", rx_ok("SETPARAGRAPH TABS=NONE") && !d->p[0]->pf.tabs[0]);
   ok("arexx GETFORMAT paragraph", rx_ok("GETFORMAT STEM p") && var_is("P.ALIGN", "JUSTIFY") && var_is("P.LEFT", "28.35") && var_is("P.KEEPNEXT", "1"));
   ok("arexx BULLETS, NUMBERING", rx_ok("BULLETS") && d->p[0]->pf.list && rx_ok("NUMBERING"));
   ok("arexx INDENT, OUTDENT", rx_ok("INDENT") && rx_ok("OUTDENT"));
@@ -469,6 +480,45 @@ static void misc_commands(void)
   spell_free(&th.sp);
 }
 
+/* (0.16-test4 report, issue 14) a style changed, then paragraphs made after it (TOC's title, a split)
+   carry the style as it is now, base styles included; and laid out so */
+static void style_changes_reach_new_paras(void)
+{
+  Doc *d;
+  int h1, th1;
+  u32 i, toch = 0, page_of_contents = 0;
+  setup("Book title\nChapter one\nSome text.\nChapter two\nMore text.");
+  d = th.docs[0];
+  h1 = doc_style_by_name(d, "Heading 1");
+  ok("style change: headings", rx_ok("GOTO 2") && rx_ok("STYLE Heading 1") && rx_ok("GOTO 4") && rx_ok("STYLE Heading 1"));
+  ok("style change: STYLEPAGEBREAK", rx_ok("STYLEPAGEBREAK \"Heading 1\" ON") && d->styles[h1].pf.pagebreak && d->p[1]->pf.pagebreak);
+  ok("style change: TOC", rx_ok("GOTO 2") && rx_ok("TOC"));
+  for (i = 0; i < d->np; i++) if (!strcmp(d->p[i]->t, "Contents")) toch = i;
+  th1 = toch ? d->p[toch]->pf.style : -1;
+  ok("style change: TOC Heading based on Heading 1, its page break too", toch && th1 > 0 && d->styles[th1].pf.pagebreak && d->p[toch]->pf.pagebreak);
+  {
+    Layout *L = th.L;
+    if (L) {
+      lay_update(L);
+      for (i = 0; i < L->nplaced; i++) {
+        if (L->placed[i].para == toch && !page_of_contents) page_of_contents = L->placed[i].page + 1;
+      }
+    }
+    ok("style change: laid out, Contents on page 2", L && page_of_contents == 2);
+  }
+  ok("style change: turned off and on again, the TOC Heading follows its base", rx_ok("STYLEPAGEBREAK \"Heading 1\" OFF") && !d->p[toch]->pf.pagebreak &&
+     rx_ok("STYLEPAGEBREAK \"Heading 1\" ON") && d->p[toch]->pf.pagebreak);
+  /* a Heading 1 split at its start: both halves break the page */
+  for (i = 0; i < d->np && strcmp(d->p[i]->t, "Chapter two"); i++) {}
+  ok("style change: split a heading", i < d->np && rx_ok("STYLEPAGEBREAK \"Heading 1\" OFF") && rx_ok("STYLEPAGEBREAK \"Heading 1\" ON"));
+  {
+    Pos at;
+    at.para = i; at.off = 0;
+    th.e.caret = at; th.e.anchor = at;
+    ok("style change: NEWPARAGRAPH at its start", rx_ok("NEWPARAGRAPH") && d->p[i]->pf.style == h1 && d->p[i + 1]->pf.style == h1 &&
+       d->p[i]->pf.pagebreak && d->p[i + 1]->pf.pagebreak);
+  }
+}
 /* (feedback 1, item 2) the commands a script needs to make a book */
 static void book_commands(void)
 {
@@ -507,6 +557,18 @@ static void book_commands(void)
   t = story_text(&d->ftr[HF_DEFAULT]);
   ok("arexx FOOTER: %% is a percent sign", t && !strcmp(t, "100% sure"));
   free(t);
+  {
+    /* (issue 13) Word's Header and Footer styles: a centre tab mid-way, a right tab at the right margin */
+    int hk = doc_style(d, "Header");
+    i32 w = d->page.width - d->page.left - d->page.right;
+    ok("arexx HEADER: the Header style made with Word's tabs", hk > 0 && d->styles[hk].pf.tabs[0] == w / 2 && d->styles[hk].pf.tabkind[0] == TAB_CENTER &&
+       d->styles[hk].pf.tabs[1] == w && d->styles[hk].pf.tabkind[1] == TAB_RIGHT && d->hdr[HF_DEFAULT].p[0]->pf.style == hk &&
+       d->hdr[HF_DEFAULT].p[0]->pf.tabs[1] == w);
+    ok("arexx HEADER TABS", rx_ok("HEADER TABS=\"R9026\" Title\t%p") && d->hdr[HF_DEFAULT].p[0]->pf.tabs[0] == 9026 && !d->hdr[HF_DEFAULT].p[0]->pf.tabs[1] &&
+       strchr(d->hdr[HF_DEFAULT].p[0]->t, '\t'));
+    ok("arexx FOOTER TABS bad", rx("FOOTER TABS=Q1 x") == 10);
+    ok("arexx FOOTER: Footer style too", rx_ok("FOOTER left\t\tright") && doc_style(d, "Footer") > 0 && d->ftr[HF_DEFAULT].p[0]->pf.tabs[1] == w);
+  }
   ok("arexx HEADER bad ALIGN", rx("HEADER ALIGN=MIDDLE x") == 10);
   ok("arexx HEADER empty: none", rx_ok("HEADER") && (!d->hdr[HF_DEFAULT].np || !d->hdr[HF_DEFAULT].p[0]->len));
 
@@ -556,6 +618,7 @@ void test_wp_arexx(void)
   merge_commands();
   misc_commands();
   book_commands();
+  style_changes_reach_new_paras();
   version_check();
   for (i = 0; i < th.ndocs; i++) doc_free(th.docs[i]);
   th.ndocs = 0;

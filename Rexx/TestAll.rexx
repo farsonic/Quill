@@ -138,6 +138,13 @@ nw = w.COUNT
 'GETFORMAT STEM f.';                      CALL chk 'SETPARAGRAPH', rc = 0 & f.ALIGN == 'JUSTIFY' & ABS(f.LEFT - 28.35) < 0.1 & f.BEFORE = 6 & f.AFTER = 12 & f.LINESPACING = 1.5 & f.KEEPNEXT = 1
 'SETPARAGRAPH LINESPACING==14pt';         'GETFORMAT STEM f.'
                                           CALL chk 'SETPARAGRAPH exact line spacing', f.LINERULE == 'EXACT' & f.LINESPACING = 14
+'SETPARAGRAPH TABS="R16cm/DOT,C8cm,L2in"'; 'GETFORMAT STEM f.'
+                                          CALL chk 'SETPARAGRAPH TABS', rc = 0 & f.TABS == 'L2880,C4536,R9072/DOT'
+'SETPARAGRAPH TABS=R9026';                'GETFORMAT STEM f.'
+                                          CALL chk 'SETPARAGRAPH TABS in twips', f.TABS == 'R9026'
+'SETPARAGRAPH TABS=B5cm';                 CALL chk 'SETPARAGRAPH bar tab: RC 10', rc = 10
+'SETPARAGRAPH TABS=NONE';                 'GETFORMAT STEM f.'
+                                          CALL chk 'SETPARAGRAPH TABS=NONE', f.TABS == ''
 'SETPARAGRAPH ALIGN=LEFT LEFT=0 FIRST=0 KEEPNEXT=0 LINESPACING=1 OUTLINELEVEL=0'
 'BULLETS';                                'GETFORMAT STEM f.'
                                           CALL chk 'BULLETS', rc = 0 & f.LIST > 0
@@ -197,6 +204,9 @@ nw = w.COUNT
 'HEADER A Test Book';                     CALL chk 'HEADER', rc = 0
 'FOOTER Page %p of %n FIRSTPAGE';         CALL chk 'FOOTER with page fields', rc = 0
 'FOOTER ALIGN=MIDDLE x';                  CALL chk 'FOOTER bad ALIGN: RC 10', rc = 10
+'HEADER ALIGN=LEFT A Test Book'||'09'x||'09'x||'%p'; CALL chk 'HEADER title, tab, tab, page', rc = 0
+'HEADER TABS="C8cm,R16cm" A Test Book'||'09'x||'09'x||'%p'; CALL chk 'HEADER TABS', rc = 0
+'FOOTER TABS=Q1 x';                       CALL chk 'FOOTER bad TABS: RC 10', rc = 10
 'PAGEBREAK';                              CALL chk 'PAGEBREAK', rc = 0
 'GETPAGES';                               CALL chk 'GETPAGES after a page break', rc = 0 & RESULT >= 2
 'WORDCOUNT STEM wc.';                     CALL chk 'WORDCOUNT', rc = 0 & wc.WORDS > 5 & wc.PAGES >= 2 & wc.CHARACTERS >= wc.CHARACTERSNOSPACES

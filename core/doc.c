@@ -557,6 +557,7 @@ static int split_para(Doc *d, u32 pi, u32 off)
   }
   /* the second part ends where the paragraph did (its section break); breaks before it and a drop cap stay with the first */
   pf.sect = p->pf.sect; pf.pagebreak = pf.colbreak = 0; pf.dropcap = pf.dropmargin = 0;
+  pf_style_break(d, &pf);                   /* (a break its style gives stays: issue 14) */
   pf.mrev = p->pf.mrev; pf.mrid = p->pf.mrid;
   if (!(q = para_new(&pf, &f))) return 0;
   if (!atend && !para_append_from(q, p, off)) { para_free(q); return 0; }
@@ -2989,6 +2990,65 @@ static void builtin_char(Doc *d, const char *id, const char *name, unsigned cmas
   doc_add_style(d, &s);
   doc_resolve_styles(d);
 }
+/* see doc.h */
+void tbl_fit_pct(Table *t, i32 avail)
+{
+  i32 sum = 0, want, left;
+  int k;
+  if (!t->pctw || t->ncols < 1 || avail <= 0) return;
+  want = (i32)((long long)avail * (t->pctw > 5000 ? 5000 : t->pctw) / 5000) - t->indent;
+  if (want < 240 * t->ncols) return;
+  for (k = 0; k < t->ncols; k++) sum += t->grid[k];
+  if (sum == want) return;
+  left = want;
+  for (k = 0; k < t->ncols; k++) {
+    i32 g = k + 1 == t->ncols ? left : sum > 0 ? (i32)((long long)t->grid[k] * want / sum) : want / t->ncols;
+    t->grid[k] = g; left -= g;
+  }
+}
+/* see doc.h */
+int doc_tables_follow(Doc *d, i32 oldw, i32 neww)
+{
+  int k, n = 0, c;
+  if (oldw <= 0 || neww <= 0 || oldw == neww) return 0;
+  for (k = 0; k < d->ntables; k++) {
+    Table *t = &d->tables[k];
+    i32 sum = t->indent;
+    if (t->pctw || !t->autofit || t->floating || t->ncols < 1) continue;
+    for (c = 0; c < t->ncols; c++) sum += t->grid[c];
+    if (sum < oldw - 2 || sum > oldw + 2) continue;
+    t->pctw = 5000; tbl_fit_pct(t, neww); t->pctw = 0;
+    n++;
+  }
+  if (n) d->ver++;
+  return n;
+}
+/* see doc.h */
+void pf_style_break(const Doc *d, ParaFmt *pf)
+{
+  pf->pagebreak = pf->style < d->nstyles && d->styles[pf->style].type == ST_PARA ? d->styles[pf->style].pf.pagebreak : 0;
+}
+/* see doc.h (arexx branch, issue 13 of the 0.16-test4 report) */
+int doc_hf_style(Doc *d, int footer)
+{
+  const char *id = footer ? "Footer" : "Header";
+  int k = doc_style(d, id);
+  i32 w = d->page.width - d->page.left - d->page.right;
+  Style st;
+  if (k >= 0) return k;
+  if (d->nstyles <= 0 || w < 200 || w > 32000) return 0;
+  memset(&st, 0, sizeof st);
+  strcpy(st.id, id); strcpy(st.name, footer ? "footer" : "header");
+  st.type = ST_PARA; st.builtin = 1; st.quick = 0;
+  st.cf = d->styles[0].cf; st.pf = d->styles[0].pf;
+  st.pf.before = 0; st.pf.after = 0;
+  memset(st.pf.tabs, 0, sizeof st.pf.tabs); memset(st.pf.tabkind, 0, sizeof st.pf.tabkind); memset(st.pf.tablead, 0, sizeof st.pf.tablead);
+  st.pf.tabs[0] = (i16)(w / 2); st.pf.tabkind[0] = TAB_CENTER;
+  st.pf.tabs[1] = (i16)w; st.pf.tabkind[1] = TAB_RIGHT;
+  st.pf.style = (u8)d->nstyles; st.next = (u8)d->nstyles;
+  k = doc_add_style_from(d, &st, 0);
+  return k < 0 ? 0 : k;
+}
 /* see doc.h. A4, Word's defaults under the styles, and Normal, three headings, Title, Subtitle,
    Quote, List Paragraph and Plain Text, with five character styles */
 Doc *doc_new(void)
@@ -3430,7 +3490,7 @@ int doc_story_begin(Doc *d, int kind, int index, int sect, u32 fpage, u32 fpages
   for (i = 0; i < s->np; i++)
     if (!(np[i] = para_copy(s->p[i]))) { while (i-- > 0) para_free(np[i]); free(np); free(u); return 0; }
   if (!s->np) {
-    int st = doc_style(d, sty[kind]);
+    int st = kind == SK_HEADER || kind == SK_FOOTER ? doc_hf_style(d, kind == SK_FOOTER) : doc_style(d, sty[kind]);
     ParaFmt pf;
     if (st < 0 && kind == SK_ENOTE) st = doc_style(d, "FootnoteText");
     if (st < 0) st = 0;

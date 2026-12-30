@@ -982,6 +982,7 @@ static void cell_geom(Doc *d, const ParaFmt *pf, i32 avail, i32 *x, i32 *w)
   int k;
   *x = 0; *w = 0;
   if (!t) return;
+  if (t->pctw) tbl_fit_pct(t, avail);                    /* (issue 15) a share of the text's width follows the page */
   *x = table_x(t, avail);
   for (k = 0; k < pf->cell.col && k < t->ncols; k++) *x += t->grid[k];
   for (; k < pf->cell.col + pf->cell.span && k < t->ncols; k++) *w += t->grid[k];

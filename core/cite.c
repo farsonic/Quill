@@ -1838,6 +1838,7 @@ static int rebuild_bib(Doc *d, Pos s, Pos e)
   pf.left = 720; pf.first = -720;
   pf.cell = ps->pf.cell; pf.outer = ps->pf.outer;
   pf.sect = 0; pf.pagebreak = 0; pf.colbreak = 0; pf.list = 0;
+  pf_style_break(d, &pf);
   cf = *para_fmt_at(ps, s.off);
   cf.flags &= (u8)~CF_ITALIC;
   cf.link = 0;

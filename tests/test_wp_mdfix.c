@@ -13,6 +13,7 @@
 #include "../core/fmtio.h"
 #include "../core/layout.h"
 #include "../core/charfx.h"
+#include "../core/table.h"
 
 static Doc *md_file(const char *path, const char *text)
 {
@@ -209,8 +210,60 @@ static void list_markers(void)
   lay_free(L);
   doc_free(d);
 }
+/* (0.16-test4 report, issue 15) Markdown's tables take the whole text width whatever the paper; full-width
+   tables follow a change of paper; tblW pct read and written */
+static i32 grid_sum(const Table *t) { i32 s = 0; int k; for (k = 0; k < t->ncols; k++) s += t->grid[k]; return s; }
+static void table_width(void)
+{
+  Doc *d = md_file("/tmp/quill_md_tbl.md", "| a | b | c |\n|---|---|---|\n| 1 | 2 | 3 |\n");
+  Layout *L;
+  Table *t;
+  i32 w;
+  if (!d || !d->ntables) { ok("md table width: read", 0); doc_free(d); return; }
+  t = &d->tables[0];
+  ok("md table width: the whole text width", t->pctw == 5000);
+  d->page.width = 12240; d->page.height = 15840;          /* Letter */
+  L = lay_new(d, &fs); lay_update(L);
+  w = d->page.width - d->page.left - d->page.right;
+  ok("md table width: Letter's text width", grid_sum(t) == w);
+  d->page.width = 11906; d->page.height = 16838; d->ver++;   /* A4, as PAPER0 does */
+  lay_free(L); L = lay_new(d, &fs); lay_update(L);
+  w = d->page.width - d->page.left - d->page.right;
+  ok("md table width: A4's, not past the margin", grid_sum(t) == w && t->grid[0] + t->grid[1] + t->grid[2] == 9026);
+  {
+    size_t m;
+    char *x;
+    Doc *e;
+    char err[200];
+    unsigned lost = 0;
+    ok("md table width: saved", doc_save_file(d, "/tmp/quill_md_tbl.docx"));
+    x = (char *)file_read("/tmp/quill_md_tbl.docx", &m);
+    e = doc_load_file("/tmp/quill_md_tbl.docx", &lost, err, sizeof err);
+    ok("md table width: tblW pct read back", e && e->ntables && e->tables[0].pctw == 5000);
+    free(x); doc_free(e);
+  }
+  lay_free(L);
+  doc_free(d);
+  /* a table made full width in the document follows the paper; a narrower one doesn't */
+  d = doc_new();
+  {
+    Pos at = doc_start(d);
+    i32 w0 = d->page.width - d->page.left - d->page.right, w1;
+    int n;
+    ok("tables follow: two tables", tbl_insert(d, &at, 2, 3, w0) && d->ntables == 1);
+    at = doc_end_pos(d);
+    ok("tables follow: a narrow one", tbl_insert(d, &at, 2, 2, 3000) && d->ntables == 2);
+    d->tables[0].autofit = d->tables[1].autofit = 1;
+    d->page.width = 12240;
+    w1 = d->page.width - d->page.left - d->page.right;
+    n = doc_tables_follow(d, w0, w1);
+    ok("tables follow: the full-width one widened, the other kept", n == 1 && grid_sum(&d->tables[0]) == w1 && grid_sum(&d->tables[1]) == 3000);
+  }
+  doc_free(d);
+}
 void test_wp_mdfix(void)
 {
+  table_width();
   list_markers();
   front_matter();
   code_blocks();

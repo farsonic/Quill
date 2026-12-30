@@ -90,7 +90,7 @@ MUI's own commands are there too: `QUIT`, `HIDE`, `SHOW`, `INFO`, `HELP` (see MU
 | `HIGHLIGHT` | `RGB/A` | The highlight (`NONE`: none). |
 | `GETFORMAT` | `VAR/K,STEM/K` | A record of the formatting at the caret (the selection's start): FONT, SIZE, BOLD, ITALIC, UNDERLINE, STRIKE, SUPERSCRIPT, SUBSCRIPT, CAPS, SMALLCAPS, HIDDEN (0/1), COLOR, HIGHLIGHT, CHARSTYLE, STYLE, ALIGN (LEFT CENTER RIGHT JUSTIFY DISTRIBUTE), LEFT, RIGHT, FIRST, BEFORE, AFTER (points), LINESPACING (lines, or points), LINERULE (LINES ATLEAST EXACT), LIST, LEVEL, KEEPNEXT, KEEPLINES, PAGEBREAK, OUTLINELEVEL. |
 | `SETFORMAT` | `FONT/K,SIZE/K,BOLD/K,ITALIC/K,UNDERLINE/K,STRIKE/K,SUPERSCRIPT/K,SUBSCRIPT/K,CAPS/K,SMALLCAPS/K,HIDDEN/K,COLOR=COLOUR/K,HIGHLIGHT/K` | Several at once; switches take 1/0 (or ON/OFF, YES/NO). One undo step. |
-| `SETPARAGRAPH` | `ALIGN/K,LEFT/K,RIGHT/K,FIRST/K,BEFORE/K,AFTER/K,LINESPACING/K,KEEPNEXT/K,KEEPLINES/K,PAGEBREAK/K,OUTLINELEVEL/K` | The selected paragraphs: alignment, indents (FIRST negative: hanging), space before and after, line spacing (`1`, `1.5`, `2` lines; `14pt` at least; `=14pt` exactly), keep with next, keep lines together, page break before (1/0), outline level (0 body text to 9). |
+| `SETPARAGRAPH` | `ALIGN/K,LEFT/K,RIGHT/K,FIRST/K,BEFORE/K,AFTER/K,LINESPACING/K,KEEPNEXT/K,KEEPLINES/K,PAGEBREAK/K,OUTLINELEVEL/K,TABS/K` | The selected paragraphs: alignment, indents (FIRST negative: hanging), space before and after, line spacing (`1`, `1.5`, `2` lines; `14pt` at least; `=14pt` exactly), keep with next, keep lines together, page break before (1/0), outline level (0 body text to 9), tab stops (TABS, below). |
 | `ALIGN` | `MODE/A` | LEFT, CENTER (CENTRE), RIGHT, JUSTIFY or DISTRIBUTE. |
 | `BULLETS`, `NUMBERING` | | Bullets or numbering on or off, as the buttons. |
 | `INDENT`, `OUTDENT` | | The indent a step more or less (a list's level in a list). |
@@ -115,7 +115,15 @@ MUI's own commands are there too: `QUIT`, `HIDE`, `SHOW`, `INFO`, `HELP` (see MU
 | Command | Template | What it does, what it gives |
 |---|---|---|
 | `TOC` | `UPDATE/S` | A table of contents at the caret (a "Contents" title and the headings with their pages); the caret goes after it. UPDATE: the existing one brought up to date wherever it is (RC 5 if there is none). |
-| `HEADER`, `FOOTER` | `TEXT/F,ALIGN/K,FIRSTPAGE/S,SAMEFIRST/S` | The document's header or footer (and every section's own), one paragraph in the Header or Footer style: `%p` the page number, `%n` the number of pages, `%%` a percent sign. ALIGN LEFT (headers' default), CENTER (footers'), RIGHT. FIRSTPAGE: a different first page, left empty; SAMEFIRST: the first page like the others. No text: none. |
+| `HEADER`, `FOOTER` | `TEXT/F,ALIGN/K,TABS/K,FIRSTPAGE/S,SAMEFIRST/S` | The document's header or footer (and every section's own), one paragraph in the Header or Footer style: `%p` the page number, `%n` the number of pages, `%%` a percent sign. ALIGN LEFT (headers' default), CENTER (footers'), RIGHT. FIRSTPAGE: a different first page, left empty; SAMEFIRST: the first page like the others. No text: none. The Header and Footer styles, made as Word's when the document has none, have a centre tab at the middle of the text width and a right tab at its right edge, so `HEADER ALIGN=LEFT 'Title'||'09'x||'09'x||'%p'` puts the page number against the right margin; TABS (below) gives the paragraph other stops instead. |
+
+**Tab stops (TABS=).** A list of stops separated by commas or spaces, each a kind, a position and
+an optional leader: `L` left (the default), `C` centre, `R` right, `D` decimal; the position in whole
+twips (`R9026`) or a length with its unit (`C8cm`, `L2in`, `R450pt`, `12.5mm`); the leader after a slash:
+`/DOT`, `/HYPHEN`, `/LINE` or `/NONE`. For example `SETPARAGRAPH TABS="R16cm/DOT,C8cm,L2in"`. Stops are
+put in order; up to 16; two at one place, or a bar tab (`B`, which Quill doesn't keep), are refused with
+RC 10. `TABS=NONE` (or `TABS=""`) clears them. GETFORMAT gives them back in the same form, in
+`TABS` (twips: `L2880,C4536,R9072/DOT`).
 
 ## Tables
 
@@ -168,7 +176,7 @@ MUI's own commands are there too: `QUIT`, `HIDE`, `SHOW`, `INFO`, `HELP` (see MU
 | `WORDCOUNT` | `VAR/K,STEM/K` | A record: WORDS, CHARACTERS, CHARACTERSNOSPACES, PARAGRAPHS (not empty ones), PAGES. |
 | `GETWORDS`, `GETPAGES` | `VAR/K` | The number of words, of pages. |
 | `CHECKWORD` | `WORD/A,VAR/K,STEM/K` | 1 if the spelling dictionary knows the word, else 0; with STEM, suggestions in it. |
-| `VERSION` | `VAR/K` | `Quill 0.16-test5` (the program's name and version). |
+| `VERSION` | `VAR/K` | `Quill 0.16-test6` (the program's name and version). |
 | `REQUESTERS` | `ON/S,OFF/S` | Requesters shown during commands or not (off at start). |
 | `LASTERROR` | `VAR/K` | The sentence for the last command that gave RC 5 or 10 (`""` after one that worked). |
 | `COMMANDS` | `MENUS/S,VAR/K,STEM/K` | Every command's name: Quill's own, then the menus' and ribbon's (MENUS: only those). |

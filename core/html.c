@@ -1271,7 +1271,7 @@ static void h_close_frame(HR *r)
         Table *tt = &r->d->tables[r->d->ntables - 1];
         int k, all = r->ncolw == tt->ncols;
         for (k = 0; k < r->ncolw && all; k++) if (r->colw[k] <= 0) all = 0;
-        if (all) for (k = 0; k < tt->ncols; k++) tt->grid[k] = r->colw[k];
+        if (all) { for (k = 0; k < tt->ncols; k++) tt->grid[k] = r->colw[k]; tt->pctw = 0; }   /* (widths given: kept) */
         if (r->padl >= 0) tt->marl = r->padl;
         if (r->padr >= 0) tt->marr = r->padr;
         tt->indent = r->tindent; tt->jc = r->tjc;

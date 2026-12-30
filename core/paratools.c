@@ -99,6 +99,7 @@ static int blank_after(Doc *d, u32 i)
   Para *np;
   Pos where;
   pf.sect = 0; pf.pagebreak = 0; pf.colbreak = 0; pf.dropcap = 0; pf.dropmargin = 0;
+  pf_style_break(d, &pf);
   pf.list = 0; pf.level = 0; pf.prev = 0;
   cf.rev = REV_NONE; cf.rid = 0; cf.frev = 0; cf.move = 0; cf.link = 0; cf.bmark = 0;
   if (!(np = para_new(&pf, &cf))) return 0;

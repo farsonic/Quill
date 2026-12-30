@@ -847,10 +847,11 @@ static void story_resume(void)
 static void page_setup(int pa, int land, int m)
 {
   PageSetup *pg;
-  i32 w, h;
+  i32 w, h, oldw;
   story_pause();
   page_cycles();
   pg = page_to_change(0);
+  oldw = pg->width - pg->left - pg->right;
   if (m >= 0) {
     pg->top = pg->bottom = margins[m][0];
     pg->left = pg->right = margins[m][1];
@@ -859,6 +860,7 @@ static void page_setup(int pa, int land, int m)
   else { if (pa < 0) pa = cur_paper; w = papers[pa][0]; h = papers[pa][1]; }
   if (land < 0) land = cur_land;
   if (land) { pg->width = h; pg->height = w; } else { pg->width = w; pg->height = h; }
+  doc_tables_follow(doc, oldw, pg->width - pg->left - pg->right);     /* (issue 15) full-width tables stay full width */
   page_changed();
   story_resume();
 }

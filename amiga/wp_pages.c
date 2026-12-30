@@ -462,6 +462,10 @@ static void setup_done(void)
   /* the page setup (in place) for what was chosen: the caret is now in the section it applies to */
   pg = page_to_change(scope == AP_WHOLE);
   np = *pg;
+  {
+    i32 ow = pg->width - pg->left - pg->right, nw = v[0] - v[4] - v[5];
+    doc_tables_follow(d, ow, nw);         /* (issue 15) full-width tables stay full width */
+  }
   np.width = v[0]; np.height = v[1]; np.top = v[2]; np.bottom = v[3]; np.left = v[4]; np.right = v[5]; np.header = v[6]; np.footer = v[7]; np.gutter = v[8];
   *pg = np;
   if (doc_last_sect(d, caret().para)) d->titlepg = (u8)psnew.first;
