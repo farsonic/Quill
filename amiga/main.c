@@ -3459,7 +3459,14 @@ static void command(ULONG id)
   case ID_GROW: case ID_SHRINK: DoMethod(view, MUIM_Quill_Command, CMD_GROW, id == ID_GROW ? 1 : (ULONG)-1); break;
   case ID_CLEARFMT: DoMethod(view, MUIM_Quill_Command, CMD_CLEARFMT, 0); break;
   case ID_MARKS: DoMethod(view, MUIM_Quill_Command, CMD_MARKS, 0); break;
-  case ID_BRUSH: DoMethod(view, MUIM_Quill_Command, CMD_BRUSH, 0); break;
+  case ID_BRUSH: {
+    /* a double-click on the Format Painter keeps it on (Word); a click within the double-click time of the last */
+    static ULONG s0, m0;
+    ULONG s1, m1;
+    CurrentTime(&s1, &m1);
+    if (s0 | m0 && DoubleClick(s0, m0, s1, m1)) { DoMethod(view, MUIM_Quill_Command, CMD_BRUSH, 2); s0 = m0 = 0; }
+    else { DoMethod(view, MUIM_Quill_Command, CMD_BRUSH, 0); s0 = s1; m0 = m1; }
+    break; }
   case ID_SORT: wp_focus_kept = wp_run(ID_P_SORT, WPV_NONE) == WPR_KEEPFOCUS; break;     /* (WP10: the Sort Text window) */
   case ID_ZOOM100B: set(view, MUIA_Quill_Zoom, 100); break;
   case ID_PAGEWIDTH: set(view, MUIA_Quill_Zoom, 0); break;
@@ -5110,8 +5117,9 @@ static int route(ULONG *idp)
 static ULONG *test_ids; static LONG *test_vals; static UBYTE *test_hasv;
 static int test_n, test_i;
 static LONG test_next, test_wait = 100;
-static int test_from;
+static int test_from, test_all;
 static const char *test_file;
+static ULONG test_ver;                   /* the document's version after the last reset: unchanged, nothing to undo */
 static int test_skip(ULONG id)
 {
   return id == ID_QUIT || id == ID_CLOSE || id == ID_PRINT || id == MUIV_Application_ReturnID_Quit || (id >= 1000 && id < ID_WP_FIRST) ||
@@ -5136,8 +5144,10 @@ static void test_load(const char *path)
     if (!id) continue;
     if (eq) { test_add(id, atol(eq + 3), 1); continue; }
     n = ribbon_list_labels(ribbon_item_of(id), &labels);
-    if (n > 0 && !(ribbon_item_of(id)->flags & F_SPLIT)) for (k = 0; k < n && k < 32; k++) test_add(id, k, 1);
-    else test_add(id, 0, 0);
+    if (n > 0 && !(ribbon_item_of(id)->flags & F_SPLIT)) {
+      /* a list: its first and last entries (CMDALL=1: every one, as its menu items) */
+      for (k = 0; k < n && k < 32; k++) if (test_all || k == 0 || k == n - 1 || k == 31) test_add(id, k, 1);
+    } else test_add(id, 0, 0);
   }
   fclose(f);
   if (qlog) { fprintf(qlog, "test: %d commands from %s, starting at %d\n", test_n, path, test_from); fflush(qlog); }
@@ -5213,7 +5223,7 @@ static void test_reset(void)
   get(view, MUIA_Quill_ViewMode, &vm);
   if (vm != VM_PRINT) { set(view, MUIA_Quill_ViewMode, VM_PRINT); chrome(); }
   if (focus) { focus = 0; chrome(); }
-  while (doc_undo_count(doc, 0) > 0 && n++ < 80) DoMethod(view, MUIM_Quill_Command, CMD_UNDO, 0);
+  if (doc->ver != test_ver) while (doc_undo_count(doc, 0) > 0 && n++ < 80) DoMethod(view, MUIM_Quill_Command, CMD_UNDO, 0);
   {
     /* the caret where the next command wants it: a table's cell for the table tabs, a picture for the picture tab, else a word selected */
     static RibbonCmd cmds[700];
@@ -5228,7 +5238,13 @@ static void test_reset(void)
     if (tab && (!strcmp(tab, "Table Design") || !strcmp(tab, "Table Layout") || !strcmp(tab, "Layout")))
       for (i = 0; i < doc->np; i++) if (in_table(&doc->p[i]->pf)) { ab[0].para = ab[1].para = i; ab[0].off = ab[1].off = 0; break; }
     if (tab && (!strcmp(tab, "Picture Format") || !strcmp(tab, "Shape Format") || !strcmp(tab, "Draw"))) test_object(!strcmp(tab, "Picture Format"), ab);
-    DoMethod(view, MUIM_Quill_Command, CMD_SELECT, (ULONG)ab);
+    {
+      /* (only if it moved: each selection redraws the page) */
+      Pos *c = NULL, *an = NULL;
+      get(view, MUIA_Quill_Caret, &c); get(view, MUIA_Quill_Anchor, &an);
+      if (!c || !an || pos_cmp(*an, ab[0]) || pos_cmp(*c, ab[1])) DoMethod(view, MUIM_Quill_Command, CMD_SELECT, (ULONG)ab);
+    }
+    test_ver = doc->ver;
   }
 }
 /* one command of the list: the windows the last one left logged and closed, the next run */
@@ -5395,6 +5411,7 @@ int main(int argc, char **argv)
     else if (!strncmp(argv[i], "CMDS=", 5)) test_file = argv[i] + 5;                   /* (testing: every command in a file, one after another) */
     else if (!strncmp(argv[i], "CMDWAIT=", 8)) test_wait = atol(argv[i] + 8);
     else if (!strncmp(argv[i], "CMDFROM=", 8)) test_from = (int)atol(argv[i] + 8);
+    else if (!strncmp(argv[i], "CMDALL=", 7)) test_all = atol(argv[i] + 7) != 0;
     else if (!Strnicmp((STRPTR)argv[i], (STRPTR)"PUBSCREEN=", 10)) { strncpy(arg_screen, argv[i] + 10, sizeof arg_screen - 1); arg_screen[sizeof arg_screen - 1] = 0; }
     else if (!start[0]) strncpy(start, argv[i], sizeof start - 1);       /* a document to start with */
   }

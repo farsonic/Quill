@@ -2958,8 +2958,9 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
   case CMD_TOP: d->caret = d->anchor = doc_start(doc); d->scrolly = 0; edited = 0; break;
   case CMD_MARKS: d->marks = !d->marks; edited = 0; relayout(d, obj); d->back_ok = 0; break;   /* (hidden text takes room while marks show: WP9) */
   case CMD_BRUSH:
-    /* the format painter: the formatting at the caret goes to the next text selected (again: off) */
-    d->brush = !d->brush;
+    /* the format painter: the formatting at the caret goes to the next text selected (again: off);
+       arg 2 (a double-click on it, as Word): kept on for each selection until Esc or clicked again */
+    d->brush = m->arg == 2 ? 2 : !d->brush;
     d->brushfmt = has_sel(d) ? *para_fmt_at(doc->p[sel_lo(d).para], sel_lo(d).off) : *para_fmt_before(doc->p[d->caret.para], d->caret.off);
     edited = 0;
     break;
@@ -3895,6 +3896,7 @@ static int key(struct Data *d, Object *obj, struct IntuiMessage *im)
     else insert_text(d, "\t", 1);
     edited = 1; break;
   case 0x45:                                                       /* Esc */
+    if (d->brush) { d->brush = 0; refresh(d, obj, 0); return 1; }   /* (the format painter off) */
     if (has_sel(d)) d->anchor = d->caret;
     else if (doc->edit.kind) { set(obj, MUIA_Quill_EditStory, 0x100); return 1; }    /* done with the story */
     break;
@@ -4174,8 +4176,8 @@ static ULONG handle_event(struct IClass *cl, Object *obj, struct MUIP_HandleEven
       d->ehn.ehn_Events &= ~IDCMP_INTUITICKS;
       DoMethod(_win(obj), MUIM_Window_AddEventHandler, (ULONG)&d->ehn);
       if (d->brush && has_sel(d)) {
-        /* the format painter: the selection gets the formatting copied */
-        d->brush = 0;
+        /* the format painter: the selection gets the formatting copied (kept on after a double-click) */
+        if (d->brush != 2) d->brush = 0;
         caret_hide(d, obj);
         doc_format(d->doc, sel_lo(d), sel_hi(d), CM_ALL, &d->brushfmt);
         refresh(d, obj, 1);

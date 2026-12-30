@@ -883,6 +883,8 @@ static void wp8_state(ULONG *on, const WpCtx *c)
 /* F7 Spelling & Grammar, Shift-F7 Thesaurus (Word's keys) */
 static ULONG wp8_key(UWORD code, UWORD qual, const WpCtx *c)
 {
+  /* (parity) Ctrl-Alt-Space: Read Aloud, as Word */
+  if (code == 0x40 && (qual & IEQUALIFIER_CONTROL) && (qual & (IEQUALIFIER_LALT | IEQUALIFIER_RALT))) return ID_PR_READ;
   if (code != 0x56 || (qual & (IEQUALIFIER_CONTROL | IEQUALIFIER_LALT | IEQUALIFIER_RALT))) return 0;
   return (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) ? ID_PR_THES : ID_PR_SPELLGRAM;
 }

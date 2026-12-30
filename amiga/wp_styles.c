@@ -2017,6 +2017,8 @@ static ULONG wp13_key(UWORD code, UWORD qual, const WpCtx *c)
   static const char digits[11] = "1234567890";
   u16 mods = 0, key;
   int k;
+  /* (parity) Shift-F1: the Style Inspector, as Word */
+  if (c->doc && code == 0x50 && (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) && !(qual & (IEQUALIFIER_CONTROL | IEQUALIFIER_LALT | IEQUALIFIER_RALT))) return ID_SP_INSPECT;
   if (!c->doc || (code & IECODE_UP_PREFIX) || code < 0x01 || code > 0x0A) return 0;
   if (qual & IEQUALIFIER_CONTROL) mods |= 0x200;
   if (qual & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) mods |= 0x400;
