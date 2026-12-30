@@ -568,7 +568,7 @@ int ed_command(Ed *e, unsigned cmd, long arg)
   case CMD_RESOLVE: {
     /* arg: bit 0 accept (else reject), bits 1-2: 0 this change, 1 all, 2 this and on to the next */
     int accept = (int)(m->arg & 1), how = (int)(m->arg >> 1);
-    Pos a, b;
+    Pos a, b, was = e->caret;
     if (how == 1) { a = doc_start(doc); b = doc_end_pos(doc); }
     else if (has_sel(e)) { a = sel_lo(e); b = sel_hi(e); }
     else {
@@ -583,7 +583,7 @@ int ed_command(Ed *e, unsigned cmd, long arg)
       if (r == q->nr && !doc_next_change(doc, e->caret, 1, &a, &b)) { beep = 1; edited = 0; break; }
     }
     if (!doc_resolve(doc, a, b, accept)) { beep = 1; edited = 0; break; }
-    e->caret = e->anchor = pos_clamp(doc, a);
+    e->caret = e->anchor = pos_clamp(doc, how == 1 ? was : a);      /* (all of them: the caret stays where it was, as in Word) */
     if (how == 2 && doc_next_change(doc, e->caret, 1, &a, &b)) { e->anchor = a; e->caret = b; }
     break; }
   case CMD_NEXTCHANGE: {

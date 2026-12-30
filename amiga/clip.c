@@ -3,8 +3,21 @@
 #include <string.h>
 #include <exec/memory.h>
 #include <devices/clipboard.h>
+#include <stdio.h>
 #include <proto/exec.h>
+#include <proto/dos.h>
 #include "quill.h"
+
+extern FILE *qlog;
+/* (DEBUG=) each clipboard step with the time, to find what makes Cut and Copy slow on some systems */
+static void clip_note(const char *what)
+{
+  struct DateStamp ds;
+  if (!qlog) return;
+  DateStamp(&ds);
+  fprintf(qlog, "  clip: %s (t %ld.%02ld)\n", what, (long)((ds.ds_Minute * 3000 + ds.ds_Tick) / 50), (long)((ds.ds_Minute * 3000 + ds.ds_Tick) % 50 * 2));
+  fflush(qlog);
+}
 
 /* one clipboard.device command (CMD_READ, CMD_WRITE, CMD_UPDATE), done synchronously with DoIO:
    1 if it went well. The device moves io_Offset on by itself, so successive reads or writes walk
@@ -25,21 +38,26 @@ int clip_write(const char *s, long len)
   struct MsgPort *mp;
   struct IOClipReq *io;
   int ok = 0;
+  clip_note("write");
   if (!(mp = CreateMsgPort())) return 0;
   if ((io = (struct IOClipReq *)CreateIORequest(mp, sizeof(struct IOClipReq)))) {
     if (!OpenDevice((STRPTR)"clipboard.device", 0, (struct IORequest *)io, 0)) {
       ULONG hdr[5];
+      clip_note("opened");
       UBYTE pad = 0;
       hdr[0] = 0x464F524DUL; hdr[1] = 4 + 8 + len + (len & 1); hdr[2] = 0x46545854UL; hdr[3] = 0x43485253UL; hdr[4] = len;
       io->io_Offset = 0; io->io_Error = 0; io->io_ClipID = 0;
       ok = clip_io(io, CMD_WRITE, hdr, 20) && clip_io(io, CMD_WRITE, (APTR)s, len);
       if (ok && (len & 1)) clip_io(io, CMD_WRITE, &pad, 1);
+      clip_note("written");
       clip_io(io, CMD_UPDATE, 0, 0);
+      clip_note("updated");
       CloseDevice((struct IORequest *)io);
     }
     DeleteIORequest((struct IORequest *)io);
   }
   DeleteMsgPort(mp);
+  clip_note("closed");
   return ok;
 }
 /* the text on clipboard unit 0 if it holds an FTXT form: its first CHRS chunk, malloc()ed and

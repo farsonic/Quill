@@ -90,7 +90,7 @@ nw = w.COUNT
 /* ---- the clipboard */
 'TEXT copy me'
 'SELECTALL'; 'COPY';                      CALL chk 'COPY', rc = 0
-'GOTOEND'; 'TEXT  '; 'PASTE';             CALL chk 'PASTE', rc = 0
+'GOTOEND'; 'TEXT " "'; 'PASTE';             CALL chk 'PASTE', rc = 0
 'GETTEXT ALL';                            CALL chk 'PASTE gave the text', RESULT == 'copy me copy me'
 'SELECT PARAGRAPH 1 CHAR 0 COUNT 5'; 'CUT'; CALL chk 'CUT', rc = 0
 'GETTEXT ALL';                            CALL chk 'CUT took it', RESULT == 'me copy me'
@@ -243,7 +243,7 @@ nw = w.COUNT
 /* ---- fields, bookmarks, links, comments, tracked changes */
 'SELECTALL'; 'DELETE'
 'TEXT Page '; 'INSERTFIELD PAGE';         CALL chk 'INSERTFIELD', rc = 0
-'TEXT  of '; 'INSERTFIELD NUMPAGES'
+'TEXT " of "'; 'INSERTFIELD NUMPAGES'
 'FIELDS STEM fl.';                        CALL chk 'FIELDS', rc = 0 & fl.COUNT = 2 & STRIP(fl.1) == 'PAGE'
 'UPDATEFIELDS ALL';                       CALL chk 'UPDATEFIELDS', rc = 0 & RESULT >= 0
 'FIELDCODES ON';                          CALL chk 'FIELDCODES ON', rc = 0
@@ -263,11 +263,11 @@ nw = w.COUNT
 'COMMENTS STEM cm.';                      CALL chk 'COMMENTS', rc = 0 & cm.COUNT = 1 & cm.1 == 'Reviewer: Check this'
 'TRACKCHANGES ON';                        'DOCINFO STEM di.'
                                           CALL chk 'TRACKCHANGES ON', rc = 0 & di.TRACKING = 1
-'GOTOEND'; 'TEXT  kept'
+'GOTOEND'; 'TEXT " kept"'
 'NEXTCHANGE';                             CALL chk 'NEXTCHANGE', rc = 0 | rc = 5
 'ACCEPTALL';                              CALL chk 'ACCEPTALL', rc = 0
 'GETTEXT';                                CALL chk 'ACCEPTALL kept the text', RIGHT(RESULT, 5) == ' kept'
-'TEXT  gone';                             'REJECTALL'
+'TEXT " gone"';                            'REJECTALL'
                                           CALL chk 'REJECTALL', rc = 0
 'GETTEXT';                                CALL chk 'REJECTALL took the text out', RIGHT(RESULT, 5) == ' kept'
 'TRACKCHANGES OFF';                       'DOCINFO STEM di.'
@@ -281,7 +281,7 @@ CALL CLOSE('csv')
 'MERGEDATA RAM:QuillRexxPeople.csv';      CALL chk 'MERGEDATA', rc = 0 & RESULT = 3
 'MERGEINFO STEM mi.';                     CALL chk 'MERGEINFO', rc = 0 & mi.RECORDS = 3 & mi.COLUMNS = 2 & mi.NAMES == 'Name,Town'
 'TEXT Dear '; 'MERGEFIELD Name';          CALL chk 'MERGEFIELD', rc = 0
-'TEXT  of '; 'MERGEFIELD Town'
+'TEXT " of "'; 'MERGEFIELD Town'
 'MAILMERGE RAM:QuillRexxMerged.docx';     CALL chk 'MAILMERGE to a document', rc = 0 & RESULT = 3
 'MAILMERGE RAM:QuillRexxMerged.pdf FROM 2 TO 3'; CALL chk 'MAILMERGE to a PDF', rc = 0 & RESULT = 2 & EXISTS('RAM:QuillRexxMerged.pdf')
 'MAILMERGE RAM:x.docx FROM 5';            CALL chk 'MAILMERGE no such records: RC 10', rc = 10
@@ -294,7 +294,7 @@ CALL CLOSE('csv')
 'SAVEAS RAM:QuillRexxA.docx';             CALL chk 'SAVEAS', rc = 0 & EXISTS('RAM:QuillRexxA.docx')
 'GETFILENAME';                            CALL chk 'SAVEAS names the document', RESULT == 'RAM:QuillRexxA.docx'
 'MODIFIED';                               CALL chk 'SAVEAS leaves it unchanged', RESULT = 0
-'TEXT  More.'; 'SAVE';                    CALL chk 'SAVE', rc = 0
+'TEXT " More."'; 'SAVE';                    CALL chk 'SAVE', rc = 0
 'SAVEAS RAM:QuillRexxB FORMAT odt';       CALL chk 'SAVEAS FORMAT', rc = 0 & EXISTS('RAM:QuillRexxB.odt')
 fmts = 'rtf html md txt'
 DO i = 1 TO WORDS(fmts)

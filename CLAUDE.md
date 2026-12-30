@@ -29,7 +29,7 @@ Native tests (needs only a C compiler; this is what CI runs, and it must stay gr
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
        core/*.c tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest && /tmp/quill_coretest | tail -3
 
-Expected: `3617 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
+Expected: `3619 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
 `tests/data/` and `fonts/`).
 
 Amiga binary: `./build.sh` runs the native tests, then builds `Quill` with vbcc (about 10 minutes).

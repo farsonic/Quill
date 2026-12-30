@@ -16,7 +16,7 @@ from the command tables).
 - **Arguments** follow AmigaDOS ReadArgs templates, as Shell commands do: `/A` must be given, `/K`
   needs its keyword (`FROM=2` or `FROM 2`), `/S` is a switch, `/N` a number, `/F` takes the rest of the
   line, `/M` several values. Keywords may be in any case. Put text with spaces in "double quotes"
-  (`*"` inside them is a quote, `*N` a new line, `*E` an escape) or give it last to an `/F` argument.
+  (`*"` inside them is a quote, `*N` a new line, `*E` an escape) or give it last to an `/F` argument (spaces at its start are dropped unless it is quoted).
 - **Text** is Latin-1, as ARexx's strings are; Quill converts to and from its UTF-8 documents.
 - **Positions:** paragraphs are counted from 1, characters within a paragraph from 0. A picture, a
   note's number or a field's mark counts as one character; fields' hidden marks are not counted.

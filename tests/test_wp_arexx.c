@@ -406,7 +406,10 @@ static void field_commands(void)
   ok("arexx TRACKCHANGES", rx_ok("TRACKCHANGES ON") && th.track && rx_ok("TRACKCHANGES ON") && th.track);
   ok("arexx tracked typing", rx_ok("GOTOEND") && rx_ok("TEXT  new") && rx_ok("NEXTCHANGE"));
   ok("arexx REJECTALL", rx_ok("REJECTALL") && !strstr(d->p[0]->t, " new"));
-  ok("arexx tracked, ACCEPTALL", rx_ok("GOTOEND") && rx_ok("TEXT \" kept\"") && rx_ok("ACCEPTALL") && strstr(d->p[0]->t, " kept") && rx_ok("TRACKCHANGES OFF") && !th.track);
+  ok("arexx tracked, ACCEPTALL", rx_ok("GOTOEND") && rx_ok("TEXT \" kept\"") && rx_ok("ACCEPTALL") && strstr(d->p[0]->t, " kept"));
+  /* (found on Copperline: Accept All took the caret to the document's start) */
+  ok("arexx ACCEPTALL leaves the caret where it was", rx_ok("GETTEXT") && res.data && strstr(res.data, " kept") && rx_ok("TRACKCHANGES OFF") && !th.track);
+  ok("arexx text that starts with a space: quoted", rx_ok("TEXT \" x\"") && rx_ok("GETTEXT") && res.data && strlen(res.data) > 7 && !strcmp(res.data + strlen(res.data) - 7, " kept x"));
 }
 
 static void merge_commands(void)
