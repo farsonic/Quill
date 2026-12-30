@@ -172,6 +172,12 @@ build, finish the package as its entry in the gap document describes, test, merg
 - vbcc: `memchr` misses bytes above 0x7F passed as an int (use a loop or a `(char)` cast); inline
   `floor`/`ceil` with an FPU go through 32-bit integers; `%.*s` with precision 0 prints everything; -O2 has
   produced invalid `lea dN,aN` instructions (rewrite the loop). The full vbcc build now takes about 10 minutes.
+- vbcc -O2 also read `tab->groups` and `tab->n` wrongly through a `const Tab *` kept across the ribbon's
+  caption loop in `draw_all` (groups 0x6, n 2076 while `tabs[d->tab].groups` was right), so every group
+  caption was drawn from low memory: garbage under each group, the same in every language. First seen on
+  AmigaOS 3.1.4 with MUI 3.8 under Copperline (2026-12-30; it was there before too, unnoticed on AROS).
+  Fixed by indexing `tabs[t]` each time. When an Amiga screen shows garbage where a static string belongs,
+  log the pointers with `DEBUG=` before suspecting the font or the drawing call.
 - Quill is built without FPU code: doubles go through mathieeedoubbas.library (opened in
   amiga/wp_chartkeep.c). AROS's version compares large negative doubles wrongly.
 - Private code points used as marks in the text: fields U+104000–U+10BFFF, equations U+10C000+, plus the older

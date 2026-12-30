@@ -1445,13 +1445,24 @@ static void draw_tabs(struct RData *d, Object *obj)
     if (b->x1 - b->x0 > 30) theme_text(rp, theme_font(), b->x0 + 20, cy - fh() / 2, "Tell me", tpen(T_DIM));
   }
 }
+/* how many of s's letters fit in maxw pixels in rp's font, and their width. The group captions used
+   TextFit, and on AmigaOS 3.1.4 with MUI 3.8 (Copperline, 68040) they came out as garbage: the
+   bytes of Quill's own code (BSR/JSR opcodes), the same in every language, while the same names drawn
+   by theme_text (a collapsed group's button) were right. TextLength alone gives the same answer */
+static ULONG label_fit(struct RastPort *rp, const char *s, LONG maxw, LONG *w)
+{
+  ULONG n = (ULONG)strlen(s);
+  LONG tw = n ? TextLength(rp, (STRPTR)s, n) : 0;
+  while (n > 0 && tw > maxw) { n--; tw = n ? TextLength(rp, (STRPTR)s, n) : 0; }
+  *w = tw;
+  return n;
+}
 /* the whole ribbon, laid out afresh: tabs, items, then each group's caption and the line after it */
 static void draw_all(struct RData *d, Object *obj)
 {
   struct RastPort *rp = _rp(obj);
   LONG y0 = _mtop(obj) + tabh() + 2;
-  int g, k;
-  const Tab *tab;
+  int g, k, t;
   layout_ribbon(d, obj);
   draw_tabs(d, obj);
   if (d->mini) {                                 /* (WP26) collapsed: the strip alone, and its line */
@@ -1462,18 +1473,22 @@ static void draw_all(struct RData *d, Object *obj)
   theme_fill(rp, _mleft(obj), y0, _mright(obj), _mbottom(obj), tpen(T_RIBBON));
   SetAPen(rp, tpen(T_BORDER));
   Move(rp, _mleft(obj), _mbottom(obj)); Draw(rp, _mright(obj), _mbottom(obj));
-  tab = &tabs[d->tab];
-  if (!tab->groups) return;
+  /* tabs[t] indexed each time, not through a const Tab * kept across the loop: vbcc -O2 (0.9h, 68040)
+     read that pointer's groups and n from the wrong place (groups 0x6, n 2076, seen in a DEBUG= trace
+     on AmigaOS 3.1.4 with MUI 3.8), so every caption was drawn from low memory: the garbage under the
+     groups. A collapsed group's button, which indexes tabs[d->tab] the same way as here, was right */
+  t = d->tab;
+  if (!tabs[t].groups) return;
   for (k = 0; k < d->nitem; k++) draw_item(d, obj, k);
-  for (g = 0; g < d->ngroup && g < tab->n; g++) {
+  for (g = 0; g < d->ngroup && g < tabs[t].n; g++) {
     RBox *b = &d->group[g];
-    const char *name = tr(tab->groups[g].name);
-    struct TextExtent te;
+    const char *name = tr(tabs[t].groups[g].name);
+    LONG tw;
     ULONG fit;
     SetFont(rp, theme_font());
-    fit = TextFit(rp, (STRPTR)name, (ULONG)strlen(name), &te, NULL, 1, (ULONG)(b->x1 - b->x0 - 3 > 0 ? b->x1 - b->x0 - 3 : 0), 100);
+    fit = label_fit(rp, name, b->x1 - b->x0 - 3, &tw);
     SetAPen(rp, tpen(T_GROUPLABEL)); SetDrMd(rp, JAM1);
-    Move(rp, b->x0 + (b->x1 - b->x0 + 1 - te.te_Width) / 2, y0 + bodyh() + theme_font()->tf_Baseline);
+    Move(rp, b->x0 + (b->x1 - b->x0 + 1 - tw) / 2, y0 + bodyh() + theme_font()->tf_Baseline);
     Text(rp, (STRPTR)name, fit);
     SetAPen(rp, tpen(T_BORDER));
     Move(rp, b->x1, y0 + 6); Draw(rp, b->x1, _mbottom(obj) - 5);
