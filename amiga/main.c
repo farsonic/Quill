@@ -1696,7 +1696,7 @@ static void obj_set(const Image *m) { DoMethod(view, MUIM_Quill_Command, CMD_OBJ
 #define OBJ_LINES 6
 enum { OP_SIZE, OP_POSITION, OP_WRAP, OP_ALT, OP_TEXT };
 static Object *objwin, *objreg, *ob_h, *ob_w, *ob_lock, *ob_rot, *ob_fliph, *ob_flipv, *ob_crop[4], *ob_ha, *ob_hx, *ob_hr, *ob_va, *ob_vy, *ob_vr,
-              *ob_wrap, *ob_dist[4], *ob_alt, *ob_text[OBJ_LINES];
+              *ob_wrap, *ob_dist[4], *ob_alt, *ob_text[OBJ_LINES], *ob_side, *ob_title;
 static int objk = -1;
 static char ob_hs[24], ob_ws[24];        /* the size as the window showed it */
 /* a crop in 1000ths of a per cent (as .docx keeps it) as "12.5", and back: parse_pct, which
@@ -1718,7 +1718,7 @@ static i32 parse_pct(Object *o)
    MUI's tabbed pages). The object's index is remembered so OK can check it is still the one selected */
 static void open_object(int page)
 {
-  static const char *titles[6], *halign[5], *hrel[4], *valign[5], *vrel[4], *wrapk[7];
+  static const char *titles[6], *halign[5], *hrel[4], *valign[5], *vrel[4], *wrapk[7], *wraps_side[5];
   Image *im;
   char b[200];
   int i, k = sel_obj();
@@ -1734,6 +1734,7 @@ static void open_object(int page)
     vrel[0] = tr("Paragraph"); vrel[1] = tr("Page"); vrel[2] = tr("Margin"); vrel[3] = NULL;
     wrapk[0] = tr("In Line with Text"); wrapk[1] = tr("Square"); wrapk[2] = tr("Tight"); wrapk[3] = tr("Top and Bottom");
     wrapk[4] = tr("Behind Text"); wrapk[5] = tr("In Front of Text"); wrapk[6] = NULL;
+    wraps_side[0] = tr("Both sides"); wraps_side[1] = tr("Left only"); wraps_side[2] = tr("Right only"); wraps_side[3] = tr("Largest only"); wraps_side[4] = NULL;
     c = objreg = RegisterGroup(titles), MUIA_CycleChain, 1,
       /* size, turning, crop */
       Child, VGroup,
@@ -1776,6 +1777,9 @@ static void open_object(int page)
         Child, QTitle(tr("Wrapping style")), Child, HGroup, QFRAME,
           Child, ob_wrap = CycleObject, MUIA_Cycle_Entries, (ULONG)wrapk, MUIA_CycleChain, 1, End,
         End,
+        Child, QTitle(tr("Wrap text")), Child, HGroup, QFRAME,     /* (parity: wp:wrapText) */
+          Child, ob_side = CycleObject, MUIA_Cycle_Entries, (ULONG)wraps_side, MUIA_CycleChain, 1, End,
+        End,
         Child, QTitle(tr("Distance from text")), Child, ColGroup(4), QFRAME,
           Child, Label2(tr("Top")), Child, ob_dist[0] = StringObject, StringFrame, MUIA_String_MaxLen, 16, MUIA_CycleChain, 1, End,
           Child, Label2(tr("Left")), Child, ob_dist[2] = StringObject, StringFrame, MUIA_String_MaxLen, 16, MUIA_CycleChain, 1, End,
@@ -1788,6 +1792,7 @@ static void open_object(int page)
       Child, VGroup,
         Child, LLabel(tr("A description of the picture or shape for people who can't see it:")),
         Child, ob_alt = StringObject, StringFrame, MUIA_String_MaxLen, 158, MUIA_CycleChain, 1, End,
+        Child, HGroup, Child, Label2(tr("Title:")), Child, ob_title = StringObject, StringFrame, MUIA_String_MaxLen, 79, MUIA_CycleChain, 1, End, End,   /* (parity: wp:docPr title) */
         Child, VSpace(0),
       End,
       /* text */
@@ -1820,6 +1825,8 @@ static void open_object(int page)
   set(ob_vy, MUIA_String_Contents, (ULONG)b);
   set(ob_vr, MUIA_Cycle_Active, im->vrel == POS_PAGE ? 1 : im->vrel == POS_MARGIN ? 2 : 0);
   set(ob_wrap, MUIA_Cycle_Active, im->wrap);
+  set(ob_side, MUIA_Cycle_Active, im->wrapside & 3);
+  utf8_to_latin1(im->title, strlen(im->title), b, sizeof b); set(ob_title, MUIA_String_Contents, (ULONG)b);
   tab_text(im->dt, b); set(ob_dist[0], MUIA_String_Contents, (ULONG)b);
   tab_text(im->db, b); set(ob_dist[1], MUIA_String_Contents, (ULONG)b);
   tab_text(im->dl, b); set(ob_dist[2], MUIA_String_Contents, (ULONG)b);
@@ -1924,6 +1931,8 @@ static void object_done(void)
     m.data = doc->images[k].data;
   }
   m.wrap = (u8)v;
+  get(ob_side, MUIA_Cycle_Active, &v); m.wrapside = (u8)(v & 3);
+  get(ob_title, MUIA_String_Contents, &s); latin1_utf8(s ? s : "", m.title, sizeof m.title);
   m.dt = str_slen(ob_dist[0]); m.db = str_slen(ob_dist[1]); m.dl = str_slen(ob_dist[2]); m.dr = str_slen(ob_dist[3]);
   get(ob_alt, MUIA_String_Contents, &s);
   latin1_utf8(s ? s : "", m.alt, sizeof m.alt);

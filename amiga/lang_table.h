@@ -4268,6 +4268,11 @@
   { { "Zoom for documents opened (%; 0: the window's):", "Zoom f\374r ge\366ffnete Dokumente (%; 0: wie das Fenster):", "Zoom des documents ouverts (% ; 0 : celui de la fen\352tre) :", "Zoom de los documentos abiertos (%; 0: el de la ventana):", "Zoom dei documenti aperti (%; 0: quello della finestra):" } },
   { { "Show this number of Recent Documents:", "Diese Anzahl zuletzt verwendeter Dokumente anzeigen:", "Afficher ce nombre de documents r\351cents :", "Mostrar este n\372mero de documentos recientes:", "Mostra questo numero di documenti recenti:" } },
   { { "Default personal templates location:", "Standardspeicherort f\374r pers\366nliche Vorlagen:", "Emplacement par d\351faut des mod\350les personnels :", "Ubicaci\363n predeterminada de plantillas personales:", "Percorso predefinito modelli personali:" } },
+  { { "Wrap text", "Zeilenumbruch", "Renvoyer le texte \340 la ligne", "Ajustar texto", "Disposizione testo" } },
+  { { "Both sides", "Beide Seiten", "Des deux c\364t\351s", "Ambos lados", "Su entrambi i lati" } },
+  { { "Left only", "Nur links", "\300 gauche uniquement", "Solo a la izquierda", "Solo a sinistra" } },
+  { { "Right only", "Nur rechts", "\300 droite uniquement", "Solo a la derecha", "Solo a destra" } },
+  { { "Largest only", "Nur gr\366\337te Seite", "C\364t\351 le plus large uniquement", "Solo el lado m\341s ancho", "Solo sul lato pi\371 ampio" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },

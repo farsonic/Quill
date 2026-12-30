@@ -1798,8 +1798,18 @@ static void parse_drawing(Xml *x, PCtx *pc, const CharFmt *f)
     else if (wp20_drawing_elem(x)) ;                 /* WP20: (notes the name and size; never takes the element) */
     else if (!strcmp(n, "extent") && !cx) { attr_num(x, "cx", &cx); attr_num(x, "cy", &cy); }
     else if (!strcmp(n, "wrapPolygon")) { parse_polygon(x, im); continue; }
-    else if (!strncmp(n, "wrap", 4) && !wrapname[0] && strlen(n) < sizeof wrapname) strcpy(wrapname, n);
-    else if (!strcmp(n, "docPr")) { const char *d = xml_attr(x, "descr"); if (d) { strncpy(im->alt, d, sizeof im->alt - 1); im->alt[sizeof im->alt - 1] = 0; } objfx_read_docpr(x, im); }
+    else if (!strncmp(n, "wrap", 4) && !wrapname[0] && strlen(n) < sizeof wrapname) {
+      const char *wt = xml_attr(x, "wrapText");     /* (parity: the sides text wraps on) */
+      strcpy(wrapname, n);
+      im->wrapside = (u8)(!wt ? WS_BOTH : !strcmp(wt, "left") ? WS_LEFT : !strcmp(wt, "right") ? WS_RIGHT : !strcmp(wt, "largest") ? WS_LARGEST : WS_BOTH);
+      im->wrapthrough = (u8)!strcmp(n, "wrapThrough");
+    }
+    else if (!strcmp(n, "docPr")) {
+      const char *d = xml_attr(x, "descr"), *t = xml_attr(x, "title");
+      if (d) { strncpy(im->alt, d, sizeof im->alt - 1); im->alt[sizeof im->alt - 1] = 0; }
+      if (t) { strncpy(im->title, t, sizeof im->title - 1); im->title[sizeof im->title - 1] = 0; }   /* (parity: alt text's title) */
+      objfx_read_docpr(x, im);
+    }
     else if (read_graphic_ref(x, c, im)) continue;     /* (WP15a) a chart or SmartArt */
     else if (!strcmp(n, "decorative")) { const char *v = xml_attr(x, "val"); im->decorative = (u8)(!v || *v == '1' || *v == 't'); }   /* (WP24) */
     else dshape_elem(x, pc, &s);
@@ -4926,6 +4936,7 @@ static void w_obj(Buf *o, Doc *d, const Image *im, int child, long offx, long of
 static void w_picture(Buf *o, Doc *d, const char *rpr, size_t rl, int k)
 {
   static const char *const hrels[4] = { "column", "page", "margin", "column" }, *const vrels[4] = { "paragraph", "page", "margin", "paragraph" };
+  static const char *const wrapsides[4] = { "bothSides", "left", "right", "largest" };
   static const char *const haligns[4] = { "", "left", "center", "right" }, *const valigns[4] = { "", "top", "center", "bottom" };
   const Image *im = &d->images[k];
   long cx = (long)im->cx * 635, cy = (long)im->cy * 635;
@@ -4948,14 +4959,14 @@ static void w_picture(Buf *o, Doc *d, const char *rpr, size_t rl, int k)
   buf_printf(o, "<wp:extent cx=\"%ld\" cy=\"%ld\"/><wp:effectExtent l=\"0\" t=\"0\" r=\"0\" b=\"0\"/>", cx, cy);
   if (fl) {
     switch (im->wrap) {
-    case WRAP_SQUARE: buf_adds(o, "<wp:wrapSquare wrapText=\"bothSides\"/>"); break;
+    case WRAP_SQUARE: buf_printf(o, "<wp:wrapSquare wrapText=\"%s\"/>", wrapsides[im->wrapside & 3]); break;
     case WRAP_TIGHT:
-      buf_adds(o, "<wp:wrapTight wrapText=\"bothSides\"><wp:wrapPolygon edited=\"0\">");
+      buf_printf(o, "<wp:%s wrapText=\"%s\"><wp:wrapPolygon edited=\"0\">", im->wrapthrough ? "wrapThrough" : "wrapTight", wrapsides[im->wrapside & 3]);
       if (im->npoly >= 3) {
         for (i = 0; i <= im->npoly; i++)
           buf_printf(o, "<wp:%s x=\"%ld\" y=\"%ld\"/>", i ? "lineTo" : "start", (long)im->poly[2 * (i % im->npoly)], (long)im->poly[2 * (i % im->npoly) + 1]);
       } else buf_adds(o, "<wp:start x=\"0\" y=\"0\"/><wp:lineTo x=\"0\" y=\"21600\"/><wp:lineTo x=\"21600\" y=\"21600\"/><wp:lineTo x=\"21600\" y=\"0\"/><wp:lineTo x=\"0\" y=\"0\"/>");
-      buf_adds(o, "</wp:wrapPolygon></wp:wrapTight>");
+      buf_adds(o, im->wrapthrough ? "</wp:wrapPolygon></wp:wrapThrough>" : "</wp:wrapPolygon></wp:wrapTight>");
       break;
     case WRAP_TOPBOTTOM: buf_adds(o, "<wp:wrapTopAndBottom/>"); break;
     default: buf_adds(o, "<wp:wrapNone/>");
@@ -4969,6 +4980,7 @@ static void w_picture(Buf *o, Doc *d, const char *rpr, size_t rl, int k)
                     (unsigned long)id);
   }
   if (im->alt[0]) { buf_adds(o, " descr=\""); xml_escape(o, im->alt, strlen(im->alt)); buf_adds(o, "\""); }
+  if (im->title[0]) { buf_adds(o, " title=\""); xml_escape(o, im->title, strlen(im->title)); buf_adds(o, "\""); }   /* (parity) */
   buf_adds(o, im->decorative ? "><a:extLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:ext uri=\"{C183D7F6-B498-43B3-948B-1728B52AA6E4}\">"   /* (WP24: decorative) */
               "<adec:decorative xmlns:adec=\"http://schemas.microsoft.com/office/drawing/2017/decorative\" val=\"1\"/></a:ext></a:extLst></wp:docPr>" : "/>");
   buf_adds(o, "<wp:cNvGraphicFramePr/><a:graphic xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\">");

@@ -123,4 +123,9 @@ W = [
 ("Zoom for documents opened (%; 0: the window's):", "Zoom für geöffnete Dokumente (%; 0: wie das Fenster):", "Zoom des documents ouverts (% ; 0 : celui de la fenêtre) :", "Zoom de los documentos abiertos (%; 0: el de la ventana):", "Zoom dei documenti aperti (%; 0: quello della finestra):"),
 ("Show this number of Recent Documents:", "Diese Anzahl zuletzt verwendeter Dokumente anzeigen:", "Afficher ce nombre de documents récents :", "Mostrar este número de documentos recientes:", "Mostra questo numero di documenti recenti:"),
 ("Default personal templates location:", "Standardspeicherort für persönliche Vorlagen:", "Emplacement par défaut des modèles personnels :", "Ubicación predeterminada de plantillas personales:", "Percorso predefinito modelli personali:"),
+("Wrap text", "Zeilenumbruch", "Renvoyer le texte à la ligne", "Ajustar texto", "Disposizione testo"),
+("Both sides", "Beide Seiten", "Des deux côtés", "Ambos lados", "Su entrambi i lati"),
+("Left only", "Nur links", "À gauche uniquement", "Solo a la izquierda", "Solo a sinistra"),
+("Right only", "Nur rechts", "À droite uniquement", "Solo a la derecha", "Solo a destra"),
+("Largest only", "Nur größte Seite", "Côté le plus large uniquement", "Solo el lado más ancho", "Solo sul lato più ampio"),
 ]

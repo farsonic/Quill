@@ -491,7 +491,7 @@ static void shape_line(i32 y, i32 est, i32 left, i32 right, i32 *start, i32 *roo
   int tries;
   *gap = 0; *start = left; *room = right - left;
   for (tries = 0; tries < 8; tries++) {
-    i32 segs[16][2], ns = 1, k, best = -1, py = sh_y0 + y + *gap, below = 0x3FFFFFFF;
+    i32 segs[16][2], ns = 1, k, best = -1, py = sh_y0 + y + *gap, below = 0x3FFFFFFF, full0 = left, full1 = right;
     u32 i;
     int blocked = 0;
     segs[0][0] = left; segs[0][1] = right;
@@ -524,6 +524,12 @@ static void shape_line(i32 y, i32 est, i32 left, i32 right, i32 *start, i32 *roo
         for (j = 0; j < n; j++) { xy[2 * j] += f->x; xy[2 * j + 1] += f->y; }
         if (n < 3 || !band_span(xy, n, py - im->dt, py + est + im->db, &a, &c)) continue;
         x0 = a - im->dl - sh_x0; x1 = c + im->dr - sh_x0;
+      }
+      if (im->wrapside != WS_BOTH) {
+        /* (parity, wp:wrapText) text on one side only: the other side is taken out too */
+        int side = im->wrapside;
+        if (side == WS_LARGEST) side = x0 - full0 >= full1 - x1 ? WS_LEFT : WS_RIGHT;
+        if (side == WS_LEFT) x1 = 0x3FFFFFFF; else x0 = -0x3FFFFFFF;
       }
       /* take x0..x1 out of every segment */
       for (k = 0; k < ns; k++) {

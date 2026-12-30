@@ -530,7 +530,13 @@ typedef struct DocImage {
   /* WP19: */
   u8 warp;                  /* WordArt's Transform: the text bent (core/wordart.h's table of a:prstTxWarp names), 0 none */
   struct SigLine *sig;      /* a signature line's setup (core/wordart.h), its picture Quill's drawing of it; NULL for others */
+  /* (parity 2026-12) the sides text wraps on (square, tight: wp:wrapText): WS_BOTH, text on its left
+     only, its right only, or the side with more room; wrap through (wp:wrapThrough, laid out as tight);
+     its alt text's title (wp:docPr title) */
+  u8 wrapside, wrapthrough;
+  char title[80];
 } Image;
+enum { WS_BOTH, WS_LEFT, WS_RIGHT, WS_LARGEST };
 /* an object copied (dst a new entry): its text, objects and outline copied; its picture shared (it
    stays with the entry that brought it), or with own, copied too. 0 if out of memory (dst then holds
    nothing to free) */
