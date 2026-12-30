@@ -53,6 +53,8 @@ Quill 0.16-test4 is a native word processor for AmigaOS with a MUI interface. It
 - **Fonts embedded in a document** (Word's Save fonts in the file) are used while it is open and kept when it is saved; the font table, latent styles and the settings Quill doesn't use (proof state, drawing grid, document variables...) are kept too.
 - **Tables in headers and footers** are tables (laid out in their cells, with fills and lines), not just their text.
 - **Paragraph marks inserted or deleted** while tracking changes are kept, listed and accepted or rejected (joining the paragraphs).
+- **Paragraph marks' own formatting** (and a tracked change to it) is kept through a save and accepted or rejected with the rest.
+- **Parts other programs leave for Word to import** (`altChunk`: HTML, RTF, text or a whole Word document inside a .docx, as web applications write them) are read and put in where they stand; Word 2010's and 2013's own settings are kept.
 - **Restrict Editing's exceptions** in headers, footers and around table rows are kept.
 - **Pictures, shapes and text boxes in Word 97-2003 files** (.doc), in the text and floating, are read, with pictures' cropping and borders; so are comments' dates and numbering that restarts or changes a level part way (in .docx files too: Word's numbering instances and level overrides).
 - **Speed and memory:** see docs/performance.md; laying out, typing, Cut and Redo on long documents, saving .docx and PDF export take much less time, and a long document takes about a quarter of the memory it did.

@@ -8,6 +8,7 @@
 #include "../core/image.h"
 #include "../core/ink.h"
 #include "../core/wordart.h"
+#include "../core/fmtio.h"
 #include "../core/layout.h"
 #include "../core/charfx.h"
 #include "../core/raster.h"
@@ -781,7 +782,8 @@ static void settings_kept(void)
     "<w:evenAndOddHeaders/><w:drawingGridHorizontalSpacing w:val=\"110\"/><w:characterSpacingControl w:val=\"doNotCompress\"/>"
     "<w:docVars><w:docVar w:name=\"Client\" w:val=\"Example Ltd\"/></w:docVars><w:rsids><w:rsidRoot w:val=\"00A1B2C3\"/><w:rsid w:val=\"00A1B2C3\"/></w:rsids><w:attachedSchema w:val=\"x\"/>"
     "<w:themeFontLang w:val=\"en-GB\"/><w:shapeDefaults><o:shapedefaults xmlns:o=\"urn:schemas-microsoft-com:office:office\" v:ext=\"edit\" spidmax=\"1027\"/></w:shapeDefaults>"
-    "<w:decimalSymbol w:val=\",\"/><w:listSeparator w:val=\";\"/><w:docVars><x15:odd xmlns:y=\"urn:y\"/></w:docVars></w:settings>";
+    "<w:decimalSymbol w:val=\",\"/><w:listSeparator w:val=\";\"/><w:docVars><x15:odd xmlns:y=\"urn:y\"/></w:docVars>"
+    "<w14:docId w14:val=\"1A2B3C4D\"/><w15:chartTrackingRefBased/><w15:docId w15:val=\"{01234567-89AB-CDEF-0123-456789ABCDEF}\"/></w:settings>";
   ZipWriter z;
   Doc *d = NULL;
   char err[100];
@@ -837,6 +839,8 @@ static void settings_kept(void)
      && strstr(st, "<w:rsidRoot") && strstr(st, "<w:themeFontLang w:val=\"en-GB\"/>") && strstr(st, "<w:listSeparator w:val=\";\"/>")
      && strstr(st, "<w:drawingGridHorizontalSpacing") && strstr(st, "<w:evenAndOddHeaders/>") && strstr(st, "<w:characterSpacingControl"));
   ok("settings kept: the prefixes declared", st && strstr(st, "<o:shapedefaults") && strstr(st, "xmlns:o=") && strstr(st, "xmlns:v="));
+  ok("settings kept: Word 2010's and 2013's, at the end, their namespaces declared and ignorable", d && d->setext && st && strstr(st, "<w14:docId w14:val=\"1A2B3C4D\"/><w15:chartTrackingRefBased/><w15:docId")
+     && strstr(st, "</w15:docId>") == NULL && strstr(st, "w15:val=\"{01234567-89AB-CDEF-0123-456789ABCDEF}\"/></w:settings>") && strstr(st, "xmlns:w14=") && strstr(st, "mc:Ignorable=\"w14 w15\""));
   free(st); free(data);
   if (d) doc_free(d);
 }
@@ -1145,6 +1149,47 @@ static void mark_rprchange(void)
   free(xml);
   if (e) doc_free(e);
   doc_free(d);
+}
+/* (arexx branch) w:altChunk: parts another program left for Word to import (HTML, RTF, text, .docx) */
+static void alt_chunks(void)
+{
+  static const char doc[] = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" "
+    "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"><w:body>"
+    "<w:p><w:r><w:t>before</w:t></w:r></w:p><w:altChunk r:id=\"rIdA\"/><w:p><w:r><w:t>middle</w:t></w:r></w:p><w:altChunk r:id=\"rIdB\"/>"
+    "<w:altChunk r:id=\"rIdC\"/><w:altChunk r:id=\"rIdX\"/><w:p><w:r><w:t>after</w:t></w:r></w:p></w:body></w:document>";
+  static const char rels[] = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+    "<Relationship Id=\"rIdA\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk\" Target=\"a.html\"/>"
+    "<Relationship Id=\"rIdB\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk\" Target=\"b.rtf\"/>"
+    "<Relationship Id=\"rIdC\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk\" Target=\"c.txt\"/>"
+    "<Relationship Id=\"rIdX\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk\" Target=\"missing.html\"/></Relationships>";
+  static const char html[] = "<html><body><h1>Chunk heading</h1><p>Some <b>bold</b> words.</p></body></html>";
+  static const char rtf[] = "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0\\fs24 RTF {\\i italic} text\\par}";
+  static const char txt[] = "plain one\nplain two\n";
+  ZipWriter z;
+  Doc *d = NULL, *e;
+  char err[100];
+  unsigned lost = 0, l2 = 0;
+  u32 i;
+  int ib = -1;
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", doc, sizeof doc - 1);
+  zip_add(&z, "word/_rels/document.xml.rels", rels, sizeof rels - 1);
+  zip_add(&z, "word/a.html", html, sizeof html - 1);
+  zip_add(&z, "word/b.rtf", rtf, sizeof rtf - 1);
+  zip_add(&z, "word/c.txt", txt, sizeof txt - 1);
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z);
+  for (i = 0; d && i < d->np; i++) if (d->p[i]->len >= 4 && !memcmp(d->p[i]->t, "Some", 4)) ib = (int)i;
+  ok("altChunk: HTML put in where it stood", d && d->np >= 8 && d->p[0]->len == 6 && d->p[1]->len == 13 && !memcmp(d->p[1]->t, "Chunk heading", 13)
+     && fmt_heading_level(d, d->p[1]->pf.style) == 1 && ib == 2 && para_fmt_at(d->p[2], 5)->flags & CF_BOLD && !memcmp(d->p[3]->t, "middle", 6));
+  ok("altChunk: RTF and text", d && d->np >= 8 && !memcmp(d->p[4]->t, "RTF italic text", 15) && para_fmt_at(d->p[4], 4)->flags & CF_ITALIC
+     && !memcmp(d->p[5]->t, "plain one", 9) && !memcmp(d->p[6]->t, "plain two", 9));
+  ok("altChunk: one it can't read is said to be lost", d && (lost & LOST_CHUNKS) && !memcmp(d->p[d->np - 1]->t, "after", 5));
+  e = d ? docx_again(d, &l2) : NULL;
+  ok("altChunk: saved as the document's own text", e && e->np == d->np && !memcmp(e->p[1]->t, "Chunk heading", 13) && !(l2 & LOST_CHUNKS));
+  ok("altChunk: not undoable (part of opening it)", d && !doc_can_undo(d));
+  if (e) doc_free(e);
+  if (d) doc_free(d);
 }
 /* (optimisation 2026-12-30) the interface's translations as amiga/lang.c is built with them: the
    hashes sorted and different, each language inflating to one string a row, the words found by hash */
@@ -1484,6 +1529,7 @@ void test_wp_parity2(void)
   vml_shapes();
   vml_more();
   mark_rprchange();
+  alt_chunks();
   embedded_fonts();
   latent_styles();
   settings_kept();

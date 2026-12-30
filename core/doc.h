@@ -664,6 +664,7 @@ typedef struct Doc {
   char *latent;                       /* (parity 2026-12-30) styles.xml's w:latentStyles as written, NULL none */
   char *fonttable;                    /* (parity 2026-12-30) word/fontTable.xml as read (core/embfont.h), NULL none */
   char *setkept;                      /* (parity 2026-12-30) settings Quill doesn't model, as written (core/setkeep.h), NULL none */
+  char *setext;                       /* (arexx branch) settings of Word 2010's and 2013's namespaces (w14:, w15:), as written, NULL none */
   /* (work packages: new fields go below, at the end) */
   /* WP22a: (core/pages.h) settings.xml's page and hyphenation settings */
   u8 mirror;                /* w:mirrorMargins: left and right are inside and outside */

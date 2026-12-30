@@ -306,6 +306,7 @@
   { { "\n - pictures it cannot read (drawings, old WMF ones)", "\n - Bilder, die es nicht lesen kann (Zeichnungen, alte WMF)", "\n - images illisibles (dessins, anciens WMF)", "\n - im\341genes que no puede leer (dibujos, WMF antiguos)", "\n - immagini non leggibili (disegni, vecchi WMF)" } },
   { { "\n - notes whose text is missing", "\n - Fu\337noten ohne Text", "\n - notes sans texte", "\n - notas sin texto", "\n - note senza testo" } },
   { { "\n - comments whose text is missing", "\n - Kommentare ohne Text", "\n - commentaires sans texte", "\n - comentarios sin texto", "\n - commenti senza testo" } },
+  { { "\n - parts another program left for Word to import that it cannot read", "\n - Teile zum Importieren aus einem anderen Programm, die es nicht lesen kann", "\n - parties \340 importer d'un autre programme, illisibles", "\n - partes de otro programa para importar que no puede leer", "\n - parti da importare di un altro programma non leggibili" } },
   { { "\n\nSaving would leave them out.", "\n\nBeim Speichern w\374rden sie fehlen.", "\n\nL'enregistrement les omettrait.", "\n\nAl guardar se perder\355an.", "\n\nSalvando andrebbero perse." } },
   { { "Find and Replace", "Suchen und Ersetzen", "Rechercher et remplacer", "Buscar y reemplazar", "Trova e sostituisci" } },
   { { "Replace with", "Ersetzen durch", "Remplacer par", "Reemplazar con", "Sostituisci con" } },

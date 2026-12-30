@@ -22,6 +22,7 @@
 #include "objfx.h"
 #include "chart.h"                 /* (WP15a) charts and SmartArt */
 #include "charfx.h"
+#include "clipfmt.h"
 #include "wordart.h"   /* (WP19) */
 #include "notes.h"   /* (WP22b) */
 #include "refs.h"    /* (WP2) */
@@ -66,6 +67,7 @@ typedef struct {
   u32 clr[12];                      /* the theme's colours: dk1 lt1 dk2 lt2 accent1-6 hlink folHlink */
   AbsNum *abs; int nabs;
   struct NumAlias { u16 id; u16 li; } *alias; int nalias;   /* (parity 2026-12-30) w:nums that are the same list as an earlier one */
+  struct AltChunk { u32 para; Fragment *f; } *chunks; int nchunks;   /* (arexx branch) w:altChunk: what goes in at body paragraph para */
   unsigned lost;
   int field;                        /* complex fields: 0 outside, 1 in the code, 2 in the result */
   int depth;                        /* nesting of tables (recursion guard) */
@@ -3812,6 +3814,31 @@ static Para *join_drop(Para *cap, Para *p, u8 lines, u8 margin)
    w:sectPr (the last section) is kept in c->bodysect. A drop cap's frame paragraph is held back
    and joined to the paragraph after it. Returns 0 if the body had no paragraphs (the Doc keeps
    the empty one doc_new made). */
+/* (arexx branch) an altChunk's bytes as a fragment: RTF or HTML (as pasted from another program),
+   a .docx (its whole body), else plain text; NULL if it can't be read */
+static Fragment *alt_chunk(const u8 *data, size_t len)
+{
+  static int depth;                     /* (a .docx in a .docx...: four deep at most) */
+  Fragment *fr = NULL;
+  Doc *d = NULL;
+  if (!len || len > 0x7FFFFFFFUL) return NULL;
+  if (clip_kind((const char *)data, (long)len)) return clip_formatted((const char *)data, (long)len);
+  if (len > 4 && data[0] == 'P' && data[1] == 'K') {
+    unsigned lost = 0;
+    char err[80];
+    if (depth >= 4) return NULL;
+    depth++;
+    d = docx_load(data, len, &lost, err, sizeof err);
+    depth--;
+  } else d = txt_load(data, len);
+  if (d && d->np) {
+    Pos a, b;
+    a.para = 0; a.off = 0; b.para = d->np - 1; b.off = d->p[d->np - 1]->len;
+    fr = doc_fragment(d, a, b);
+  }
+  if (d) doc_free(d);
+  return fr;
+}
 static int parse_document(Ctx *c, const char *xml, size_t n)
 {
   Xml x;
@@ -3858,6 +3885,32 @@ static int parse_document(Ctx *c, const char *xml, size_t n)
       emit(&pc, p);
     }
     else if (!strcmp(x.name, "tbl")) { if (held) { emit(&pc, held); held = NULL; } parse_table(&x, &pc); }
+    else if (!strcmp(x.name, "altChunk")) {
+      /* (arexx branch) a document part another program left for Word to import (HTML, RTF, text, a
+         .docx): read now, put in once the body is whole, where an empty paragraph holds its place */
+      const char *rid = xml_attr(&x, "r:id");
+      Fragment *fr = NULL;
+      Para *ph;
+      if (!rid) rid = xml_attr(&x, "id");
+      if (rid && c->rels && c->z) {
+        char path[300];
+        size_t len = 0;
+        u8 *data;
+        rel_by_id(c->rels, c->rn, rid, c->base, path, sizeof path);
+        if (path[0] && (data = (u8 *)zip_read(c->z, zip_find(c->z, path), &len))) {
+          fr = alt_chunk(data, len);
+          free(data);
+        }
+      }
+      if (held) { emit(&pc, held); held = NULL; }
+      if (!fr) { c->lost |= LOST_CHUNKS; continue; }
+      if ((ph = para_new(&c->d->styles[0].pf, &c->d->styles[0].cf)) && emit(&pc, ph)) {
+        struct AltChunk *nc = (struct AltChunk *)realloc(c->chunks, (c->nchunks + 1) * sizeof *nc);
+        if (nc) { c->chunks = nc; nc[c->nchunks].para = pc.nout - 1; nc[c->nchunks].f = fr; c->nchunks++; fr = NULL; }
+      }
+      if (fr) { fragment_free(fr); c->lost |= LOST_CHUNKS; }
+      xml_skip(&x);
+    }
     else if (!strcmp(x.name, "sectPr")) { parse_sect(&x, c, &c->bodysect, 1); c->has_bodysect = 1; }
     else if (!strcmp(x.name, "sdt") || !strcmp(x.name, "sdtContent") || !strcmp(x.name, "customXml")) continue;   /* their paragraphs follow */
     else if (!docx_read_block_ext(&x, &pc)) xml_skip(&x);    /* (a work package's, or skipped) */
@@ -4883,9 +4936,9 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
   if (!path[0]) snprintf(path, sizeof path, "%ssettings.xml", base);
   if ((xml = part(&z, path, &n))) {
     Xml x;
-    Buf kept;
+    Buf kept, ext;
     int d0 = -1;
-    buf_init(&kept);
+    buf_init(&kept); buf_init(&ext);
     xml_init(&x, xml, n);
     while (xml_next(&x) != XT_EOF) {
       if (x.type == XT_START && d0 < 0) d0 = x.depth;
@@ -4895,6 +4948,17 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
         size_t rl = xml_raw(&x, &raw);
         if (rl > 3 && !strncmp(raw, "<w:", 3) && kept.len + rl < 262144 && setkeep_prefixes_ok(raw, rl)) buf_add(&kept, raw, rl);
         continue;
+      }
+      if (x.type == XT_START && d0 >= 0 && x.depth == d0 + 1) {
+        /* (arexx branch) Word 2010's and 2013's own settings (w14:docId, w15:chartTrackingRefBased...), kept as written */
+        const char *raw;
+        size_t rl;
+        raw = x.s + x.tok;
+        if (x.tok + 5 < x.n && (!strncmp(raw, "<w14:", 5) || !strncmp(raw, "<w15:", 5))) {
+          rl = xml_raw(&x, &raw);
+          if (ext.len + rl < 16384 && rl > 6) buf_add(&ext, raw, rl);
+          continue;
+        }
       }
       if (x.type == XT_START && !strcmp(x.name, "compatSetting")) {
         const char *nm = xml_attr(&x, "name");
@@ -4908,9 +4972,12 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
     free(xml);
     free(c.d->setkept); c.d->setkept = NULL;
     if (kept.len && !kept.oom) { buf_addc(&kept, 0); c.d->setkept = kept.data; } else buf_free(&kept);
+    free(c.d->setext); c.d->setext = NULL;
+    if (ext.len && !ext.oom) { buf_addc(&ext, 0); c.d->setext = ext.data; } else buf_free(&ext);
   }
   if (!(xml = part(&z, main, &n))) {
     snprintf(err, errcap, "The document's text (%s) is missing or damaged.", main);
+    { int k; for (k = 0; k < c.nchunks; k++) fragment_free(c.chunks[k].f); free(c.chunks); }
     doc_free(c.d); free(rels); free_raw(&c); free(c.abs); free(c.alias); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen); zip_close(&z);
     return NULL;
   }
@@ -4956,6 +5023,17 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
   free(rels);
   free_raw(&c); free(c.abs); free(c.alias); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen);
   zip_close(&z);
+  {
+    /* (arexx branch) the altChunks put in, last first, each in place of its empty paragraph */
+    int k;
+    for (k = c.nchunks; k-- > 0; ) {
+      Pos at;
+      at.para = c.chunks[k].para; at.off = 0;
+      if (at.para < c.d->np && !c.d->p[at.para]->len && !doc_paste(c.d, &at, c.chunks[k].f, 0)) c.lost |= LOST_CHUNKS;
+      fragment_free(c.chunks[k].f);
+    }
+    free(c.chunks);
+  }
   doc_clear_undo(c.d);
   c.d->dirty = 0;
   if (lost) *lost = c.lost;
@@ -7424,6 +7502,9 @@ u8 *docx_save(Doc *d, size_t *len)
       buf_adds(&st, " xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:v=\"urn:schemas-microsoft-com:vml\""
         " xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
         " xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:sl=\"http://schemas.openxmlformats.org/schemaLibrary/2006/main\"");
+    if (d->setext)        /* (arexx branch: Word 2010's and 2013's settings, which older readers may pass over) */
+      buf_adds(&st, " xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\" xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\""
+        " xmlns:w15=\"http://schemas.microsoft.com/office/word/2012/wordml\" mc:Ignorable=\"w14 w15\"");
     buf_adds(&st, ">");
     docx_write_settings_ext(d, &st, 0);
     if (d->removepi) buf_adds(&st, "<w:removePersonalInformation/>");      /* (after w:zoom, before w:displayBackgroundShape) */
@@ -7440,6 +7521,7 @@ u8 *docx_save(Doc *d, size_t *len)
     w_notes_settings(&st, d);           /* (WP22b: w:footnotePr, w:endnotePr) */
     buf_adds(&st, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>");
     docx_write_settings_ext(d, &st, 3);
+    if (d->setext) buf_adds(&st, d->setext);           /* (after every w: setting, as Word puts them) */
     buf_adds(&st, "</w:settings>");
     if (d->setkept && !st.oom) setkeep_merge(&st, d->setkept);      /* (parity 2026-12-30) */
     ok = ok && !st.oom && zip_add(&z, "word/settings.xml", st.data, st.len);

@@ -3066,6 +3066,7 @@ void doc_free(Doc *d)
   embfont_free(d);
   free(d->latent);
   free(d->setkept);
+  free(d->setext);
   field_free_all(d);
   intl_free(d);                             /* (WP27) */
   refs_free(d);                  /* (WP2) */

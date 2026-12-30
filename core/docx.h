@@ -20,7 +20,7 @@
    objects, missing files), header or footer content, references to notes or comments that
    aren't there, tracked changes (LOST_HEADERS and LOST_TRACKED are no longer set, now that
    both are read) */
-enum { LOST_TABLES = 1, LOST_PICTURES = 2, LOST_HEADERS = 4, LOST_NOTES = 8, LOST_COMMENTS = 16, LOST_TRACKED = 32 };
+enum { LOST_TABLES = 1, LOST_PICTURES = 2, LOST_HEADERS = 4, LOST_NOTES = 8, LOST_COMMENTS = 16, LOST_TRACKED = 32, LOST_CHUNKS = 64 };   /* (LOST_CHUNKS: arexx branch, w:altChunk parts not read) */
 
 /* a document from a .docx in memory; NULL if it isn't one (err says why). *lost: LOST_ bits */
 Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t errcap);

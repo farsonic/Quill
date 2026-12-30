@@ -645,13 +645,14 @@ static int may_discard(void)
    before saving over the file */
 static void report_lost(unsigned lost)
 {
-  char msg[400] = "";
+  char msg[800] = "";
   if (!lost) return;
   strcat(msg, tr("Quill read this document, but some parts\nare not shown yet:\n"));
   if (lost & LOST_TABLES) strcat(msg, tr("\n - tables inside tables (their text is kept in the outer cell)"));
   if (lost & LOST_PICTURES) strcat(msg, tr("\n - pictures it cannot read (drawings, old WMF ones)"));
   if (lost & LOST_NOTES) strcat(msg, tr("\n - notes whose text is missing"));
   if (lost & LOST_COMMENTS) strcat(msg, tr("\n - comments whose text is missing"));
+  if (lost & LOST_CHUNKS) strcat(msg, tr("\n - parts another program left for Word to import that it cannot read"));
   strcat(msg, tr("\n\nSaving would leave them out."));
   ask("OK", "%s", msg);
 }
