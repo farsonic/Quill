@@ -1631,7 +1631,7 @@ static void open_list_box(struct RData *d, Object *obj, const Item *it, const RB
     for (i = 0; i < pd->n && l->kind != PL_FONTS; i++) {
       char t[64];
       LONG tw;
-      if (l->kind == PL_STYLES) utf8_to_latin1(d->st.doc->styles[d->galstyle[i]].name, (u32)strlen(d->st.doc->styles[d->galstyle[i]].name), t, sizeof t);
+      if (l->kind == PL_STYLES) { utf8_to_latin1(d->st.doc->styles[d->galstyle[i]].name, (u32)strlen(d->st.doc->styles[d->galstyle[i]].name), t, sizeof t); if (t[0] >= 'a' && t[0] <= 'z') t[0] = (char)(t[0] - 32); }   /* (Word's "heading 1" as the gallery shows it: Heading 1, translated) */
       else if (l->kind == PL_TSTYLES) { if (d->tsp[i]) utf8_to_latin1(d->tsp[i]->name, (u32)strlen(d->tsp[i]->name), t, sizeof t); else strcpy(t, tr("No Style")); }
       else strncpy(t, pd->labels[i], sizeof t - 1), t[sizeof t - 1] = 0;
       tw = theme_textlen(rp, theme_font(), t) + (l->kind == PL_COLOR ? 26 : l->kind == PL_TSTYLES ? 56 : l->kind == PL_LOOKCOLOR ? 44 :
@@ -1765,7 +1765,7 @@ static ULONG popdispatch(__reg("a0") struct IClass *cl, __reg("a2") Object *obj,
       LONG cw = (_mwidth(obj) - 2) / pop_cols(p), y = _mtop(obj) + 2 + (i / pop_cols(p)) * pop_rowh(p), x0 = _mleft(obj) + 1 + (i % pop_cols(p)) * cw, x = x0 + 5;
       char t[64];
       if (i == p->hot) theme_fill(rp, x0, y, pop_cols(p) > 1 ? x0 + cw - 1 : _mright(obj) - 1, y + pop_rowh(p) - 1, tpen(T_HOVER));
-      if (p->l->kind == PL_STYLES) utf8_to_latin1(p->r->st.doc->styles[p->r->galstyle[i]].name, (u32)strlen(p->r->st.doc->styles[p->r->galstyle[i]].name), t, sizeof t);
+      if (p->l->kind == PL_STYLES) { utf8_to_latin1(p->r->st.doc->styles[p->r->galstyle[i]].name, (u32)strlen(p->r->st.doc->styles[p->r->galstyle[i]].name), t, sizeof t); if (t[0] >= 'a' && t[0] <= 'z') t[0] = (char)(t[0] - 32); }
       else if (p->l->kind == PL_TSTYLES) {
         const TableStyle *ts = p->r->tsp[i];
         if (ts) utf8_to_latin1(ts->name, (u32)strlen(ts->name), t, sizeof t); else strcpy(t, tr("No Style"));
