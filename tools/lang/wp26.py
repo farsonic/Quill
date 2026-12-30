@@ -139,4 +139,9 @@ W = [
 ("Words the spelling check takes as right (PROGDIR:Quill.words):", "Wörter, die die Rechtschreibprüfung als richtig ansieht (PROGDIR:Quill.words):", "Mots que la vérification orthographique accepte (PROGDIR:Quill.words) :", "Palabras que la ortografía da por buenas (PROGDIR:Quill.words):", "Parole che il controllo ortografico considera corrette (PROGDIR:Quill.words):"),
 ("Word:", "Wort:", "Mot :", "Palabra:", "Parola:"),
 ("Skip citations when reading aloud", "Zitate beim Vorlesen überspringen", "Ignorer les citations lors de la lecture à voix haute", "Omitir las citas al leer en voz alta", "Salta le citazioni durante la lettura ad alta voce"),
+("Lengths in the dialogs in:", "Längen in den Dialogfeldern in:", "Longueurs dans les boîtes de dialogue en :", "Longitudes en los cuadros de diálogo en:", "Lunghezze nelle finestre di dialogo in:"),
+("Inches or centimetres, as above", "Zoll oder Zentimeter, wie oben", "Pouces ou centimètres, comme ci-dessus", "Pulgadas o centímetros, como arriba", "Pollici o centimetri, come sopra"),
+("Millimetres", "Millimeter", "Millimètres", "Milímetros", "Millimetri"),
+("Points", "Punkt", "Points", "Puntos", "Punti"),
+("Picas", "Pica", "Picas", "Picas", "Pica"),
 ]

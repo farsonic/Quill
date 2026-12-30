@@ -4284,6 +4284,11 @@
   { { "Words the spelling check takes as right (PROGDIR:Quill.words):", "W\366rter, die die Rechtschreibpr\374fung als richtig ansieht (PROGDIR:Quill.words):", "Mots que la v\351rification orthographique accepte (PROGDIR:Quill.words) :", "Palabras que la ortograf\355a da por buenas (PROGDIR:Quill.words):", "Parole che il controllo ortografico considera corrette (PROGDIR:Quill.words):" } },
   { { "Word:", "Wort:", "Mot :", "Palabra:", "Parola:" } },
   { { "Skip citations when reading aloud", "Zitate beim Vorlesen \374berspringen", "Ignorer les citations lors de la lecture \340 voix haute", "Omitir las citas al leer en voz alta", "Salta le citazioni durante la lettura ad alta voce" } },
+  { { "Lengths in the dialogs in:", "L\344ngen in den Dialogfeldern in:", "Longueurs dans les bo\356tes de dialogue en :", "Longitudes en los cuadros de di\341logo en:", "Lunghezze nelle finestre di dialogo in:" } },
+  { { "Inches or centimetres, as above", "Zoll oder Zentimeter, wie oben", "Pouces ou centim\350tres, comme ci-dessus", "Pulgadas o cent\355metros, como arriba", "Pollici o centimetri, come sopra" } },
+  { { "Millimetres", "Millimeter", "Millim\350tres", "Mil\355metros", "Millimetri" } },
+  { { "Points", "Punkt", "Points", "Puntos", "Punti" } },
+  { { "Picas", "Pica", "Picas", "Picas", "Pica" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },

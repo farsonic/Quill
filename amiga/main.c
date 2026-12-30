@@ -1071,6 +1071,10 @@ static int units_metric(void) { return tb.units >= 0 ? tb.units : doc->page.widt
    every length field in the dialogs, and parse_len reads it back */
 static void tab_text(i32 tw, char *out)
 {
+  long st = wp_pref_num("units.style", 0);     /* (parity, Options > Advanced: millimetres, points or picas) */
+  if (st == 1) { sprintf(out, "%ld.%ld mm", (long)(tw * 254L / 14400L), (long)(tw * 254L / 1440L % 10)); return; }
+  if (st == 2) { sprintf(out, "%ld.%ld pt", (long)(tw / 20), (long)(tw % 20 / 2)); return; }
+  if (st == 3) { sprintf(out, "%ld.%02ld pi", (long)(tw / 240), (long)(tw % 240 * 100 / 240)); return; }
   if (units_metric()) sprintf(out, "%ld.%02ld cm", (long)(tw * 254L / 144000L), (long)(tw * 254L / 1440L % 100));
   else sprintf(out, "%ld.%02ld\"", (long)(tw / 1440), (long)(tw % 1440 * 100 / 1440));
 }
@@ -1085,7 +1089,9 @@ static i32 parse_len(const char *s)
   while (*s == ' ') s++;
   if (*s == '"' || !strncmp(s, "in", 2)) inch = 1;
   else if (!strncmp(s, "cm", 2)) inch = 0;
-  else if (!strncmp(s, "mm", 2)) { inch = 0; frac = (whole % 10) * div + frac; div *= 10; whole /= 10; }
+  else if (!strncmp(s, "mm", 2) || (!*s && wp_pref_num("units.style", 0) == 1)) { inch = 0; frac = (whole % 10) * div + frac; div *= 10; whole /= 10; }
+  else if (!strncmp(s, "pt", 2) || (!*s && wp_pref_num("units.style", 0) == 2)) return (i32)(whole * 20 + frac * 20 / div);
+  else if (!strncmp(s, "pi", 2) || (!*s && wp_pref_num("units.style", 0) == 3)) return (i32)(whole * 240 + frac * 240 / div);
   return inch ? (i32)(whole * 1440 + frac * 1440 / div) : (i32)((whole * 1440 * 100 + frac * 1440 * 100 / div) / 254);
 }
 /* the Tabs window's list from curtabs (MUIA_List_Quiet: one redraw at the end, not one a line) */

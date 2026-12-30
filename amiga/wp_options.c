@@ -106,6 +106,8 @@ static char ui_name[64], ui_initials[12];
 static const char *const themes[] = { "Light", "Dark", NULL };
 static const char *const sizes[] = { "Normal", "Large", NULL };
 static const char *const units[] = { "Inches", "Centimetres", NULL };
+static const char *const unitstyles[] = { "Inches or centimetres, as above", "Millimetres", "Points", "Picas", NULL };   /* (parity) */
+static LONG unit_style;
 static const char *langs[UI_NLANG + 1];
 static LONG ps_get(void) { return doc_paste_spacing; }          /* (the WordCraft sync of 2026-12: paste spacing) */
 static void ps_set(LONG v) { doc_paste_spacing = v != 0; }
@@ -155,6 +157,7 @@ static const WpOption own[] = {
   { OP_LANGUAGE, OT_CYCLE, "Interface language:", NULL, langs, 0, UI_NLANG - 1, 0, &ui_lang },
   { OP_ADVANCED, OT_HEAD, "Display" },
   { OP_ADVANCED, OT_CYCLE, "Show measurements in units of:", NULL, units, 0, 1, 1, &ui_metric },
+  { OP_ADVANCED, OT_CYCLE, "Lengths in the dialogs in:", "units.style", unitstyles, 0, 3, 0, &unit_style },
   { OP_ADVANCED, OT_HEAD, "Cut, copy, and paste" },
   { OP_ADVANCED, OT_CHECK, "Add the missing space when pasting words after a full stop", "pastespace", NULL, 0, 1, 1, NULL, ps_get, ps_set },
   { OP_ADVANCED, OT_NUMBER, "Zoom for documents opened (%; 0: the window's):", "zoom.default", NULL, 0, 500, 0, &zoom_def },
