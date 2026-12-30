@@ -76,7 +76,7 @@ enum {
   CMD_GOTO,                 /* arg: paragraph: the caret to its start, near the top of the view */
   CMD_TEXT,                 /* arg: (const char *) UTF-8 text typed at the caret ("\n" a new paragraph) */
   CMD_INDENTS,              /* arg: (const i32 *) left, first, right: the paragraphs' indents (the ruler) */
-  CMD_TABS,                 /* arg: struct QTabs *: 8 tab stops (0-terminated), their kinds and leaders */
+  CMD_TABS,                 /* arg: struct QTabs *: MAX_TABS tab stops (0-terminated), their kinds and leaders */
   CMD_PAGESETUP,            /* the page size or margins changed (main changed Doc.page) */
   CMD_END,                  /* the caret to the end */
   CMD_REPLACE,              /* arg: (const char *) the selection becomes this text */
@@ -182,7 +182,7 @@ struct QComment { const char *text, *author, *initials, *date; int edit; };   /*
 struct QParaFmt { unsigned mask; ParaFmt pf; };    /* PM_ mask */
 struct QStyle { int k; Style s; };
 struct QCharFmt { unsigned mask; CharFmt cf; };
-struct QTabs { i32 pos[8]; u8 kind[8], lead[8]; };      /* TAB_, LEAD_ */
+struct QTabs { i16 pos[MAX_TABS]; u8 kind[MAX_TABS], lead[MAX_TABS]; };      /* TAB_, LEAD_ */
 struct QFind { const char *what, *with; unsigned flags; unsigned long count; int found; };   /* UTF-8; FIND_ flags */
 
 #endif

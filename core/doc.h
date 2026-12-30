@@ -124,6 +124,7 @@ typedef struct {
    or turned 270 degrees so they read upwards (btLr) */
 enum { TD_HORZ, TD_DOWN, TD_UP };
 #define MAX_COLS 64
+#define MAX_TABS 16        /* tab stops a paragraph can have (ParaFmt.tabs) */
 /* tblLook: which parts of a table its style formats specially (Word's bits) */
 enum { LK_FIRSTROW = 0x20, LK_LASTROW = 0x40, LK_FIRSTCOL = 0x80, LK_LASTCOL = 0x100, LK_NOHBAND = 0x200, LK_NOVBAND = 0x400 };
 #define LK_DEFAULT (LK_FIRSTROW | LK_FIRSTCOL | LK_NOVBAND)
@@ -185,9 +186,9 @@ typedef struct {
   i32 left, right, first;   /* indents; first is relative to left (negative: hanging) */
   i32 before, after;        /* space above and below */
   i32 line;                 /* LS_AUTO: 240 = single, 360 = 1.5; else twips */
-  i32 tabs[8];              /* custom tab stops (twips from the left indent); 0 ends the list */
-  u8 tabkind[8];            /* each stop's alignment: TAB_ */
-  u8 tablead[8];            /* and what fills up to it: LEAD_ */
+  i16 tabs[MAX_TABS];       /* custom tab stops (twips from the left indent, in order); 0 ends the list */
+  u8 tabkind[MAX_TABS];     /* each stop's alignment: TAB_ */
+  u8 tablead[MAX_TABS];     /* and what fills up to it: LEAD_ */
   u16 list;                 /* 0: not in a list; else Doc.lists[list - 1] */
   u8 level;                 /* list level, 0-8 */
   u8 pagebreak;             /* starts a new page */
@@ -238,7 +239,19 @@ const Cell *cell_in(const ParaFmt *pf, u16 t);
 
 /* lists: a definition per list (a .docx w:num with its abstract numbering resolved) */
 enum { NF_BULLET, NF_DECIMAL, NF_LOWER_LETTER, NF_UPPER_LETTER, NF_LOWER_ROMAN, NF_UPPER_ROMAN, NF_NONE,
-       NF_DECIMAL_ZERO, NF_ORDINAL, NF_CARDINAL_TEXT, NF_ORDINAL_TEXT };   /* (WP10: 01 02; 1st 2nd; One Two; First Second) */
+       NF_DECIMAL_ZERO, NF_ORDINAL, NF_CARDINAL_TEXT, NF_ORDINAL_TEXT,   /* (WP10: 01 02; 1st 2nd; One Two; First Second) */
+       /* (parity 2026-12-30) the rest of ST_NumberFormat, in its order (core/charfx.c nf_names, nf_counter: those
+          with no counting of their own count as decimal, as WordCraft's and Word's do, and keep their name) */
+       NF_HEX, NF_CHICAGO, NF_IDEOGRAPH_DIGITAL, NF_JAPANESE_COUNTING, NF_AIUEO, NF_IROHA, NF_DECIMAL_FULLWIDTH,
+       NF_DECIMAL_HALFWIDTH, NF_JAPANESE_LEGAL, NF_JAPANESE_DIGITAL_TEN_THOUSAND, NF_DECIMAL_ENCLOSED_CIRCLE,
+       NF_DECIMAL_FULLWIDTH2, NF_AIUEO_FULLWIDTH, NF_IROHA_FULLWIDTH, NF_GANADA, NF_CHOSUNG, NF_DECIMAL_ENCLOSED_FULLSTOP,
+       NF_DECIMAL_ENCLOSED_PAREN, NF_DECIMAL_ENCLOSED_CIRCLE_CHINESE, NF_IDEOGRAPH_ENCLOSED_CIRCLE, NF_IDEOGRAPH_TRADITIONAL,
+       NF_IDEOGRAPH_ZODIAC, NF_IDEOGRAPH_ZODIAC_TRADITIONAL, NF_TAIWANESE_COUNTING, NF_IDEOGRAPH_LEGAL_TRADITIONAL,
+       NF_TAIWANESE_COUNTING_THOUSAND, NF_TAIWANESE_DIGITAL, NF_CHINESE_COUNTING, NF_CHINESE_LEGAL_SIMPLIFIED,
+       NF_CHINESE_COUNTING_THOUSAND, NF_KOREAN_DIGITAL, NF_KOREAN_COUNTING, NF_KOREAN_LEGAL, NF_KOREAN_DIGITAL2,
+       NF_VIETNAMESE_COUNTING, NF_RUSSIAN_LOWER, NF_RUSSIAN_UPPER, NF_NUMBER_IN_DASH, NF_HEBREW1, NF_HEBREW2, NF_ARABIC_ALPHA,
+       NF_ARABIC_ABJAD, NF_HINDI_VOWELS, NF_HINDI_CONSONANTS, NF_HINDI_NUMBERS, NF_HINDI_COUNTING, NF_THAI_LETTERS,
+       NF_THAI_NUMBERS, NF_THAI_COUNTING, NF_BAHT_TEXT, NF_DOLLAR_TEXT, NF_N };
 typedef struct {
   u8 fmt;
   u16 start;
@@ -690,6 +703,11 @@ typedef struct Doc {
   /* (parity 2026-12) Options > Save's "Remove personal information from file properties on save"
      (settings.xml w:removePersonalInformation): each save clears it first (core/inspect.c INS_PROPS) */
   u8 removepi;
+  /* (parity 2026-12-30) the page background's picture (w:background's v:fill, Design > Page Color >
+     Fill Effects > Picture): the file (PNG, JPEG, GIF or BMP), owned, NULL none; stretched over the
+     page, or tiled at its own size (96 dpi) */
+  u8 *bgpic; u32 bgpiclen, bgpw, bgph;
+  u8 bgpictype, bgtile;
 } Doc;
 enum { TXT_UTF8, TXT_LATIN1, TXT_UTF16LE, TXT_UTF16BE, TXT_BOM = 0x10 };
 /* (WP13) styles (and the document's defaults, Doc.defpf and defcf) changed by edit(d, arg) as one undo

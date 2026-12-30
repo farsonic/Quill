@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "charfx.h"
 #include "docx.h"
 #include "blocks.h"
 #include "fmtio.h"
@@ -377,13 +378,7 @@ static const char *w3_parent(W3 *c) { return c->sp > 0 && c->sp <= W3_MAXDEPTH ?
 /* Word 2003's list number codes (w:nfc) as 2006's names (w:numFmt) */
 static const char *nfc_name(const char *v)
 {
-  static const char *const names[] = { "decimal", "upperRoman", "lowerRoman", "upperLetter", "lowerLetter", "ordinal", "cardinalText", "ordinalText" };
-  int k = v ? atoi(v) : 0;
-  if (k >= 0 && k < 8) return names[k];
-  if (k == 22) return "decimalZero";
-  if (k == 23) return "bullet";
-  if (k == 255) return "none";
-  return "decimal";
+  return nf_name(nf_from_doc(v ? atoi(v) : 0));
 }
 /* a w:pict: a picture (its w:binData, or the one an earlier w:pict brought, by v:imagedata's src)
    becomes a DrawingML picture in line, at the size the shape's style gives (else the picture's own at

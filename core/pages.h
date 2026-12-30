@@ -111,5 +111,11 @@ void pages_write_settings(const Doc *d, Buf *b, int where);
 void pages_write_wm_picture(Buf *o, const Doc *d);
 const char *pages_wm_part(const Doc *d, const char **ctype);
 #define PAGES_WM_RELID "rIdWm1"
+/* (parity 2026-12-30) the page background's picture (Doc.bgpic): kept from a file (tile: tiled, else
+   stretched over the page), cleared, and the rectangles it is drawn in on a page (twips: x, y, w, h each) */
+int  pages_bg_picture(Doc *d, const u8 *data, u32 len, int tile);
+void pages_bg_clear(Doc *d);
+int  pages_bg_tiles(const Doc *d, const PageSetup *pg, i32 *rect, int max);
+#define PAGES_BG_RELID "rIdBg1"
 
 #endif

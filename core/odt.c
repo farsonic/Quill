@@ -34,6 +34,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "charfx.h"
 #include "odtx.h"
 #include "fmtio.h"
 #include "image.h"
@@ -330,12 +331,12 @@ static void read_tabs(Xml *x, OStyle *s)
   memset(s->pf.tabs, 0, sizeof s->pf.tabs); memset(s->pf.tabkind, 0, sizeof s->pf.tabkind); memset(s->pf.tablead, 0, sizeof s->pf.tablead);
   while (xml_next(x) != XT_EOF) {
     if (x->type == XT_END && x->depth < d0) break;
-    if (x->type == XT_START && !strcmp(x->name, "tab-stop") && n < 8) {
+    if (x->type == XT_START && !strcmp(x->name, "tab-stop") && n < MAX_TABS) {
       int ok;
       i32 pos = attr_len(x, "position", &ok);
       const char *ty = xml_attr(x, "type"), *lt = xml_attr(x, "leader-text"), *ls = xml_attr(x, "leader-style");
-      if (ok && pos > 0) {
-        s->pf.tabs[n] = pos;
+      if (ok && pos > 0 && pos < 32767) {
+        s->pf.tabs[n] = (i16)pos;
         s->pf.tabkind[n] = (u8)(ty && !strcmp(ty, "center") ? TAB_CENTER : ty && !strcmp(ty, "right") ? TAB_RIGHT : ty && !strcmp(ty, "char") ? TAB_DECIMAL : TAB_LEFT);
         if (lt && lt[0] && lt[0] != ' ') s->pf.tablead[n] = (u8)(lt[0] == '.' ? LEAD_DOT : lt[0] == '-' ? LEAD_HYPHEN : lt[0] == '_' ? LEAD_LINE : LEAD_DOT);
         else if (ls && strcmp(ls, "none")) s->pf.tablead[n] = (u8)(!strcmp(ls, "dotted") ? LEAD_DOT : !strcmp(ls, "solid") ? LEAD_LINE : LEAD_HYPHEN);
@@ -683,7 +684,7 @@ static int nf_of(const char *f)
   if (!strcmp(f, "1st")) return NF_ORDINAL;
   if (!strcmp(f, "One")) return NF_CARDINAL_TEXT;
   if (!strcmp(f, "First")) return NF_ORDINAL_TEXT;
-  return NF_DECIMAL;
+  return nf_from_odf(f) >= 0 ? nf_from_odf(f) : NF_DECIMAL;
 }
 /* a bullet from a symbol font's private area as the Unicode character it shows */
 static u32 bullet_cp(u32 c)

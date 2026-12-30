@@ -53,12 +53,21 @@ u32  wp10_plain(const char *s, u32 n, char *out);
    the text (the text shrunk, or the symbol enlarged) */
 i32  wp9_enclosed_w(i32 w, const CharFmt *f);
 
-/* ---- list counters in WP10's numbering formats (NF_DECIMAL_ZERO 01, NF_ORDINAL 1st,
-   NF_CARDINAL_TEXT One, NF_ORDINAL_TEXT First): out at least 24 bytes; 0 if fmt isn't one of them */
+/* ---- list counters in the numbering formats beyond letters and roman numerals (WP10: NF_DECIMAL_ZERO 01, NF_ORDINAL 1st,
+   NF_CARDINAL_TEXT One, NF_ORDINAL_TEXT First; parity 2026-12-30: the rest of ST_NumberFormat, NF_HEX to
+   NF_DOLLAR_TEXT, those with no counting of their own (Vietnamese, Thai and Hindi counting, baht and
+   dollar text) as decimal): out at least 24 bytes; 0 if fmt is decimal or none of them */
 int  nf_counter(char *out, u32 n, int fmt);
 /* a numbering format's .docx name (w:numFmt), and back (-1 if unknown) */
 const char *nf_name(int fmt);
 int  nf_from_name(const char *name);
+/* and Word's binary code for it (.doc's LVLF.nfc, RTF's \\levelnfc; 255 none), and back */
+int  nf_from_doc(int nfc);
+int  nf_to_doc(int fmt);
+/* OpenDocument's style:num-format for the formats LibreOffice writes too ("\u2460, \u2461, \u2462, ...":
+   NULL for the rest), and back (-1 unknown) */
+const char *nf_odf(int fmt);
+int  nf_from_odf(const char *f);
 
 /* ---- Sort Text (Home > Sort): paragraphs pa..pb sorted by up to three keys, each the whole
    paragraph (field 0) or its field-th field (fields separated by sep: '\t', ',' or another

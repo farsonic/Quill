@@ -26,6 +26,7 @@ extern struct Library *MUIMasterBase;
 #define QTAG (TAG_USER | 0x51560000UL)
 /* a colour list's "More Colours..." entry (main.c opens the colour window instead) */
 #define COLOR_MORE 0xFE000000UL
+#define COLOR_PICTURE 0xFE000001UL     /* (parity 2026-12-30) Page Color's Fill Effects: Picture... */
 #define MUIA_Quill_Doc       (QTAG + 1)     /* Doc *: the document shown (the view owns its layout, not the document) */
 #define MUIA_Quill_Toolbar   (QTAG + 2)     /* struct Toolbar *: controls the view keeps up to date */
 #define MUIA_Quill_Fonts     (QTAG + 3)     /* FontSet * */
@@ -97,7 +98,7 @@ struct MUIP_Ruler_Set {
   LONG zoom;                /* as the view's: pixels = twips * zoom / 2000 */
   i32 width;                /* the text area's width, twips */
   i32 left, first, right;   /* the paragraph's indents */
-  const i32 *tabs;          /* 8, 0-terminated */
+  const i16 *tabs;          /* MAX_TABS, 0-terminated */
   const u8 *tabkind, *tablead;   /* theirs: TAB_, LEAD_ */
   LONG page0, pagew;        /* window x of the page's left edge, and its width in pixels */
   i32 mleft, mright;        /* the page margins, twips */

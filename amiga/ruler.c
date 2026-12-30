@@ -32,8 +32,8 @@ struct RData {
   struct MUIP_Ruler_SetV v;
   int vertical;
   int shown;
-  i32 tabs[8];
-  u8 kinds[8], leads[8];
+  i16 tabs[MAX_TABS];
+  u8 kinds[MAX_TABS], leads[MAX_TABS];
   int valid;
   int drag;                 /* 0 none, 1 first line, 2 left, 3 right, 10 + k: tab k, 100 + k: table column edge k */
   struct MUI_EventHandlerNode ehn;
@@ -162,7 +162,7 @@ static void draw_marks(struct RData *d, Object *obj, LONG l, LONG t, LONG w, LON
   marker(rp, x0 + rx(d, r->left + r->first), t + 6, 0);
   marker(rp, x0 + rx(d, r->left), t + h - 7, 1);
   marker(rp, x0 + rx(d, r->width - r->right), t + h - 7, 1);
-  for (k = 0; k < 8 && d->tabs[k]; k++) {
+  for (k = 0; k < MAX_TABS && d->tabs[k]; k++) {
     if (d->tabs[k] < 0) continue;
     x = x0 + rx(d, r->left + d->tabs[k]);
     y = t + h - 4;
@@ -193,7 +193,7 @@ static void send(struct RData *d)
     struct QTabs q;
     int i, n = 0;
     memset(&q, 0, sizeof q);
-    for (i = 0; i < 8; i++) if (d->tabs[i] > 0) { q.pos[n] = d->tabs[i]; q.kind[n] = d->kinds[i]; q.lead[n] = d->leads[i]; n++; }
+    for (i = 0; i < MAX_TABS; i++) if (d->tabs[i] > 0) { q.pos[n] = d->tabs[i]; q.kind[n] = d->kinds[i]; q.lead[n] = d->leads[i]; n++; }
     /* in order */
     for (i = 1; i < n; i++) {
       int j = i;
@@ -266,14 +266,14 @@ static ULONG events(struct IClass *cl, Object *obj, struct MUIP_HandleEvent *m)
     if (d->drag) ;
     else if (top) { x = r->x0 + rx(d, r->left + r->first); if (mx - x < best && x - mx < best) d->drag = 1; }
     else {
-      for (k = 0; k < 8 && d->tabs[k]; k++) { x = r->x0 + rx(d, r->left + d->tabs[k]); if (mx - x < 4 && x - mx < 4) { d->drag = 10 + k; best = 0; } }
+      for (k = 0; k < MAX_TABS && d->tabs[k]; k++) { x = r->x0 + rx(d, r->left + d->tabs[k]); if (mx - x < 4 && x - mx < 4) { d->drag = 10 + k; best = 0; } }
       if (!d->drag) {
         x = r->x0 + rx(d, r->left); if (mx - x < best && x - mx < best) { d->drag = 2; best = mx - x < 0 ? x - mx : mx - x; }
         x = r->x0 + rx(d, r->width - r->right); if (mx - x < best && x - mx < best) d->drag = 3;
       }
       if (!d->drag && mx > r->x0 && mx < r->x0 + rx(d, r->width)) {       /* a new tab stop */
-        for (k = 0; k < 8 && d->tabs[k]; k++) ;
-        if (k < 8) { d->tabs[k] = 1; d->kinds[k] = (u8)tab_choice; d->leads[k] = LEAD_NONE; d->drag = 10 + k; }
+        for (k = 0; k < MAX_TABS && d->tabs[k]; k++) ;
+        if (k < MAX_TABS) { d->tabs[k] = 1; d->kinds[k] = (u8)tab_choice; d->leads[k] = LEAD_NONE; d->drag = 10 + k; }
       }
     }
     if (d->drag) {
@@ -314,7 +314,7 @@ static const char *ruler_help(struct RData *d, Object *obj, LONG mx, LONG my)
     x = r->x0 + rx(d, r->left + r->first);
     if (mx - x < 6 && x - mx < 6) return theme_bubble(tr("First Line Indent"), tr("Drag to move the first line of the paragraph in or out on its own."));
   } else {
-    for (k = 0; k < 8 && d->tabs[k]; k++) { x = r->x0 + rx(d, r->left + d->tabs[k]); if (mx - x < 4 && x - mx < 4) return theme_bubble(tr("Tab stop"), tr("Drag to move it; drag it off the ruler to take it away.")); }
+    for (k = 0; k < MAX_TABS && d->tabs[k]; k++) { x = r->x0 + rx(d, r->left + d->tabs[k]); if (mx - x < 4 && x - mx < 4) return theme_bubble(tr("Tab stop"), tr("Drag to move it; drag it off the ruler to take it away.")); }
     x = r->x0 + rx(d, r->left); if (mx - x < 6 && x - mx < 6) return theme_bubble(tr("Left Indent"), tr("Drag to move the paragraph's left edge in or out (the first line moves with it)."));
     x = r->x0 + rx(d, r->width - r->right); if (mx - x < 6 && x - mx < 6) return theme_bubble(tr("Right Indent"), tr("Drag to move the paragraph's right edge."));
   }

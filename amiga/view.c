@@ -152,6 +152,7 @@ struct Data {
   int npic;
   /* WP22a: the picture watermark as pens at its shown size */
   UBYTE *wmp_px; LONG wmp_w, wmp_h; const u8 *wmp_data; int wmp_wash;
+  UBYTE *bgp_px; LONG bgp_w, bgp_h; const u8 *bgp_data;     /* (parity 2026-12-30) the page background's picture, as shown */
   void *wp12;                           /* WP12's own state (wp_find_view.h) */
   /* WP21a/WP21b: a table tool's stroke being dragged (Draw Table, Eraser, Border Painter): where it
      started and where the pointer is (window pixels); the caret lying across turned text, cw wide */
@@ -506,6 +507,7 @@ static void free_pics(struct Data *d)
   for (i = 0; i < d->npic; i++) { FreeVec(d->pic[i].px); FreeVec(d->pic[i].span); }
   d->npic = 0;
   if (d->wmp_px) { FreeVec(d->wmp_px); d->wmp_px = NULL; }      /* (WP22a) */
+  if (d->bgp_px) { FreeVec(d->bgp_px); d->bgp_px = NULL; }      /* (parity 2026-12-30) */
 }
 /* give back every pen obtained (get_pens, pen_for, pen_bg, the cube) and the pictures made with them.
    Needs the screen, so only between Setup and Cleanup */
@@ -2017,6 +2019,51 @@ static void draw_wm_picture(struct Data *d, Object *obj, struct RastPort *rp, LO
     if (b >= a) WriteChunkyPixels(rp, (ULONG)a, (ULONG)yy, (ULONG)b, (ULONG)yy, d->wmp_px + row * w + (a - x), w);
   }
 }
+/* (parity 2026-12-30) the page background's picture, stretched over the page at (pl, pt) or tiled:
+   one tile decoded at its shown size, dithered to the cube's pens and kept, then written in each */
+static void draw_bg_picture(struct Data *d, Object *obj, struct RastPort *rp, LONG pl, LONG pt, LONG h)
+{
+  Doc *doc = d->doc;
+  i32 r[4 * 64];
+  int n = pages_bg_tiles(doc, d->pg, r, 64), i;
+  LONG w, ht, x, y, row, rw, rh;
+  if (!n) return;
+  get_cube(d, obj);
+  w = tx(d, r[2]); ht = tx(d, r[3]);
+  if (w < 1 || ht < 1 || w * ht > 3000000) return;
+  if (!d->bgp_px || d->bgp_w != w || d->bgp_h != ht || d->bgp_data != doc->bgpic) {
+    u8 *rgb;
+    int lv = d->cubelv;
+    if (d->bgp_px) { FreeVec(d->bgp_px); d->bgp_px = NULL; }
+    if (!(rgb = img_decode(doc->bgpic, doc->bgpiclen, (u32)w, (u32)ht))) return;
+    if ((d->bgp_px = (UBYTE *)AllocVec((ULONG)(w * ht), MEMF_ANY))) {
+      for (y = 0; y < ht; y++)
+        for (x = 0; x < w; x++) {
+          const u8 *c = rgb + (y * w + x) * 3;
+          int tt = bayer[y & 3][x & 3] * 255 / 16, q[3], j;
+          for (j = 0; j < 3; j++) { q[j] = (c[j] * (lv - 1) + tt) / 255; if (q[j] > lv - 1) q[j] = lv - 1; }
+          d->bgp_px[y * w + x] = (UBYTE)d->cube[(q[0] * lv + q[1]) * lv + q[2]];
+        }
+      d->bgp_w = w; d->bgp_h = ht; d->bgp_data = doc->bgpic;
+    }
+    free(rgb);
+    if (!d->bgp_px) return;
+  }
+  rw = GetBitMapAttr(rp->BitMap, BMA_WIDTH); rh = GetBitMapAttr(rp->BitMap, BMA_HEIGHT);
+  for (i = 0; i < n; i++) {
+    LONG px1 = pl + tx(d, d->pg->width) - 1, py1 = pt + tx(d, d->pg->height) - 1;
+    x = pl + tx(d, r[i * 4]); y = pt + tx(d, r[i * 4 + 1]);
+    for (row = 0; row < ht; row++) {
+      LONG yy = y + row, a = x, b = x + w - 1;
+      if (yy < 0 || yy > h || yy >= rh || yy > py1) continue;
+      if (yy < d->band0 || (d->band1 && yy > d->band1)) continue;
+      if (a < 0) a = 0;
+      if (b >= rw) b = rw - 1;
+      if (b > px1) b = px1;
+      if (b >= a) WriteChunkyPixels(rp, (ULONG)a, (ULONG)yy, (ULONG)b, (ULONG)yy, d->bgp_px + row * w + (a - x), w);
+    }
+  }
+}
 /* the page border (WP22a: the page's section's, each side its own kind, as core/pages.c's rectangles) */
 static void draw_border(struct Data *d, Object *obj, struct RastPort *rp, LONG pl, LONG pt, u32 page)
 {
@@ -2125,6 +2172,7 @@ static void draw_page(struct Data *d, Object *obj, struct RastPort *rp, u32 k, L
   Layout *L = d->lay;
   u32 a, b, i;
   d->pg = lay_page(L, k);
+  if (d->doc->bgpic && d->vmode != VM_DRAFT) draw_bg_picture(d, obj, rp, pl, pt, h);      /* (parity 2026-12-30) */
   if (d->doc->wm.text[0] && d->vmode != VM_WEB && d->vmode != VM_DRAFT) draw_watermark(d, obj, rp, pl, pt, h);
   else if (d->doc->wm.pic && d->vmode != VM_WEB && d->vmode != VM_DRAFT) draw_wm_picture(d, obj, rp, pl, pt, h);      /* (WP22a) */
   if (d->vmode != VM_WEB && d->vmode != VM_DRAFT) draw_border(d, obj, rp, pl, pt, k);

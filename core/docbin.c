@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "charfx.h"
 #include "docx.h"
 #include "cfb.h"
 #include "fmtio.h"
@@ -280,10 +281,10 @@ static void pap_sprm(R *r, u32 sprm, const u8 *op, u32 n, void *arg)
     for (i = 0; i < del; i++) {
       i32 x = s16(g16(op, n, o + i * 2));
       int j, m;
-      for (j = 0; j < 8 && pf->tabs[j]; j++) if (pf->tabs[j] > x - 20 && pf->tabs[j] < x + 20) break;
-      if (j < 8 && pf->tabs[j]) {
-        for (m = j; m < 7; m++) { pf->tabs[m] = pf->tabs[m + 1]; pf->tabkind[m] = pf->tabkind[m + 1]; pf->tablead[m] = pf->tablead[m + 1]; }
-        pf->tabs[7] = 0;
+      for (j = 0; j < MAX_TABS && pf->tabs[j]; j++) if (pf->tabs[j] > x - 20 && pf->tabs[j] < x + 20) break;
+      if (j < MAX_TABS && pf->tabs[j]) {
+        for (m = j; m < MAX_TABS - 1; m++) { pf->tabs[m] = pf->tabs[m + 1]; pf->tabkind[m] = pf->tabkind[m + 1]; pf->tablead[m] = pf->tablead[m + 1]; }
+        pf->tabs[MAX_TABS - 1] = 0;
       }
     }
     o += del * (sprm == 0xC615 ? 4 : 2);
@@ -293,10 +294,10 @@ static void pap_sprm(R *r, u32 sprm, const u8 *op, u32 n, void *arg)
       u32 tbd = g8(op, n, o + add * 2 + i), jc = tbd & 7, tlc = tbd >> 3 & 7;
       int j, m;
       if (x <= 0 || jc == 4) continue;                      /* (bar tabs aren't stops) */
-      for (j = 0; j < 8 && pf->tabs[j] && pf->tabs[j] < x; j++) ;
-      if (j >= 8) continue;
+      for (j = 0; j < MAX_TABS && pf->tabs[j] && pf->tabs[j] < x; j++) ;
+      if (j >= MAX_TABS) continue;
       if (pf->tabs[j] == x) { pf->tabkind[j] = (u8)(jc > 3 ? 0 : jc); pf->tablead[j] = (u8)(tlc == 1 || tlc == 5 ? LEAD_DOT : tlc == 2 ? LEAD_HYPHEN : tlc == 3 || tlc == 4 ? LEAD_LINE : LEAD_NONE); continue; }
-      for (m = 7; m > j; m--) { pf->tabs[m] = pf->tabs[m - 1]; pf->tabkind[m] = pf->tabkind[m - 1]; pf->tablead[m] = pf->tablead[m - 1]; }
+      for (m = MAX_TABS - 1; m > j; m--) { pf->tabs[m] = pf->tabs[m - 1]; pf->tabkind[m] = pf->tabkind[m - 1]; pf->tablead[m] = pf->tablead[m - 1]; }
       pf->tabs[j] = x;
       pf->tabkind[j] = (u8)(jc > 3 ? 0 : jc);
       pf->tablead[j] = (u8)(tlc == 1 || tlc == 5 ? LEAD_DOT : tlc == 2 ? LEAD_HYPHEN : tlc == 3 || tlc == 4 ? LEAD_LINE : LEAD_NONE);
@@ -709,9 +710,7 @@ static int list_for(R *r, u32 ilfo)
     if (lv > 0 && l->simple) { *v = ld.lvl[0]; continue; }
     if (o + 28 > r->tn) break;
     for (j = 0; j < 9; j++) nums[j] = (u8)g8(r->t, r->tn, o + 6 + j);
-    v->fmt = (u8)(nfc == 0 ? NF_DECIMAL : nfc == 1 ? NF_UPPER_ROMAN : nfc == 2 ? NF_LOWER_ROMAN : nfc == 3 ? NF_UPPER_LETTER :
-                  nfc == 4 ? NF_LOWER_LETTER : nfc == 5 ? NF_ORDINAL : nfc == 6 ? NF_CARDINAL_TEXT : nfc == 7 ? NF_ORDINAL_TEXT :
-                  nfc == 22 ? NF_DECIMAL_ZERO : nfc == 23 ? NF_BULLET : nfc == 255 ? NF_NONE : NF_DECIMAL);
+    v->fmt = (u8)nf_from_doc((int)nfc);
     v->start = (u16)(start > 32767 ? 1 : start);
     memset(&pf, 0, sizeof pf);
     memset(&pa, 0, sizeof pa);

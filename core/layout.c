@@ -241,7 +241,7 @@ static int make_boxes(Layout *L, Para *p, Work *w, u32 note, u32 enote)
 static i32 next_tab(const ParaFmt *pf, i32 x)      /* x: twips from the left indent */
 {
   int k;
-  for (k = 0; k < 8 && pf->tabs[k]; k++) if (pf->tabs[k] > x) return pf->tabs[k];
+  for (k = 0; k < MAX_TABS && pf->tabs[k]; k++) if (pf->tabs[k] > x) return pf->tabs[k];
   return (x / DEFAULT_TAB + 1) * DEFAULT_TAB;
 }
 /* the same, with the stop's alignment and leader (default stops: left, none) */
@@ -249,7 +249,7 @@ static i32 next_stop(const ParaFmt *pf, i32 x, int *kind, int *lead)
 {
   int k;
   *kind = TAB_LEFT; *lead = LEAD_NONE;
-  for (k = 0; k < 8 && pf->tabs[k]; k++) if (pf->tabs[k] > x) { *kind = pf->tabkind[k]; *lead = pf->tablead[k]; return pf->tabs[k]; }
+  for (k = 0; k < MAX_TABS && pf->tabs[k]; k++) if (pf->tabs[k] > x) { *kind = pf->tabkind[k]; *lead = pf->tablead[k]; return pf->tabs[k]; }
   return (x / DEFAULT_TAB + 1) * DEFAULT_TAB;
 }
 /* the width (fine) of the text after a tab, up to the next tab or line break; for a decimal stop,

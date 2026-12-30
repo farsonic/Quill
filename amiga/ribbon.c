@@ -163,8 +163,8 @@ static const char *const stylesets[] = { "Quill", "Modern", "Classic", "Elegant"
 static const char *const themenames[] = { "Quill", "Amiga", "Workbench", "Boing", "Kickstart", "Paper", "Lagoon", "Velvet" };   /* (TH_ order) */
 static const char *const colorsets[] = { "Quill", "Blue", "Blue Green", "Green", "Orange", "Red", "Violet", "Grey" };          /* (CS_ order) */
 static const char *const pagecolornames[] = { "No Colour", "Light Grey", "Cream", "Light Blue", "Light Green", "Light Yellow", "Light Pink",
-                                              "Lavender", "More Colours..." };
-static const ULONG pagecolorvals[] = { 0xFF000000, 0xF2F2F2, 0xFFF8E7, 0xDEEAF6, 0xE2EFD9, 0xFFF2CC, 0xFBE4D5, 0xE8E0F0, COLOR_MORE };
+                                              "Lavender", "More Colours...", "Fill Effects: Picture..." };   /* (the last: parity 2026-12-30) */
+static const ULONG pagecolorvals[] = { 0xFF000000, 0xF2F2F2, 0xFFF8E7, 0xDEEAF6, 0xE2EFD9, 0xFFF2CC, 0xFBE4D5, 0xE8E0F0, COLOR_MORE, COLOR_PICTURE };
 static const char *const underlines[] = { "Underline", "Double Underline", "Thick Underline", "Dotted Underline", "Dashed Underline", "Wavy Underline",
                                           "Words Only", "More Underlines..." };   /* (UL_ order, then the Font window) */
 static const char *const themefonts[] = { "Times New Roman / Arial", "Calibri / Cambria", "Calibri", "Cambria / Calibri", "Arial", "Times New Roman" };

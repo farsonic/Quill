@@ -26,6 +26,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "charfx.h"
 #include "docx.h"
 #include "fmtio.h"
 #include "codepage.h"
@@ -931,8 +932,8 @@ static u8 tabkind, tablead;
 static void add_tab(GState *g, i32 x)
 {
   int k;
-  for (k = 0; k < 8 && g->pf.tabs[k]; k++) ;
-  if (k < 8 && x > 0) { g->pf.tabs[k] = x; g->pf.tabkind[k] = tabkind; g->pf.tablead[k] = tablead; if (k < 7) g->pf.tabs[k + 1] = 0; }
+  for (k = 0; k < MAX_TABS && g->pf.tabs[k]; k++) ;
+  if (k < MAX_TABS && x > 0 && x < 32767) { g->pf.tabs[k] = (i16)x; g->pf.tabkind[k] = tabkind; g->pf.tablead[k] = tablead; if (k < MAX_TABS - 1) g->pf.tabs[k + 1] = 0; }
   tabkind = TAB_LEFT; tablead = LEAD_NONE;
   g->pmask |= PM_TABS;
 }
@@ -1057,9 +1058,7 @@ static void control(R *r, const char *w, int has, long v, int star)
     if (kw(w, "levelnumbers")) { dest(r, g, D_SKIP); return; }
     if (!lv) return;
     if ((kw(w, "levelnfc") || kw(w, "levelnfcn")) && has) {
-      switch (v) { case 0: lv->fmt = NF_DECIMAL; break; case 1: lv->fmt = NF_UPPER_ROMAN; break; case 2: lv->fmt = NF_LOWER_ROMAN; break;
-                   case 3: lv->fmt = NF_UPPER_LETTER; break; case 4: lv->fmt = NF_LOWER_LETTER; break; case 23: lv->fmt = NF_BULLET; break;
-                   case 255: lv->fmt = NF_NONE; break; default: lv->fmt = NF_DECIMAL; }
+      lv->fmt = (u8)nf_from_doc((int)v);
       return;
     }
     if (kw(w, "levelstartat") && has) { lv->start = (u16)(v < 0 ? 0 : v); return; }
@@ -1908,7 +1907,7 @@ static void wpf(W *w, const ParaFmt *p, int instyle)
   buf_adds(b, p->nowidow ? "\\nowidctlpar" : "\\widctlpar");
   if (!instyle && p->pagebreak) buf_adds(b, "\\pagebb");
   if (p->contextual) buf_adds(b, "\\contextualspace");
-  for (k = 0; k < 8 && p->tabs[k]; k++) {
+  for (k = 0; k < MAX_TABS && p->tabs[k]; k++) {
     static const char *const tk[4] = { "", "\\tqc", "\\tqr", "\\tqdec" };
     static const char *const tl[4] = { "", "\\tldot", "\\tlhyph", "\\tlul" };
     buf_printf(b, "%s%s\\tx%ld", tk[p->tabkind[k] & 3], tl[p->tablead[k] & 3], (long)p->tabs[k]);
@@ -2286,15 +2285,7 @@ static void wlists(W *w)
     for (k = 0; k < 9; k++) {
       const ListLevel *lv = &d->lists[i].lvl[k];
       int nfc;
-      switch (lv->fmt) {
-      case NF_BULLET: nfc = 23; break;
-      case NF_UPPER_ROMAN: nfc = 1; break;
-      case NF_LOWER_ROMAN: nfc = 2; break;
-      case NF_UPPER_LETTER: nfc = 3; break;
-      case NF_LOWER_LETTER: nfc = 4; break;
-      case NF_NONE: nfc = 255; break;
-      default: nfc = 0;
-      }
+      nfc = nf_to_doc(lv->fmt);
       buf_printf(b, "{\\listlevel\\levelnfc%d\\levelnfcn%d\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat%d", nfc, nfc, (int)lv->start);
       wlevel_text(w, lv);
       if (lv->font[0] && !strstr(lv->font, "Symbol") && !strstr(lv->font, "Wingdings")) {

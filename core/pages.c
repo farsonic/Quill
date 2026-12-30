@@ -404,6 +404,42 @@ int pages_wm_picture(Doc *d, const u8 *data, u32 len)
   d->wm.text[0] = 0;
   return 1;
 }
+/* (parity 2026-12-30) the page background's picture: a copy of the file kept (0 if it can't be read) */
+int pages_bg_picture(Doc *d, const u8 *data, u32 len, int tile)
+{
+  u32 w, h;
+  int t = img_info(data, len, &w, &h);
+  u8 *c;
+  if (t == IMG_NONE || t == IMG_ILBM || t == IMG_WEBP || !w || !h || !(c = (u8 *)malloc(len))) return 0;
+  memcpy(c, data, len);
+  free(d->bgpic);
+  d->bgpic = c; d->bgpiclen = len; d->bgpictype = (u8)t; d->bgpw = w; d->bgph = h; d->bgtile = (u8)(tile != 0);
+  return 1;
+}
+void pages_bg_clear(Doc *d)
+{
+  free(d->bgpic);
+  d->bgpic = NULL; d->bgpiclen = d->bgpw = d->bgph = 0; d->bgtile = 0;
+}
+/* where the background picture goes on a page: n rectangles (twips from the page's top left), at most
+   max; stretched: the page; tiled: its own size at 96 dpi (15 twips a pixel, at least 60 twips) from the
+   top left, the last row and column running off the page */
+int pages_bg_tiles(const Doc *d, const PageSetup *pg, i32 *rect, int max)
+{
+  i32 tw, th, x, y;
+  int n = 0;
+  if (!d->bgpic) return 0;
+  if (!d->bgtile) { if (max < 1) return 0; rect[0] = 0; rect[1] = 0; rect[2] = pg->width; rect[3] = pg->height; return 1; }
+  tw = (i32)d->bgpw * 15; th = (i32)d->bgph * 15;
+  if (tw < 60) tw = 60;
+  if (th < 60) th = 60;
+  for (y = 0; y < pg->height; y += th)
+    for (x = 0; x < pg->width; x += tw) {
+      if (n >= max) return n;
+      rect[n * 4] = x; rect[n * 4 + 1] = y; rect[n * 4 + 2] = tw; rect[n * 4 + 3] = th; n++;
+    }
+  return n;
+}
 void pages_wm_box(const Doc *d, const PageSetup *pg, i32 *x, i32 *y, i32 *w, i32 *h)
 {
   i32 bw = pg->width - pg->left - pg->right, bh = pg->height - pg->top - pg->bottom;

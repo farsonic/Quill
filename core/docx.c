@@ -87,6 +87,8 @@ typedef struct {
   int w5r; RPr w5rold; char w5rstyle[40]; u16 w5rrid; const char *w5rraw; size_t w5rrawn;
   int w5p; PPr w5pold; char w5pstyle[40]; u16 w5prid; const char *w5praw; size_t w5prawn;
   char w5move[40];
+  /* (parity 2026-12-30) positional tabs (w:ptab) read as tabs, their stops placed once the page is known */
+  struct { Para *p; u8 align, rel, lead; } ptab[32]; int nptab;
 } Ctx;
 static void wp5_read_rprchange(Xml *x, Ctx *c), wp5_read_pprchange(Xml *x, Ctx *c);   /* (WP5's, further down) */
 static void rel_by_id(const char *rels, size_t n, const char *id, const char *base, char *out, size_t cap);
@@ -375,6 +377,17 @@ static void parse_ppr(Xml *x, Ctx *c, PPr *p, char *pstyle, RPr *mark)
       if (attr_num(x, "right", &k) || attr_num(x, "end", &k)) p->pf.right = k;
       if (attr_num(x, "firstLine", &k)) p->pf.first = k;
       if (attr_num(x, "hanging", &h)) p->pf.first = -h;
+      {
+        /* (parity 2026-12-30) indents in hundredths of a character (East Asian documents): they win over
+           the twips, a character being as wide as Normal's size (twips written back) */
+        i32 cw = c->d && c->d->nstyles && c->d->styles[0].cf.size ? (i32)c->d->styles[0].cf.size * 10 : 210;
+#define CHARS(v) ((v) > 100000 || (v) < -100000 ? 0 : (v) * cw / 100)
+        if ((attr_num(x, "leftChars", &k) || attr_num(x, "startChars", &k)) && k) p->pf.left = CHARS(k);
+        if ((attr_num(x, "rightChars", &k) || attr_num(x, "endChars", &k)) && k) p->pf.right = CHARS(k);
+        if (attr_num(x, "firstLineChars", &k) && k) p->pf.first = CHARS(k);
+        if (attr_num(x, "hangingChars", &k) && k) p->pf.first = -CHARS(k);
+#undef CHARS
+      }
     }
     else if (!strcmp(n, "spacing")) {
       if (attr_num(x, "before", &k)) { p->set |= PM_SPACING; p->pf.before = k; }
@@ -433,7 +446,7 @@ static void parse_ppr(Xml *x, Ctx *c, PPr *p, char *pstyle, RPr *mark)
         if (x->type == XT_END && x->depth < d1) break;
         if (x->type == XT_START && !strcmp(x->name, "tab")) {
           const char *tv = xml_attr(x, "val"), *ld = xml_attr(x, "leader");
-          if (nt < 8 && attr_num(x, "pos", &k) && k > 0 && !(tv && (!strcmp(tv, "clear") || !strcmp(tv, "bar") || !strcmp(tv, "num")))) {
+          if (nt < MAX_TABS && attr_num(x, "pos", &k) && k > 0 && k < 32767 && !(tv && (!strcmp(tv, "clear") || !strcmp(tv, "bar") || !strcmp(tv, "num")))) {
             int j = nt++;
             /* in order of position */
             while (j > 0 && p->pf.tabs[j - 1] > k) { p->pf.tabs[j] = p->pf.tabs[j - 1]; p->pf.tabkind[j] = p->pf.tabkind[j - 1]; p->pf.tablead[j] = p->pf.tablead[j - 1]; j--; }
@@ -2143,7 +2156,24 @@ static void parse_run(Xml *x, PCtx *pc)
       }
       continue;
     }
-    else if (!strcmp(n, "tab") || !strcmp(n, "ptab")) { Para *p = cur(pc); if (p) para_append(p, "\t", 1, &f); }
+    else if (!strcmp(n, "tab")) { Para *p = cur(pc); if (p) para_append(p, "\t", 1, &f); }
+    else if (!strcmp(n, "ptab")) {
+      /* a positional tab: a tab here and a stop where it aligns (left, centre or right of the margins
+         or the indents), placed by ptab_stops once the page is known */
+      Para *p = cur(pc);
+      const char *al = xml_attr(x, "alignment"), *rel = xml_attr(x, "relativeTo"), *ld = xml_attr(x, "leader");
+      if (p) {
+        para_append(p, "\t", 1, &f);
+        if (pc->c->nptab < 32) {
+          pc->c->ptab[pc->c->nptab].p = p;
+          pc->c->ptab[pc->c->nptab].align = (u8)(al && !strcmp(al, "center") ? TAB_CENTER : al && !strcmp(al, "right") ? TAB_RIGHT : TAB_LEFT);
+          pc->c->ptab[pc->c->nptab].rel = (u8)(rel && !strcmp(rel, "indent"));
+          pc->c->ptab[pc->c->nptab].lead = (u8)(!ld ? LEAD_NONE : !strcmp(ld, "dot") || !strcmp(ld, "middleDot") ? LEAD_DOT : !strcmp(ld, "hyphen") ? LEAD_HYPHEN :
+                                                !strcmp(ld, "underscore") ? LEAD_LINE : LEAD_NONE);
+          pc->c->nptab++;
+        }
+      }
+    }
     else if (!strcmp(n, "noBreakHyphen")) run_text(pc, "\xE2\x80\x91", 3, &f);
     else if (!strcmp(n, "softHyphen")) run_text(pc, "\xC2\xAD", 2, &f);      /* (WP10: an optional hyphen, U+00AD) */
     else if (!strcmp(n, "br") || !strcmp(n, "cr")) {
@@ -2966,6 +2996,22 @@ static int parse_document(Ctx *c, const char *xml, size_t n)
       /* the page colour */
       const char *col = xml_attr(&x, "color");
       if (col && strlen(col) == 6 && strcmp(col, "auto")) c->d->pagecolor = HL_ON | (u32)strtoul(col, NULL, 16);
+      continue;
+    }
+    if (!inbody && !strcmp(x.name, "fill") && !c->d->bgpic && c->rels && c->z) {
+      /* (parity 2026-12-30) w:background's v:background v:fill: a picture stretched ("frame") or tiled */
+      const char *rid = xml_attr(&x, "r:id"), *ty = xml_attr(&x, "type");
+      char path[300];
+      size_t len = 0;
+      u8 *data;
+      if (!rid) rid = xml_attr(&x, "id");
+      if (rid && ty && (!strcmp(ty, "frame") || !strcmp(ty, "tile"))) {
+        rel_by_id(c->rels, c->rn, rid, c->base, path, sizeof path);
+        if (path[0] && (data = (u8 *)zip_read(c->z, zip_find(c->z, path), &len))) {
+          if (!pages_bg_picture(c->d, data, (u32)len, !strcmp(ty, "tile"))) c->lost |= LOST_PICTURES;
+          free(data);
+        }
+      }
       continue;
     }
     if (!inbody) continue;
@@ -3889,6 +3935,27 @@ static void docx_read_parts_ext(Ctx *c, ZipReader *z, const char *docrels, size_
    comments (so references in the text can find them), settings, the body, and last the headers and
    footers the sections name. A missing part other than the body is just skipped. The new Doc
    has no undo history and is not marked modified. */
+/* positional tabs' stops: in each paragraph that has one, a stop where it aligns on the document's
+   page (left: the margin or indent itself, nothing to add), kept in order; written back as stops */
+static void ptab_stops(Ctx *c)
+{
+  const PageSetup *pg = &c->d->page;
+  int i, k, j;
+  for (i = 0; i < c->nptab; i++) {
+    Para *p = c->ptab[i].p;
+    i32 w = pg->width - pg->left - pg->right - pg->gutter, x;
+    if (c->ptab[i].align == TAB_LEFT) continue;
+    if (c->ptab[i].rel) w -= p->pf.left + p->pf.right;
+    x = c->ptab[i].align == TAB_CENTER ? w / 2 : w;
+    if (!c->ptab[i].rel) x -= p->pf.left;                 /* (stops count from the left indent) */
+    if (x <= 0 || x >= 32767) continue;
+    for (k = 0; k < MAX_TABS && p->pf.tabs[k] && p->pf.tabs[k] < x; k++) ;
+    if (k >= MAX_TABS || p->pf.tabs[k] == x) continue;
+    for (j = MAX_TABS - 1; j > k; j--) { p->pf.tabs[j] = p->pf.tabs[j - 1]; p->pf.tabkind[j] = p->pf.tabkind[j - 1]; p->pf.tablead[j] = p->pf.tablead[j - 1]; }
+    p->pf.tabs[k] = (i16)x; p->pf.tabkind[k] = c->ptab[i].align; p->pf.tablead[k] = c->ptab[i].lead;
+    p->ver++;
+  }
+}
 Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t errcap)
 {
   ZipReader z;
@@ -4000,6 +4067,7 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
     }
     free(res);
   }
+  ptab_stops(&c);
   /* sections set up as the last one (the document's page setup) have the document's */
   {
     int n;
@@ -4169,9 +4237,9 @@ static void w_ppr_body(Buf *b, Doc *d, const ParaFmt *p, const ParaFmt *base, in
                                  memcmp(p->tablead, base->tablead, sizeof p->tablead))) {
     static const char *const kinds[4] = { "left", "center", "right", "decimal" }, *const leads[4] = { "", " w:leader=\"dot\"", " w:leader=\"hyphen\"", " w:leader=\"underscore\"" };
     buf_adds(b, "<w:tabs>");
-    for (k = 0; k < 8 && p->tabs[k]; k++)
+    for (k = 0; k < MAX_TABS && p->tabs[k]; k++)
       buf_printf(b, "<w:tab w:val=\"%s\"%s w:pos=\"%ld\"/>", kinds[p->tabkind[k] & 3], leads[p->tablead[k] & 3], (long)p->tabs[k]);
-    if (!p->tabs[0]) for (k = 0; k < 8 && base->tabs[k]; k++) buf_printf(b, "<w:tab w:val=\"clear\" w:pos=\"%ld\"/>", (long)base->tabs[k]);
+    if (!p->tabs[0]) for (k = 0; k < MAX_TABS && base->tabs[k]; k++) buf_printf(b, "<w:tab w:val=\"clear\" w:pos=\"%ld\"/>", (long)base->tabs[k]);
     buf_adds(b, "</w:tabs>");
   }
   wp27_write_ppr(b, p, base, full, 0);          /* (WP27: Asian typography, w:bidi, w:snapToGrid) */
@@ -5610,7 +5678,11 @@ static char *w_document(Doc *d, size_t *len)
   buf_init(&o);
   buf_adds(&o, XMLHDR);
   buf_adds(&o, "<w:document "); buf_adds(&o, WNS); buf_adds(&o, ">");
-  if (d->pagecolor) buf_printf(&o, "<w:background w:color=\"%06lX\"/>", (unsigned long)(d->pagecolor & 0xFFFFFF));   /* (the page colour) */
+  if (d->bgpic)                                   /* (parity 2026-12-30: with its picture) */
+    buf_printf(&o, "<w:background w:color=\"%06lX\"><v:background id=\"_x0000_s1025\" o:bwmode=\"white\" o:targetscreensize=\"1024,768\">"
+                   "<v:fill r:id=\"" PAGES_BG_RELID "\" o:title=\"\" recolor=\"t\" type=\"%s\"/></v:background></w:background>",
+               (unsigned long)(d->pagecolor ? d->pagecolor & 0xFFFFFF : 0xFFFFFF), d->bgtile ? "tile" : "frame");
+  else if (d->pagecolor) buf_printf(&o, "<w:background w:color=\"%06lX\"/>", (unsigned long)(d->pagecolor & 0xFFFFFF));   /* (the page colour) */
   buf_adds(&o, "<w:body>");
   w_inbody = 1; w_bmark = 0; w_perm = 0;
   for (i = 0; i < d->np; i++) {
@@ -6071,6 +6143,11 @@ static void docx_write_parts_ext(Doc *d, DocxOut *o)
   /* WP21b: */
   /* WP22a: */
   { const char *ct = NULL, *nm = pages_wm_part(d, &ct); if (nm[0]) docx_out_part(o, nm, ct, NULL, NULL, NULL, d->wm.pic, d->wm.piclen); }
+  if (d->bgpic) {                                 /* (parity 2026-12-30) the page background's picture */
+    char nm[40], ct[24];
+    sprintf(nm, "word/media/background1.%s", objfx_ext(d->bgpictype)); sprintf(ct, "image/%s", objfx_ext(d->bgpictype));
+    docx_out_part(o, nm, ct, "word/document.xml", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", PAGES_BG_RELID, d->bgpic, d->bgpiclen);
+  }
   /* WP22b: */
   /* WP23: */
   write_template_parts(d, o);
@@ -6296,7 +6373,7 @@ u8 *docx_save(Doc *d, size_t *len)
       "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
     docx_write_settings_ext(d, &st, 0);
     if (d->removepi) buf_adds(&st, "<w:removePersonalInformation/>");      /* (after w:zoom, before w:displayBackgroundShape) */
-    if (d->pagecolor) buf_adds(&st, "<w:displayBackgroundShape/>");
+    if (d->pagecolor || d->bgpic) buf_adds(&st, "<w:displayBackgroundShape/>");
     pages_write_settings(d, &st, 10);             /* (WP22a: mirror margins, gutter at top...: first after it, as the schema orders them) */
     docx_write_settings_ext(d, &st, 1);
     buf_adds(&st, "<w:defaultTabStop w:val=\"720\"/>");

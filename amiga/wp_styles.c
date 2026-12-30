@@ -218,7 +218,7 @@ static void pf_text(const Doc *d, const ParaFmt *p, unsigned mask, char *out, si
   if ((mask & PM_CONTEXT) && p->contextual) addf(out, cap, tr("Don't add space between paragraphs of the same style"));
   if ((mask & PM_TABS) && p->tabs[0]) {
     snprintf(b, sizeof b, "%s:", tr("Tab stops"));
-    for (k = 0; k < 8 && p->tabs[k]; k++) { tw_text(p->tabs[k], v, 0); if (strlen(b) + strlen(v) + 3 < sizeof b) { strcat(b, " "); strcat(b, v); } }
+    for (k = 0; k < MAX_TABS && p->tabs[k]; k++) { tw_text(p->tabs[k], v, 0); if (strlen(b) + strlen(v) + 3 < sizeof b) { strcat(b, " "); strcat(b, v); } }
     addf(out, cap, b);
   }
   if ((mask & PM_BORDER) && (p->bstyle[0] || p->bstyle[1] || p->bstyle[2] || p->bstyle[3] || p->bstyle[4])) addf(out, cap, tr("Border"));
@@ -256,7 +256,7 @@ static unsigned pf_diff(const ParaFmt *a, const ParaFmt *b)
   if (a->left != b->left || a->right != b->right || a->first != b->first) m |= PM_INDENT;
   if (a->before != b->before || a->after != b->after) m |= PM_SPACING;
   if (a->line != b->line || a->linerule != b->linerule) m |= PM_LINE;
-  for (k = 0; k < 8; k++) if (a->tabs[k] != b->tabs[k] || a->tabkind[k] != b->tabkind[k]) m |= PM_TABS;
+  for (k = 0; k < MAX_TABS; k++) if (a->tabs[k] != b->tabs[k] || a->tabkind[k] != b->tabkind[k]) m |= PM_TABS;
   if (a->keepnext != b->keepnext) m |= PM_KEEP;
   if (a->keeplines != b->keeplines || a->nowidow != b->nowidow) m |= PM_PAGINATION;
   if (a->pagebreak != b->pagebreak) m |= PM_BREAK;
@@ -965,7 +965,7 @@ static void tabs_fill(void)
   int k;
   static const char *const al[4] = { "Left", "Centre", "Right", "Decimal" };
   DoMethod(sd_tabs, MUIM_List_Clear);
-  for (k = 0; k < 8 && sd_tabpf.tabs[k]; k++) {
+  for (k = 0; k < MAX_TABS && sd_tabpf.tabs[k]; k++) {
     char b[80], v[24];
     tw_text(sd_tabpf.tabs[k], v, 0);
     snprintf(b, sizeof b, "%s  %s", v, tr(al[sd_tabpf.tabkind[k] & 3]));
@@ -976,13 +976,13 @@ static void tabs_cmd(ULONG id)
 {
   ParaFmt *p = &sd_tabpf;
   int k, n;
-  for (n = 0; n < 8 && p->tabs[n]; n++) ;
+  for (n = 0; n < MAX_TABS && p->tabs[n]; n++) ;
   if (id == ID_SD_TABALL) { memset(p->tabs, 0, sizeof p->tabs); memset(p->tabkind, 0, sizeof p->tabkind); memset(p->tablead, 0, sizeof p->tablead); }
   else if (id == ID_SD_TABCLR) {
     LONG a = active(sd_tabs);
     if (a < 0 || a >= n) { beep(); return; }
-    for (k = (int)a; k < 7; k++) { p->tabs[k] = p->tabs[k + 1]; p->tabkind[k] = p->tabkind[k + 1]; p->tablead[k] = p->tablead[k + 1]; }
-    p->tabs[7] = 0;
+    for (k = (int)a; k < MAX_TABS - 1; k++) { p->tabs[k] = p->tabs[k + 1]; p->tabkind[k] = p->tabkind[k + 1]; p->tablead[k] = p->tablead[k + 1]; }
+    p->tabs[MAX_TABS - 1] = 0;
   } else if (id == ID_SD_TABPICK) {
     LONG a = active(sd_tabs);
     char v[24];
@@ -994,7 +994,8 @@ static void tabs_cmd(ULONG id)
     i32 pos = parse_tw(get_str(sd_tpos), 0);
     if (pos <= 0) { beep(); return; }
     for (k = 0; k < n && p->tabs[k] != pos; k++) ;
-    if (k == n) { if (n >= 8) { beep(); return; } n++; }
+    if (pos > 32767 || (k == n && n >= MAX_TABS)) { beep(); return; }
+    if (k == n) n++;
     p->tabs[k] = pos; p->tabkind[k] = (u8)cyc(sd_talign); p->tablead[k] = (u8)cyc(sd_tlead);
     /* in order of position */
     for (k = 1; k < n; k++) {

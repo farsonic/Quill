@@ -35,6 +35,7 @@
 #include <clib/alib_protos.h>
 #include "quill.h"
 #include "wp_pages.h"
+#include "../core/pages.h"
 /* the dialogs' labels: Quill's in the dark theme (MUI's own are drawn black) */
 #undef Label
 #undef Label1
@@ -1115,7 +1116,7 @@ static void tabs_fill(void)
   char line[64], len[24];
   set(tablist, MUIA_List_Quiet, TRUE);
   DoMethod(tablist, MUIM_List_Clear);
-  for (k = 0; k < 8 && curtabs.pos[k]; k++) {
+  for (k = 0; k < MAX_TABS && curtabs.pos[k]; k++) {
     tab_text(curtabs.pos[k], len);
     sprintf(line, "%s  %s%s", len, tr(kinds[curtabs.kind[k] & 3]), leads[curtabs.lead[k] & 3]);
     DoMethod(tablist, MUIM_List_InsertSingle, (ULONG)line, MUIV_List_Insert_Bottom);
@@ -1163,12 +1164,12 @@ static void open_tabs(void)
   set(tabwin, MUIA_Window_ActiveObject, (ULONG)tabpos);
 }
 /* the Tabs window's buttons: Set (adds a stop, or changes the one within 10 twips), Clear, Clear All,
-   and a list line picked (its stop into the fields). Stops are kept in order, 8 at most, a 0
+   and a list line picked (its stop into the fields). Stops are kept in order, MAX_TABS at most, a 0
    position ending the list; each change goes to the paragraph through the view at once */
 static void tabs_command(ULONG id)
 {
   int k, n;
-  for (n = 0; n < 8 && curtabs.pos[n]; n++) ;
+  for (n = 0; n < MAX_TABS && curtabs.pos[n]; n++) ;
   if (id == ID_TABPICK) {
     LONG a = -1;
     char len[24];
@@ -1191,11 +1192,11 @@ static void tabs_command(ULONG id)
     for (k = 0; k < n && (curtabs.pos[k] < pos - 10 || curtabs.pos[k] > pos + 10); k++) ;   /* the same stop, near enough */
     if (id == ID_TABCLEAR) {
       if (k == n) return;
-      for (; k < 7; k++) { curtabs.pos[k] = curtabs.pos[k + 1]; curtabs.kind[k] = curtabs.kind[k + 1]; curtabs.lead[k] = curtabs.lead[k + 1]; }
-      curtabs.pos[7] = 0;
+      for (; k < MAX_TABS - 1; k++) { curtabs.pos[k] = curtabs.pos[k + 1]; curtabs.kind[k] = curtabs.kind[k + 1]; curtabs.lead[k] = curtabs.lead[k + 1]; }
+      curtabs.pos[MAX_TABS - 1] = 0;
     } else {
       if (k == n) {
-        if (n == 8) { DisplayBeep(NULL); return; }
+        if (n == MAX_TABS || pos > 32767) { DisplayBeep(NULL); return; }
         /* in order */
         for (k = n; k > 0 && curtabs.pos[k - 1] > pos; k--) { curtabs.pos[k] = curtabs.pos[k - 1]; curtabs.kind[k] = curtabs.kind[k - 1]; curtabs.lead[k] = curtabs.lead[k - 1]; }
       }
@@ -3682,6 +3683,23 @@ static void link_copy(void)
   utf8_to_latin1(q->url, (u32)strlen(q->url), lat, sizeof lat);
   clip_write(lat, (long)strlen(lat));
 }
+/* (parity 2026-12-30) Design > Page Color > Fill Effects: Picture...: a picture tiled or stretched
+   behind every page (core/pages.c pages_bg_picture); No Colour takes it away again */
+static void page_picture(void)
+{
+  static char path[256];
+  size_t n = 0;
+  u8 *data;
+  int k;
+  if (!wp_file_request(0, "Select Picture", path, sizeof path, "#?.(png|jpg|jpeg|gif|bmp)")) return;
+  if (!(k = wp_ask("_Tile|_Stretch|_Cancel", "%s", tr("Tile the picture across the page, or stretch it over the whole page?")))) return;
+  data = file_read(path, &n);
+  if (!data || !pages_bg_picture(doc, data, (u32)n, k == 1)) { free(data); wp_ask("OK", "That picture can't be read (PNG, JPEG, GIF or BMP).", NULL); return; }
+  free(data);
+  doc->dirty = 1;
+  set(view, MUIA_Quill_Changed, TRUE);
+  DoMethod(view, MUIM_Quill_Relayout);
+}
 /* a choice from one of the ribbon's lists or galleries: id says which list, MUIA_Ribbon_Value which
    entry (or, for the colour lists, the colour as 0xRRGGBB) */
 static void ribbon_pick(ULONG id, LONG v)
@@ -3690,6 +3708,7 @@ static void ribbon_pick(ULONG id, LONG v)
   Para *p;
   Pos *c = NULL;
   if ((ULONG)v == COLOR_MORE) { open_morecol(id); return; }       /* a colour list's More Colours... */
+  if ((ULONG)v == COLOR_PICTURE) { page_picture(); return; }      /* (parity 2026-12-30) Page Color's picture */
   get(view, MUIA_Quill_Caret, &c);
   p = c && c->para < doc->np ? doc->p[c->para] : doc->p[0];
   memset(&q, 0, sizeof q);
@@ -3744,7 +3763,9 @@ static void ribbon_pick(ULONG id, LONG v)
     break;
   case ID_COLORSETDD: if (v >= 0 && v < CS_N) DoMethod(view, MUIM_Quill_Command, CMD_DOCLOOK, (ULONG)(3 << 8 | v)); break;
   case ID_THEMEDD: if (v >= 0 && v < TH_N) DoMethod(view, MUIM_Quill_Command, CMD_DOCLOOK, (ULONG)(4 << 8 | v)); break;
-  case ID_PAGECOLORDD: DoMethod(view, MUIM_Quill_Command, CMD_PAGECOLOR, v == COLOR_AUTO ? 0 : HL_ON | (v & 0xFFFFFF)); break;
+  case ID_PAGECOLORDD:
+    if (v == COLOR_AUTO && doc->bgpic) { pages_bg_clear(doc); doc->dirty = 1; set(view, MUIA_Quill_Changed, TRUE); DoMethod(view, MUIM_Quill_Relayout); }   /* (No Colour: the picture too) */
+    DoMethod(view, MUIM_Quill_Command, CMD_PAGECOLOR, v == COLOR_AUTO ? 0 : HL_ON | (v & 0xFFFFFF)); break;
   case ID_SHAPESDD: case ID_OBJFILLDD: case ID_OBJLINEDD: case ID_OBJWEIGHTDD: case ID_OBJDASHDD: case ID_OBJPOSDD: case ID_OBJWRAPDD: case ID_OBJROTDD:
     obj_choice(id, v); break;
   case ID_ACCEPTDD: case ID_REJECTDD: {

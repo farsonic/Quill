@@ -130,8 +130,94 @@ static const char *const ordones[20] = { "", "First", "Second", "Third", "Fourth
                                          "Eleventh", "Twelfth", "Thirteenth", "Fourteenth", "Fifteenth", "Sixteenth", "Seventeenth", "Eighteenth",
                                          "Nineteenth" };
 static const char *const ordtens[10] = { "", "", "Twentieth", "Thirtieth", "Fortieth", "Fiftieth", "Sixtieth", "Seventieth", "Eightieth", "Ninetieth" };
+/* the letters a counting by letters goes through (UTF-8, a space between): repeated past the end, as
+   Word's letters are (aa, bb), up to 4 times */
+static const char *const nf_alpha[] = {
+  /* NF_RUSSIAN_LOWER */ "\320\260 \320\261 \320\262 \320\263 \320\264 \320\265 \320\266 \320\267 \320\270 \320\272 \320\273 \320\274 \320\275 \320\276 \320\277 \321\200 \321\201 \321\202 \321\203 \321\204 \321\205 \321\206 \321\207 \321\210 \321\211 \321\215 \321\216 \321\217",
+  /* NF_ARABIC_ALPHA */ "\330\243 \330\250 \330\252 \330\253 \330\254 \330\255 \330\256 \330\257 \330\260 \330\261 \330\262 \330\263 \330\264 \330\265 \330\266 \330\267 \330\270 \330\271 \330\272 \331\201 \331\202 \331\203 \331\204 \331\205 \331\206 \331\207 \331\210 \331\212",
+  /* NF_ARABIC_ABJAD */ "\330\243 \330\250 \330\254 \330\257 \331\207 \331\210 \330\262 \330\255 \330\267 \331\212 \331\203 \331\204 \331\205 \331\206 \330\263 \330\271 \331\201 \330\265 \331\202 \330\261 \330\264 \330\252 \330\253 \330\256 \330\260 \330\266 \330\270 \330\272",
+  /* NF_HEBREW2 */ "\327\220 \327\221 \327\222 \327\223 \327\224 \327\225 \327\226 \327\227 \327\230 \327\231 \327\233 \327\234 \327\236 \327\240 \327\241 \327\242 \327\244 \327\246 \327\247 \327\250 \327\251 \327\252",
+  /* NF_AIUEO */ "\357\275\261 \357\275\262 \357\275\263 \357\275\264 \357\275\265 \357\275\266 \357\275\267 \357\275\270 \357\275\271 \357\275\272 \357\275\273 \357\275\274 \357\275\275 \357\275\276 \357\275\277 \357\276\200 \357\276\201 \357\276\202 \357\276\203 \357\276\204 \357\276\205 \357\276\206 \357\276\207 \357\276\210 \357\276\211 \357\276\212 \357\276\213 \357\276\214 \357\276\215 \357\276\216 \357\276\217 \357\276\220 \357\276\221 \357\276\222 \357\276\223 \357\276\224 \357\276\225 \357\276\226 \357\276\227 \357\276\230 \357\276\231 \357\276\232 \357\276\233 \357\276\234 \357\275\246 \357\276\235",
+  /* NF_AIUEO_FULLWIDTH */ "\343\202\242 \343\202\244 \343\202\246 \343\202\250 \343\202\252 \343\202\253 \343\202\255 \343\202\257 \343\202\261 \343\202\263 \343\202\265 \343\202\267 \343\202\271 \343\202\273 \343\202\275 \343\202\277 \343\203\201 \343\203\204 \343\203\206 \343\203\210 \343\203\212 \343\203\213 \343\203\214 \343\203\215 \343\203\216 \343\203\217 \343\203\222 \343\203\225 \343\203\230 \343\203\233 \343\203\236 \343\203\237 \343\203\240 \343\203\241 \343\203\242 \343\203\244 \343\203\246 \343\203\250 \343\203\251 \343\203\252 \343\203\253 \343\203\254 \343\203\255 \343\203\257 \343\203\262 \343\203\263",
+  /* NF_IROHA */ "\357\275\262 \357\276\233 \357\276\212 \357\276\206 \357\276\216 \357\276\215 \357\276\204 \357\276\201 \357\276\230 \357\276\207 \357\276\231 \357\275\246 \357\276\234 \357\275\266 \357\276\226 \357\276\200 \357\276\232 \357\275\277 \357\276\202 \357\276\210 \357\276\205 \357\276\227 \357\276\221 \357\275\263 \343\203\260 \357\276\211 \357\275\265 \357\275\270 \357\276\224 \357\276\217 \357\275\271 \357\276\214 \357\275\272 \357\275\264 \357\276\203 \357\275\261 \357\275\273 \357\275\267 \357\276\225 \357\276\222 \357\276\220 \357\275\274 \343\203\261 \357\276\213 \357\276\223 \357\275\276 \357\275\275",
+  /* NF_IROHA_FULLWIDTH */ "\343\202\244 \343\203\255 \343\203\217 \343\203\213 \343\203\233 \343\203\230 \343\203\210 \343\203\201 \343\203\252 \343\203\214 \343\203\253 \343\203\262 \343\203\257 \343\202\253 \343\203\250 \343\202\277 \343\203\254 \343\202\275 \343\203\204 \343\203\215 \343\203\212 \343\203\251 \343\203\240 \343\202\246 \343\203\260 \343\203\216 \343\202\252 \343\202\257 \343\203\244 \343\203\236 \343\202\261 \343\203\225 \343\202\263 \343\202\250 \343\203\206 \343\202\242 \343\202\265 \343\202\255 \343\203\246 \343\203\241 \343\203\237 \343\202\267 \343\203\261 \343\203\222 \343\203\242 \343\202\273 \343\202\271",
+  /* NF_GANADA */ "\352\260\200 \353\202\230 \353\213\244 \353\235\274 \353\247\210 \353\260\224 \354\202\254 \354\225\204 \354\236\220 \354\260\250 \354\271\264 \355\203\200 \355\214\214 \355\225\230",
+  /* NF_CHOSUNG */ "\343\204\261 \343\204\264 \343\204\267 \343\204\271 \343\205\201 \343\205\202 \343\205\205 \343\205\207 \343\205\210 \343\205\212 \343\205\213 \343\205\214 \343\205\215 \343\205\216",
+  /* NF_THAI_LETTERS */ "\340\270\201 \340\270\202 \340\270\204 \340\270\207 \340\270\210 \340\270\211 \340\270\212 \340\270\213 \340\270\214 \340\270\215 \340\270\216 \340\270\217 \340\270\220 \340\270\221 \340\270\222 \340\270\223 \340\270\224 \340\270\225 \340\270\226 \340\270\227 \340\270\230 \340\270\231 \340\270\232 \340\270\233 \340\270\234 \340\270\235 \340\270\236 \340\270\237 \340\270\240 \340\270\241 \340\270\242 \340\270\243 \340\270\245 \340\270\247 \340\270\250 \340\270\251 \340\270\252 \340\270\253 \340\270\254 \340\270\255 \340\270\256",
+  /* NF_HINDI_VOWELS */ "\340\244\205 \340\244\206 \340\244\207 \340\244\210 \340\244\211 \340\244\212 \340\244\213 \340\244\217 \340\244\220 \340\244\223 \340\244\224 \340\244\205\340\244\202 \340\244\205\340\244\203",
+  /* NF_HINDI_CONSONANTS */ "\340\244\225 \340\244\226 \340\244\227 \340\244\230 \340\244\231 \340\244\232 \340\244\233 \340\244\234 \340\244\235 \340\244\236 \340\244\237 \340\244\240 \340\244\241 \340\244\242 \340\244\243 \340\244\244 \340\244\245 \340\244\246 \340\244\247 \340\244\250 \340\244\252 \340\244\253 \340\244\254 \340\244\255 \340\244\256 \340\244\257 \340\244\260 \340\244\262 \340\244\265 \340\244\266 \340\244\267 \340\244\270 \340\244\271",
+  /* NF_IDEOGRAPH_TRADITIONAL */ "\347\224\262 \344\271\231 \344\270\231 \344\270\201 \346\210\212 \345\267\261 \345\272\232 \350\276\233 \345\243\254 \347\231\270",
+  /* NF_IDEOGRAPH_ZODIAC */ "\345\255\220 \344\270\221 \345\257\205 \345\215\257 \350\276\260 \345\267\263 \345\215\210 \346\234\252 \347\224\263 \351\205\211 \346\210\214 \344\272\245",
+  /* NF_IDEOGRAPH_ZODIAC_TRADITIONAL */ "\347\224\262\345\255\220 \344\271\231\344\270\221 \344\270\231\345\257\205 \344\270\201\345\215\257 \346\210\212\350\276\260 \345\267\261\345\267\263 \345\272\232\345\215\210 \350\276\233\346\234\252 \345\243\254\347\224\263 \347\231\270\351\205\211 \347\224\262\346\210\214 \344\271\231\344\272\245 \344\270\231\345\255\220 \344\270\201\344\270\221 \346\210\212\345\257\205 \345\267\261\345\215\257 \345\272\232\350\276\260 \350\276\233\345\267\263 \345\243\254\345\215\210 \347\231\270\346\234\252" };
+static int nf_alpha_of(int fmt)
+{
+  switch (fmt) {
+  case NF_RUSSIAN_LOWER: case NF_RUSSIAN_UPPER: return 0;
+  case NF_ARABIC_ALPHA: return 1; case NF_ARABIC_ABJAD: return 2; case NF_HEBREW2: return 3;
+  case NF_AIUEO: return 4; case NF_AIUEO_FULLWIDTH: return 5; case NF_IROHA: return 6; case NF_IROHA_FULLWIDTH: return 7;
+  case NF_GANADA: return 8; case NF_CHOSUNG: return 9; case NF_THAI_LETTERS: return 10;
+  case NF_HINDI_VOWELS: return 11; case NF_HINDI_CONSONANTS: return 12;
+  case NF_IDEOGRAPH_TRADITIONAL: return 13; case NF_IDEOGRAPH_ZODIAC: return 14; case NF_IDEOGRAPH_ZODIAC_TRADITIONAL: return 15;
+  }
+  return -1;
+}
+/* UTF-8 of one code point (below U+10000) onto o; how many bytes */
+static int nf_put(char *o, u32 c)
+{
+  if (c < 0x80) { o[0] = (char)c; return 1; }
+  if (c < 0x800) { o[0] = (char)(0xC0 | c >> 6); o[1] = (char)(0x80 | (c & 63)); return 2; }
+  o[0] = (char)(0xE0 | c >> 12); o[1] = (char)(0x80 | (c >> 6 & 63)); o[2] = (char)(0x80 | (c & 63)); return 3;
+}
+/* each decimal digit through a table of code points (zero first) */
+static void nf_digits(char *out, u32 n, const u32 *dig)
+{
+  char t[12];
+  int i, o = 0;
+  sprintf(t, "%lu", (unsigned long)n);
+  for (i = 0; t[i] && o < 20; i++) o += nf_put(out + o, dig[t[i] - '0']);
+  out[o] = 0;
+}
+/* counting with the ideographs' thousands, hundreds and tens (U+5343, U+767E, U+5341): no one before a unit in
+   the counting styles (U+5341 for 10, U+4E8CU+5341 for 20), one in the legal ones; up to 9999, digits beyond */
+static void nf_count(char *out, u32 n, const u32 *dig, const u32 *unit, int legal)
+{
+  static const u32 pw[4] = { 1000, 100, 10, 1 };
+  int o = 0, k;
+  if (n == 0 || n > 9999) { nf_digits(out, n, dig); return; }
+  for (k = 0; k < 4; k++) {
+    u32 d = n / pw[k] % 10;
+    if (!d) continue;
+    if (d != 1 || k == 3 || legal) o += nf_put(out + o, dig[d]);
+    if (k < 3) o += nf_put(out + o, unit[k]);
+  }
+  out[o] = 0;
+}
+/* Hebrew numerals (hebrew1): hundreds, tens, ones; 15 and 16 as 9+6 and 9+7 */
+static void nf_hebrew(char *out, u32 n)
+{
+  static const u32 h[4] = { 0x5E7, 0x5E8, 0x5E9, 0x5EA }, t[9] = { 0x5D9, 0x5DB, 0x5DC, 0x5DE, 0x5E0, 0x5E1, 0x5E2, 0x5E4, 0x5E6 };
+  int o = 0;
+  if (n == 0 || n > 999) { sprintf(out, "%lu", (unsigned long)n); return; }
+  while (n >= 400 && o < 15) { o += nf_put(out + o, 0x5EA); n -= 400; }
+  if (n >= 100) { o += nf_put(out + o, h[n / 100 - 1]); n %= 100; }
+  if (n == 15 || n == 16) { o += nf_put(out + o, 0x5D8); o += nf_put(out + o, n == 15 ? 0x5D5 : 0x5D6); n = 0; }
+  if (n >= 10) { o += nf_put(out + o, t[n / 10 - 1]); n %= 10; }
+  if (n) o += nf_put(out + o, 0x5D0 + n - 1);
+  out[o] = 0;
+}
 int nf_counter(char *out, u32 n, int fmt)
 {
+  static const u32 ideo[10] = { 0x3007, 0x4E00, 0x4E8C, 0x4E09, 0x56DB, 0x4E94, 0x516D, 0x4E03, 0x516B, 0x4E5D };
+  static const u32 legal_jp[10] = { 0x3007, 0x58F1, 0x5F10, 0x53C2, 0x56DB, 0x4F0D, 0x516D, 0x4E03, 0x516B, 0x4E5D };
+  static const u32 legal_cn[10] = { 0x96F6, 0x58F9, 0x8D30, 0x53C1, 0x8086, 0x4F0D, 0x9646, 0x67D2, 0x634C, 0x7396 };
+  static const u32 legal_tw[10] = { 0x96F6, 0x58F9, 0x8CB3, 0x53C3, 0x8086, 0x4F0D, 0x9678, 0x67D2, 0x634C, 0x7396 };
+  static const u32 units[3] = { 0x5343, 0x767E, 0x5341 }, units_legal_cn[3] = { 0x4EDF, 0x4F70, 0x62FE }, units_legal_jp[3] = { 0x9621, 0x767E, 0x62FE };
+  static const u32 kodig[10] = { 0xC601, 0xC77C, 0xC774, 0xC0BC, 0xC0AC, 0xC624, 0xC721, 0xCE60, 0xD314, 0xAD6C };
+  static const u32 kounit[3] = { 0xCC9C, 0xBC31, 0xC2ED };
+  static const u32 fullw[10] = { 0xFF10, 0xFF11, 0xFF12, 0xFF13, 0xFF14, 0xFF15, 0xFF16, 0xFF17, 0xFF18, 0xFF19 };
+  static const u32 thai[10] = { 0xE50, 0xE51, 0xE52, 0xE53, 0xE54, 0xE55, 0xE56, 0xE57, 0xE58, 0xE59 };
+  static const u32 deva[10] = { 0x966, 0x967, 0x968, 0x969, 0x96A, 0x96B, 0x96C, 0x96D, 0x96E, 0x96F };
+  int a;
   switch (fmt) {
   case NF_DECIMAL_ZERO: sprintf(out, n < 10 ? "0%lu" : "%lu", (unsigned long)n); return 1;
   case NF_ORDINAL: {
@@ -146,11 +232,78 @@ int nf_counter(char *out, u32 n, int fmt)
     else sprintf(out, "%s-%s", tens[n / 10], fmt == NF_ORDINAL_TEXT ? ordones[n % 10] : ones[n % 10]);
     if (fmt == NF_ORDINAL_TEXT || n >= 20) { char *p = out + 1; for (; *p; p++) if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32); }
     return 1;
+  case NF_HEX: sprintf(out, "%lX", (unsigned long)n); return 1;
+  case NF_NUMBER_IN_DASH: sprintf(out, "- %lu -", (unsigned long)n); return 1;
+  case NF_CHICAGO: {
+    static const char *const sym[4] = { "*", "\342\200\240", "\342\200\241", "\302\247" };
+    int rep = n ? (int)((n - 1) / 4) + 1 : 1, i;
+    const char *c = sym[n ? (n - 1) % 4 : 0];
+    if (rep > 6) rep = 6;
+    *out = 0;
+    for (i = 0; i < rep; i++) strcat(out, c);
+    return 1; }
+  case NF_DECIMAL_FULLWIDTH: case NF_DECIMAL_FULLWIDTH2: nf_digits(out, n, fullw); return 1;
+  case NF_THAI_NUMBERS: nf_digits(out, n, thai); return 1;
+  case NF_HINDI_NUMBERS: nf_digits(out, n, deva); return 1;
+  case NF_IDEOGRAPH_DIGITAL: case NF_TAIWANESE_DIGITAL: case NF_KOREAN_DIGITAL2: nf_digits(out, n, ideo); return 1;
+  case NF_KOREAN_DIGITAL: nf_digits(out, n, kodig); return 1;
+  case NF_JAPANESE_COUNTING: case NF_CHINESE_COUNTING: case NF_TAIWANESE_COUNTING: case NF_CHINESE_COUNTING_THOUSAND:
+  case NF_TAIWANESE_COUNTING_THOUSAND: case NF_JAPANESE_DIGITAL_TEN_THOUSAND: nf_count(out, n, ideo, units, 0); return 1;
+  case NF_JAPANESE_LEGAL: nf_count(out, n, legal_jp, units_legal_jp, 1); return 1;
+  case NF_CHINESE_LEGAL_SIMPLIFIED: nf_count(out, n, legal_cn, units_legal_cn, 1); return 1;
+  case NF_IDEOGRAPH_LEGAL_TRADITIONAL: nf_count(out, n, legal_tw, units_legal_cn, 1); return 1;
+  case NF_KOREAN_COUNTING: case NF_KOREAN_LEGAL: nf_count(out, n, kodig, kounit, 0); return 1;
+  case NF_DECIMAL_ENCLOSED_CIRCLE: case NF_DECIMAL_ENCLOSED_CIRCLE_CHINESE:
+    if (n >= 1 && n <= 20) { out[nf_put(out, 0x2460 + n - 1)] = 0; return 1; }
+    sprintf(out, "%lu", (unsigned long)n); return 1;
+  case NF_DECIMAL_ENCLOSED_FULLSTOP:
+    if (n >= 1 && n <= 20) { out[nf_put(out, 0x2488 + n - 1)] = 0; return 1; }
+    sprintf(out, "%lu.", (unsigned long)n); return 1;
+  case NF_DECIMAL_ENCLOSED_PAREN:
+    if (n >= 1 && n <= 20) { out[nf_put(out, 0x2474 + n - 1)] = 0; return 1; }
+    sprintf(out, "(%lu)", (unsigned long)n); return 1;
+  case NF_IDEOGRAPH_ENCLOSED_CIRCLE:
+    if (n >= 1 && n <= 10) { out[nf_put(out, 0x3220 + n - 1)] = 0; return 1; }
+    sprintf(out, "%lu", (unsigned long)n); return 1;
+  case NF_HEBREW1: nf_hebrew(out, n); return 1;
+  }
+  if ((a = nf_alpha_of(fmt)) >= 0 && n >= 1) {
+    const char *s = nf_alpha[a], *e;
+    u32 count = 1, k, i, rep;
+    int o = 0;
+    for (e = s; *e; e++) if (*e == ' ') count++;
+    k = (n - 1) % count; rep = (n - 1) / count + 1;
+    if (rep > 4) rep = 4;
+    if (fmt == NF_IDEOGRAPH_TRADITIONAL || fmt == NF_IDEOGRAPH_ZODIAC || fmt == NF_IDEOGRAPH_ZODIAC_TRADITIONAL) {
+      if (n > count) { sprintf(out, "%lu", (unsigned long)n); return 1; }   /* (they don't go round) */
+      rep = 1;
+    }
+    for (i = 0; i < k; i++) s = strchr(s, ' ') + 1;
+    e = strchr(s, ' ');
+    if (!e) e = s + strlen(s);
+    for (i = 0; i < rep && o + (int)(e - s) < 23; i++) { memcpy(out + o, s, (size_t)(e - s)); o += (int)(e - s); }
+    out[o] = 0;
+    if (fmt == NF_RUSSIAN_UPPER) {                        /* Cyrillic capitals: U+0430-044F less 0x20 */
+      u8 *p = (u8 *)out;
+      for (; *p; p += 2) {
+        if (p[0] == 0xD0 && p[1] >= 0xB0) p[1] = (u8)(p[1] - 0x20);
+        else if (p[0] == 0xD1 && p[1] >= 0x80 && p[1] <= 0x8F) { p[0] = 0xD0; p[1] = (u8)(p[1] + 0x20); }
+      }
+    }
+    return 1;
   }
   return 0;
 }
 static const char *const nf_names[] = { "bullet", "decimal", "lowerLetter", "upperLetter", "lowerRoman", "upperRoman", "none",
-                                        "decimalZero", "ordinal", "cardinalText", "ordinalText" };
+                                        "decimalZero", "ordinal", "cardinalText", "ordinalText",
+  "hex", "chicago", "ideographDigital", "japaneseCounting", "aiueo", "iroha", "decimalFullWidth", "decimalHalfWidth", "japaneseLegal",
+  "japaneseDigitalTenThousand", "decimalEnclosedCircle", "decimalFullWidth2", "aiueoFullWidth", "irohaFullWidth", "ganada", "chosung",
+  "decimalEnclosedFullstop", "decimalEnclosedParen", "decimalEnclosedCircleChinese", "ideographEnclosedCircle", "ideographTraditional",
+  "ideographZodiac", "ideographZodiacTraditional", "taiwaneseCounting", "ideographLegalTraditional", "taiwaneseCountingThousand",
+  "taiwaneseDigital", "chineseCounting", "chineseLegalSimplified", "chineseCountingThousand", "koreanDigital", "koreanCounting",
+  "koreanLegal", "koreanDigital2", "vietnameseCounting", "russianLower", "russianUpper", "numberInDash", "hebrew1", "hebrew2",
+  "arabicAlpha", "arabicAbjad", "hindiVowels", "hindiConsonants", "hindiNumbers", "hindiCounting", "thaiLetters", "thaiNumbers",
+  "thaiCounting", "bahtText", "dollarText" };
 const char *nf_name(int fmt) { return fmt >= 0 && fmt < (int)(sizeof nf_names / sizeof nf_names[0]) ? nf_names[fmt] : "decimal"; }
 int nf_from_name(const char *name)
 {
@@ -441,4 +594,61 @@ int doc_paste_contrast(const Doc *dst, Pos at, Doc *src)
     if (ch) p->ver++;
   }
   return n;
+}
+
+/* Word's binary number format codes (.doc LVLF.nfc, RTF \\levelnfc): 0x00-0x27 in ST_NumberFormat's order,
+   then the Korean, Hebrew, Arabic, Hindi, Thai, Vietnamese and Russian ones ([MS-DOC] 2.9.149) */
+static const u8 nf_doc[] = {
+  NF_DECIMAL, NF_UPPER_ROMAN, NF_LOWER_ROMAN, NF_UPPER_LETTER, NF_LOWER_LETTER, NF_ORDINAL, NF_CARDINAL_TEXT, NF_ORDINAL_TEXT,
+  NF_HEX, NF_CHICAGO, NF_IDEOGRAPH_DIGITAL, NF_JAPANESE_COUNTING, NF_AIUEO, NF_IROHA, NF_DECIMAL_FULLWIDTH, NF_DECIMAL_HALFWIDTH,
+  NF_JAPANESE_LEGAL, NF_JAPANESE_DIGITAL_TEN_THOUSAND, NF_DECIMAL_ENCLOSED_CIRCLE, NF_DECIMAL_FULLWIDTH2, NF_AIUEO_FULLWIDTH,
+  NF_IROHA_FULLWIDTH, NF_DECIMAL_ZERO, NF_BULLET, NF_GANADA, NF_CHOSUNG, NF_DECIMAL_ENCLOSED_FULLSTOP, NF_DECIMAL_ENCLOSED_PAREN,
+  NF_DECIMAL_ENCLOSED_CIRCLE_CHINESE, NF_IDEOGRAPH_ENCLOSED_CIRCLE, NF_IDEOGRAPH_TRADITIONAL, NF_IDEOGRAPH_ZODIAC,
+  NF_IDEOGRAPH_ZODIAC_TRADITIONAL, NF_TAIWANESE_COUNTING, NF_IDEOGRAPH_LEGAL_TRADITIONAL, NF_TAIWANESE_COUNTING_THOUSAND,
+  NF_TAIWANESE_DIGITAL, NF_CHINESE_COUNTING, NF_CHINESE_LEGAL_SIMPLIFIED, NF_CHINESE_COUNTING_THOUSAND,
+  /* 0x28 */ NF_DECIMAL, NF_KOREAN_DIGITAL, NF_KOREAN_COUNTING, NF_KOREAN_LEGAL, NF_KOREAN_DIGITAL2, NF_HEBREW1, NF_ARABIC_ALPHA,
+  NF_HEBREW2, NF_ARABIC_ABJAD, NF_HINDI_VOWELS, NF_HINDI_CONSONANTS, NF_HINDI_NUMBERS, NF_HINDI_COUNTING, NF_THAI_LETTERS,
+  NF_THAI_NUMBERS, NF_THAI_COUNTING, NF_VIETNAMESE_COUNTING, NF_NUMBER_IN_DASH, NF_RUSSIAN_LOWER, NF_RUSSIAN_UPPER };
+int nf_from_doc(int nfc)
+{
+  if (nfc == 255) return NF_NONE;
+  return nfc >= 0 && nfc < (int)sizeof nf_doc ? nf_doc[nfc] : NF_DECIMAL;
+}
+int nf_to_doc(int fmt)
+{
+  int i;
+  if (fmt == NF_NONE) return 255;
+  for (i = 0; i < (int)sizeof nf_doc; i++) if (nf_doc[i] == fmt && (i != 0x28)) return i;
+  return 0;
+}
+
+/* OpenDocument's names for the formats LibreOffice also writes (style:num-format); NULL for others */
+static const struct { u8 fmt; const char *odf; } nf_odf_tab[] = {
+  { NF_DECIMAL_ENCLOSED_CIRCLE, "\342\221\240, \342\221\241, \342\221\242, ..." },
+  { NF_IDEOGRAPH_DIGITAL, "\344\270\200, \344\272\214, \344\270\211, ..." },
+  { NF_AIUEO_FULLWIDTH, "\343\202\242, \343\202\244, \343\202\246, ..." },
+  { NF_AIUEO, "\357\275\261, \357\275\262, \357\275\263, ..." },
+  { NF_IROHA_FULLWIDTH, "\343\202\244, \343\203\255, \343\203\217, ..." },
+  { NF_IROHA, "\357\275\262, \357\276\233, \357\276\212, ..." },
+  { NF_GANADA, "\352\260\200, \353\202\230, \353\213\244, ..." },
+  { NF_CHOSUNG, "\343\204\261, \343\204\264, \343\204\267, ..." },
+  { NF_HEBREW2, "\327\220, \327\221, \327\222, ..." },
+  { NF_ARABIC_ALPHA, "\330\243, \330\250, \330\252, ..." },
+  { NF_DECIMAL_FULLWIDTH, "\357\274\221, \357\274\222, \357\274\223, ..." },
+  { NF_THAI_LETTERS, "\340\270\201, \340\270\202, \340\270\204, ..." },
+  { NF_HINDI_CONSONANTS, "\340\244\225, \340\244\226, \340\244\227, ..." },
+  { NF_RUSSIAN_UPPER, "\320\220, \320\221, .., \320\220\320\260, \320\220\320\261, ... (ru)" },
+  { NF_RUSSIAN_LOWER, "\320\260, \320\261, .., \320\260\320\260, \320\260\320\261, ... (ru)" },
+};
+const char *nf_odf(int fmt)
+{
+  int i;
+  for (i = 0; i < (int)(sizeof nf_odf_tab / sizeof nf_odf_tab[0]); i++) if (nf_odf_tab[i].fmt == fmt) return nf_odf_tab[i].odf;
+  return NULL;
+}
+int nf_from_odf(const char *f)
+{
+  int i;
+  for (i = 0; i < (int)(sizeof nf_odf_tab / sizeof nf_odf_tab[0]); i++) if (!strcmp(nf_odf_tab[i].odf, f)) return nf_odf_tab[i].fmt;
+  return -1;
 }

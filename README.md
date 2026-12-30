@@ -31,6 +31,13 @@ Quill 0.16-test4 is a native word processor for AmigaOS with a MUI interface. It
 - **Read Aloud:** **Review > Read Aloud** reads the selection, or from the caret on, through translator.library and narrator.device (Workbench 1.3 and 2.0 had them), selecting each sentence as it is read; click again to stop.
 - **Languages:** each piece of text has a language, read from and written to Word files. **Review > Language > Set Proofing Language** marks the selection (or what you type next) as being in a language, or as not to be checked, and **Set As Default** sets the language of text that has none. The status bar shows the language at the caret; click it to change it. Spelling uses Quill's British English list, or for any language a Hunspell dictionary put in the `Dict` drawer (`de_DE.aff` and `de_DE.dic`, as LibreOffice and Firefox ship them; Quill reads their affix rules, compounds and suggestions itself). Hyphenation follows the language too: German, French, Spanish, Italian, Portuguese, Dutch and Polish come with Quill.
 
+## Since 0.16-test4: closing the last gaps (not released yet)
+
+- **Lists** number in every format Word knows: besides 1, a, i and words, Russian and Hebrew letters and numerals, Arabic, Thai and Hindi letters, the Japanese, Chinese and Korean numerals (digits, counting and legal forms), ①, ⑴, ⒈, full-width digits, hexadecimal, *, †, ‡, § and "- 1 -", kept by name in .docx, .doc, .rtf and .odt.
+- **Tabs:** 16 tab stops a paragraph (8 before); Word's positional tabs (a page number against the right margin in a header, say) are placed where they align.
+- **Indents in characters** (East Asian documents) are read against the body text's size.
+- **Page background picture:** Design > Page Color > Fill Effects: Picture... puts a picture behind every page, tiled or stretched, on the screen and in PDFs; Word's are read and written back.
+
 ## Since 0.15: Set As Default and more from WordCraft (not released yet)
 
 - **Set As Default:** the Font, Paragraph and Page Setup windows have a Set As Default button, and Modify Style's "New documents based on this template" works without an attached template. The formatting goes to this document only or to the Normal template, `Normal.dotx` beside Quill, which every new blank document now starts from (a Word template, so it can also be edited in Quill or Word). **Format > Reset Default Formatting** (also in File > Options > Advanced) deletes it.

@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "charfx.h"
 #include "odtx.h"
 #include "fmtio.h"
 #include "image.h"
@@ -202,7 +203,7 @@ static void w_pprops(Buf *b, const ParaFmt *p, u32 a)
   if (a & A_CONTEXT) buf_printf(b, " style:contextual-spacing=\"%s\"", p->contextual ? "true" : "false");
   if (w_pgnum) buf_printf(b, " style:page-number=\"%d\"", w_pgnum);
   if (w_mcentre) buf_adds(b, " quill:math-centred=\"true\"");
-  if (a & A_TABS) for (k = 0; k < 8 && p->tabs[k]; k++) ntabs++;
+  if (a & A_TABS) for (k = 0; k < MAX_TABS && p->tabs[k]; k++) ntabs++;
   if (((a & A_TABS)) || ((a & A_DROP) && p->dropcap)) {
     buf_addc(b, '>');
     if (a & A_TABS) {
@@ -1374,7 +1375,7 @@ static void w_list_styles(W *w, Buf *b)
         xml_escape(b, lv->text[0] ? lv->text : "\xE2\x80\xA2", lv->text[0] ? (size_t)utf8_next(lv->text, strlen(lv->text), 0) : 3);
         buf_addc(b, '"');
       } else {
-        buf_printf(b, "<text:list-level-style-number text:level=\"%d\" style:num-format=\"%s\"", l + 1, lv->fmt < 11 ? nf[lv->fmt] : "1");
+        buf_printf(b, "<text:list-level-style-number text:level=\"%d\" style:num-format=\"%s\"", l + 1, lv->fmt < 11 ? nf[lv->fmt] : nf_odf(lv->fmt) ? nf_odf(lv->fmt) : "1");
         w_level_text(b, lv);
         if (lv->start != 1) buf_printf(b, " text:start-value=\"%d\"", lv->start);
       }

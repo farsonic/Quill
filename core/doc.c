@@ -3026,6 +3026,7 @@ void doc_free(Doc *d)
   refs_free(d);                  /* (WP2) */
   sdt_free_all(d);               /* (WP16) */
   free(d->wm.pic);          /* (WP22a) */
+  free(d->bgpic);           /* (parity 2026-12-30) */
   notes_free(d);                 /* (WP22b) */
   info_free(d);                  /* (WP24) */
   theme_free(d);                 /* (WP13) */

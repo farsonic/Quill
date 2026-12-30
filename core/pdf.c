@@ -70,6 +70,7 @@ typedef struct {
   PDest *fnote, *fref, *enote, *eref;     /* each footnote's and endnote's text and reference */
   int *tocto;                             /* each paragraph of a table of contents: its heading's paragraph, -1 */
   Image wmimg;                            /* (WP22a) the picture watermark, as a picture to draw */
+  Image bgimg;                            /* (parity 2026-12-30) the page background's picture */
   struct PRich { u8 *rgb, *a; i32 w, h; } *rich; int nrich;   /* WP17/WP18: objects drawn by objfx_render, as /R0... */
 } Pdf;
 /* a link's area (twips, as the content stream draws) noted for the page being written; a box
@@ -705,6 +706,24 @@ static void wm_picture(Pdf *p, Buf *b)
   if ((ri = img_ref(p, &p->wmimg)) < 0) return;
   buf_printf(b, "q %ld 0 0 %ld %ld %ld cm /Im%d Do Q\n", (long)w, (long)h, (long)x, (long)(pg->height - y - h), ri);
 }
+/* (parity 2026-12-30) the page background's picture: stretched over the page or tiled (one image
+   object, drawn in each tile), under everything but the page colour */
+static void bg_picture(Pdf *p, Buf *b)
+{
+  Doc *d = p->L->d;
+  const PageSetup *pg = lay_page(p->L, p->page);
+  i32 r[4 * 64];
+  int n = pages_bg_tiles(d, pg, r, 64), ri, i;
+  if (!n) return;
+  memset(&p->bgimg, 0, sizeof p->bgimg);
+  p->bgimg.data = d->bgpic; p->bgimg.len = d->bgpiclen; p->bgimg.type = d->bgpictype; p->bgimg.pw = d->bgpw; p->bgimg.ph = d->bgph;
+  p->bgimg.cx = r[2]; p->bgimg.cy = r[3]; p->bgimg.shared = 1;
+  if ((ri = img_ref(p, &p->bgimg)) < 0) return;
+  buf_printf(b, "q 0 0 %ld %ld re W n\n", (long)pg->width, (long)pg->height);
+  for (i = 0; i < n; i++)
+    buf_printf(b, "q %ld 0 0 %ld %ld %ld cm /Im%d Do Q\n", (long)r[i * 4 + 2], (long)r[i * 4 + 3], (long)r[i * 4], (long)(pg->height - r[i * 4 + 1] - r[i * 4 + 3]), ri);
+  buf_adds(b, "Q\n");
+}
 /* one edge (E_) of a table cell, from (x0, y0) to (x1, y1) in PDF space */
 static void cell_edge(Buf *b, const CellBox *c, int e, i32 x0, i32 y0, i32 x1, i32 y1)
 {
@@ -965,6 +984,7 @@ static void page_content(Pdf *p, u32 page, Buf *b)
     colour(b, d->pagecolor & 0xFFFFFF, "rg");
     buf_printf(b, "0 0 %ld %ld re f\n", (long)pg->width, (long)H);
   }
+  if (d->bgpic) bg_picture(p, b);             /* (parity 2026-12-30) */
   if (d->wm.text[0]) watermark(p, b);
   else if (d->wm.pic) wm_picture(p, b);       /* (WP22a) */
   page_border(p, b);
