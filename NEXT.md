@@ -23,10 +23,17 @@ package and Install-Quill. On Copperline with RexxMast: see "Amiga runs" below.
 after a fenced block, inline code's size, a lone picture's alt text as its caption, code blocks in list
 items, pictures saved by path, the version in one place (`amiga/version.h`, 0.16-test4), toc.h's `*at`.
 
+**The 0.16-test4 report** (four more): a list item's number or bullet in the paragraph mark's formatting, not
+its first run's (`lay_label_fmt`; 0.16-test5); ARexx tab stops (`SETPARAGRAPH TABS=`, `HEADER/FOOTER TABS=`)
+and Word's Header and Footer styles with their centre and right tabs (`doc_hf_style`); a style's page break
+reaching paragraphs made after it changed (`pf_style_break`: the TOC's title, a split heading); tables from
+Markdown and HTML as 100% of the text width (`Table.pctw`, w:tblW pct) and full-width tables following the
+paper (`doc_tables_follow`), A4 when no Locale preferences are saved (0.16-test6).
+
 **Speed and memory** (docs/performance.md, tests/bench.c, tests/test_wp_perf.c): Cut and Redo of 200
 paragraphs 24-29x fewer instructions (the layout's look-ahead stopped at 64 paragraphs), typing a key 1.6x,
 .docx save 1.4x and read 1.35x, PDF export 2.5x, the heap's peak on a 120-page document 36.9 MB to 9.0 MB;
-the Amiga binary 4,348,148 to about 4,02x,xxx bytes.
+the Amiga binary 4,348,148 to 4,029,468 bytes (0.16-test6).
 
 **Parity.** WordCraft reviewed to `698928a4`. Section 2 of the gap document went from 123 ✅ · 23 🟨 · 8 ⬜ ·
 19 ➖ to 154 ✅ · 3 🟨 · 0 ⬜ · 19 ➖; ribbon 522/3/0/28 to 524/1/0/28. Built (each with a native test,

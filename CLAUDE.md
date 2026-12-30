@@ -72,7 +72,7 @@ Three layers, from cheapest to slowest:
    taken; file requesters are cancelled), each string shown without a translation; between commands
    Quill closes what was opened and undoes the document's changes. Printing is never run.
    `tests/amiga/runall.py --quill Quill --sys SYS --work WORK --config TOML [--lang de]` runs the whole
-   list in Copperline in chunks (under `/tmp/claude-0/copperline.lock`), restarts after a command that
+   list in Copperline in chunks (each run in a free emulator slot through `/tmp/claude-0/cl-run`, else under `/tmp/claude-0/copperline.lock`; runs at the same time need their own `--work`, `--sys` and `--config`), restarts after a command that
    stops Quill, and writes `report-<lang>.txt`; `tests/amiga/mkcmddoc.c` makes
    `tests/amiga/commands.docx`, the document the commands run on. Copperline at 100 MHz runs a command
    in a few emulated seconds; the full list takes hours, so run chunks (`--from`, `--to`).

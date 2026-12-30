@@ -12,8 +12,9 @@
 # --sys is a copy of the system (its S:User-Startup runs Work:autorun in the background), --work the
 # folder mounted as Work: (this script puts Quill, its Fonts, TrueType and Dict drawers' copies there:
 # give it a folder holding them in Quill/), --config a Copperline configuration mounting the two.
-# Every Copperline run is taken under the lock /tmp/claude-0/copperline.lock (other agents share the
-# emulator). The report (report.txt in --out) lists: commands run, those after which Quill stopped
+# Every Copperline run takes a slot through /tmp/claude-0/cl-run where it exists (four emulators may run
+# at once on the shared machine), else the lock /tmp/claude-0/copperline.lock. Runs going on at the same
+# time need their own --work and --sys copies and --config. The report (report.txt in --out) lists: commands run, those after which Quill stopped
 # (crashed or hung), windows that don't fit 640x480, requesters' texts, strings shown untranslated.
 import argparse, os, re, shutil, subprocess, sys, time
 
@@ -68,7 +69,9 @@ def run_from(k, total):
         f.write('Wait 20\nStack 300000\nCD Work:Quill\n')
         f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d CMDHIDE=%d\n' % (k, a.wait, a.hide))
     secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 6.0)
-    cmd = ['flock', '/tmp/claude-0/copperline.lock', 'copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
+    # a free emulator slot of the shared machine's (cl-run, four of them), else the one lock
+    lock = ['/tmp/claude-0/cl-run'] if os.access('/tmp/claude-0/cl-run', os.X_OK) else ['flock', '/tmp/claude-0/copperline.lock']
+    cmd = lock + ['copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
     shots = []
     if a.shots and a.shot_every:
         os.makedirs(a.shots, exist_ok=True)
