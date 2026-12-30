@@ -4544,6 +4544,25 @@ void wp_ui_get(int *metric, int *dark, int *lang, int *large, char *name, size_t
   *dark = pref_dark; *lang = lang_current(); *large = pref_large;
   if (cap) { strncpy(name, username, cap - 1); name[cap - 1] = 0; }
 }
+/* (parity: WordCraft changes everything at once) the menus in the language now chosen: menubar's labels
+   from the English kept at the start, and each window's menu strip retitled in place (its menus,
+   items and subitems are in menubar's order) */
+static const char **menu_en;
+static void menus_retitle(Object *o, int *idx)
+{
+  struct List *l = NULL;
+  APTR st;
+  Object *c;
+  get(o, MUIA_Family_List, &l);
+  if (!l) return;
+  st = l->lh_Head;
+  while ((c = (Object *)NextObject(&st)) && menubar[*idx].nm_Type != NM_END) {
+    int i = (*idx)++;
+    if (menubar[i].nm_Label && menubar[i].nm_Label != NM_BARLABEL) set(c, menubar[i].nm_Type == NM_TITLE ? MUIA_Menu_Title : MUIA_Menuitem_Title, (ULONG)menubar[i].nm_Label);
+    menus_retitle(c, idx);
+  }
+}
+static void menus_translate(void);
 void wp_ui_set(int metric, int dark, int lang, int large, const char *name)
 {
   tb.units = metric;
@@ -4552,7 +4571,7 @@ void wp_ui_set(int metric, int dark, int lang, int large, const char *name)
   if (dark != pref_dark || lang != lang_current() || large != pref_large) {
     /* a new look or language: the window again, its parts set up with the new pens and words */
     pref_dark = dark;
-    if (lang != lang_current()) { pref_lang = lang; lang_set(pref_lang); drop_windows(); }
+    if (lang != lang_current()) { pref_lang = lang; lang_set(pref_lang); drop_windows(); menus_translate(); }
     pref_large = large;
     win_reopen_all();
   }
@@ -4582,6 +4601,18 @@ typedef struct {
 } DocWin;
 static DocWin wins[MAXWIN];
 static int curwin = -1;                 /* the slot whose state is in the globals */
+static void menus_translate(void)
+{
+  int i, k;
+  if (!menu_en) return;
+  for (i = 0; menubar[i].nm_Type != NM_END; i++)
+    if (menu_en[i]) menubar[i].nm_Label = (STRPTR)(menubar[i].nm_Type == NM_TITLE ? tr_ctx("menu", menu_en[i]) : tr(menu_en[i]));
+  for (k = 0; k < MAXWIN; k++) {
+    Object *s = k == curwin ? strip : wins[k].used ? wins[k].strip : NULL;
+    int idx = 0;
+    if (s) menus_retitle(s, &idx);
+  }
+}
 
 /* the globals into a window's slot, and back */
 static void win_save(DocWin *w)
@@ -5464,6 +5495,12 @@ int main(int argc, char **argv)
       else if (menubar[k].nm_Type == NM_SUB && ++ns == 33) fprintf(qlog, "menu %s > %s: more than 32 subitems\n", title, item);
     }
     fprintf(qlog, "menu %s: %d items\nmenus: %d entries\n", title, ni, k); fflush(qlog);
+  }
+  {
+    /* (parity) the English kept, so the menus can follow a change of language at once */
+    int n;
+    for (n = 0; menubar[n].nm_Type != NM_END; n++) ;
+    if ((menu_en = (const char **)malloc((size_t)(n + 1) * sizeof *menu_en))) for (i = 0; i <= n; i++) menu_en[i] = menubar[i].nm_Label && menubar[i].nm_Label != NM_BARLABEL ? (const char *)menubar[i].nm_Label : NULL;
   }
   for (i = 0; menubar[i].nm_Type != NM_END; i++)    /* the menus in the language chosen (titles have words of their own) */
     if (menubar[i].nm_Label && menubar[i].nm_Label != NM_BARLABEL)
