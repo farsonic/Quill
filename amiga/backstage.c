@@ -22,6 +22,7 @@
 #include "quill.h"
 #include "theme.h"
 #include "ids.h"
+#include "version.h"
 #include "wp_info.h"   /* (WP24) */
 #include "wp_protect.h"   /* (WP7) */
 #include "wp_controls.h"     /* (WP16) */
@@ -408,7 +409,7 @@ static void back_draw(struct BData *d, Object *obj)
     break; }
   case BP_ABOUT: {
     static const char *const lines[] = {
-      "Quill 0.14", "A word processor for the Amiga (68040 or better, MUI).", "",
+      QUILL_NAME, "A word processor for the Amiga (68040 or better, MUI).", "",
       "Reads and writes Word documents (.docx), exports PDF.", "Its look follows WordCraft's; its icons are Quill's own.", "",
       "Text is measured with the Liberation, Carlito and Caladea fonts", "(SIL Open Font License), so lines break as they do in Word.", NULL };
     for (i = 0; lines[i] && y + fh() < b; i++, y += fh() + 5)
