@@ -86,6 +86,7 @@ Freeform *ff_copy(const Freeform *f)
   u32 k;
   if (!f || !(c = ff_new(f->w, f->h))) return NULL;
   c->tool = f->tool; c->alpha = f->alpha; c->order = f->order;
+  c->prst = f->prst; c->padjset = f->padjset; memcpy(c->padj, f->padj, sizeof c->padj);
   for (k = 0; k < f->np; k++) if (!ff_add_path(c, f->p[k].xy, f->p[k].n, f->p[k].closed)) { ff_unref(c); return NULL; }
   if ((f->raw && !(c->raw = str_dup(f->raw))) || (f->rawpart && !(c->rawpart = str_dup(f->rawpart)))) { ff_unref(c); return NULL; }
   return c;
@@ -120,6 +121,127 @@ Freeform *ff_connector(int curved, i32 w, i32 h, long adj)
       }
   }
   if (!ff_add_path(f, xy, n, 0)) { ff_unref(f); return NULL; }
+  return f;
+}
+/* (arexx branch) the presets Word draws in pieces */
+static const char *const ffp_names[FFP_N] = { "", "noSmoking", "mathEqual", "mathNotEqual", "cornerTabs", "plaqueTabs", "squareTabs" };
+int ff_pieces_kind(const char *prst)
+{
+  int k;
+  for (k = 1; prst && k < FFP_N; k++) if (!strcmp(prst, ffp_names[k])) return k;
+  return FFP_NONE;
+}
+const char *ff_pieces_name(int kind) { return kind > 0 && kind < FFP_N ? ffp_names[kind] : NULL; }
+/* the arcsine of s/r, tenths of a degree (0 if out of range) */
+static int iasin(long s, long r)
+{
+  long long c;
+  if (r <= 0 || s >= r || s <= -r) return s >= r ? 900 : s <= -r ? -900 : 0;
+  c = (long long)r * r - (long long)s * s;
+  return iatan2((i32)s, isqrt64(c));
+}
+/* points round an ellipse of radii rx, ry about (cx, cy) from angle a0 to a1 (tenths, may go backwards), n steps */
+static u32 ffp_arc(i32 *xy, u32 at, long cx, long cy, long rx, long ry, int a0, int a1, int n)
+{
+  int k;
+  for (k = 0; k <= n; k++) {
+    int a = a0 + (int)((long)(a1 - a0) * k / n);
+    a %= 3600; if (a < 0) a += 3600;
+    xy[2 * at] = (i32)(cx + (long long)rx * icos(a) / TRIG_ONE); xy[2 * at + 1] = (i32)(cy + (long long)ry * isin(a) / TRIG_ONE); at++;
+  }
+  return at;
+}
+static int ffp_rect(Freeform *f, long x0, long y0, long x1, long y1)
+{
+  i32 xy[8];
+  xy[0] = (i32)x0; xy[1] = (i32)y0; xy[2] = (i32)x1; xy[3] = (i32)y0; xy[4] = (i32)x1; xy[5] = (i32)y1; xy[6] = (i32)x0; xy[7] = (i32)y1;
+  return ff_add_path(f, xy, 4, 1);
+}
+Freeform *ff_pieces(int kind, i32 w, i32 h, const i32 *adj, int set)
+{
+  Freeform *f;
+  long md, a[3];
+  int ok = 1, k;
+  i32 xy[2 * 80];
+  static const long defs[FFP_N][3] = { { 0 }, { 18750 }, { 23520, 11760 }, { 23520, 6600000, 11760 }, { 0 }, { 0 }, { 0 } };
+  if (kind <= FFP_NONE || kind >= FFP_N) return NULL;
+  if (w <= 0) w = 1;
+  if (h <= 0) h = 1;
+  for (k = 0; k < 3; k++) a[k] = adj && (set >> k & 1) ? adj[k] : defs[kind][k];
+  md = w < h ? w : h;
+  if (!(f = ff_new(w, h))) return NULL;
+  f->prst = (u8)kind;
+  for (k = 0; k < 3; k++) if (adj && (set >> k & 1)) { f->padj[k] = adj[k]; f->padjset |= (u8)(1 << k); }
+  switch (kind) {
+  case FFP_NOSMOKING: {
+    /* a ring with a bar from top left to bottom right, in a circle of radius R then stretched over the box:
+       the bar (the band |y - x| / sqrt 2 <= t across the disc) and the two parts of the ring either side of it */
+    const long R = 10000;
+    long dr, r, t;
+    int ao, ai;
+    u32 n;
+    if (a[0] < 0) a[0] = 0;
+    if (a[0] > 50000) a[0] = 50000;
+    dr = 2 * R * a[0] / 100000; r = R - dr; t = dr / 2;
+    ao = iasin(t, R); ai = iasin(t, r);
+    /* the bar */
+    n = ffp_arc(xy, 0, R, R, R, R, 450 - ao, 450 + ao, 6);
+    n = ffp_arc(xy, n, R, R, R, R, 2250 - ao, 2250 + ao, 6);
+    for (k = 0; k < (int)n; k++) { xy[2 * k] = (i32)((long long)xy[2 * k] * w / (2 * R)); xy[2 * k + 1] = (i32)((long long)xy[2 * k + 1] * h / (2 * R)); }
+    ok = ff_add_path(f, xy, n, 1);
+    /* the ring either side (when there is a hole: a thick enough ring has none) */
+    for (k = 0; k < 2 && ok; k++) {
+      int b = k * 1800, q;
+      if (r <= t) { n = ffp_arc(xy, 0, R, R, R, R, 450 + ao + b, 2250 - ao + b, 30); }
+      else { n = ffp_arc(xy, 0, R, R, R, R, 450 + ao + b, 2250 - ao + b, 30); n = ffp_arc(xy, n, R, R, r, r, 2250 - ai + b, 450 + ai + b, 30); }
+      for (q = 0; q < (int)n; q++) { xy[2 * q] = (i32)((long long)xy[2 * q] * w / (2 * R)); xy[2 * q + 1] = (i32)((long long)xy[2 * q + 1] * h / (2 * R)); }
+      ok = ff_add_path(f, xy, n, 1);
+    }
+    break; }
+  case FFP_MATHEQUAL: case FFP_MATHNOTEQUAL: {
+    /* two bars about the middle (thickness adj1, gap adj2 or adj3 of the height), 73% of the width; the
+       not-equal sign's slash at adj2's angle through the middle */
+    long dy1 = (long)((long long)h * a[0] / 100000), dy2 = (long)((long long)h * a[kind == FFP_MATHEQUAL ? 1 : 2] / 200000), dx1 = (long)((long long)w * 73490 / 200000);
+    long hc = w / 2, vc = h / 2;
+    ok = ffp_rect(f, hc - dx1, vc - dy2 - dy1, hc + dx1, vc - dy2) && ffp_rect(f, hc - dx1, vc + dy2, hc + dx1, vc + dy2 + dy1);
+    if (ok && kind == FFP_MATHNOTEQUAL) {
+      int ang = (int)(a[1] / 6000);           /* 60000ths of a degree to tenths */
+      long long s, c, L, th = dy1;
+      if (ang < 700) ang = 700;           /* (Word keeps it between 70 and 110 degrees) */
+      if (ang > 1100) ang = 1100;
+      s = isin(ang); c = icos(ang);
+      /* long enough to stand out half a bar's thickness above and below the bars */
+      L = (long long)(2 * dy2 + 3 * dy1) * TRIG_ONE / s;
+      /* the slash's corners: the middle +- half its length along it, +- half its thickness across */
+      xy[0] = (i32)(hc + (c * L / 2 - -s * th / 2) / TRIG_ONE); xy[1] = (i32)(vc + (s * L / 2 - c * th / 2) / TRIG_ONE);
+      xy[2] = (i32)(hc + (c * L / 2 + -s * th / 2) / TRIG_ONE); xy[3] = (i32)(vc + (s * L / 2 + c * th / 2) / TRIG_ONE);
+      xy[4] = (i32)(hc + (-c * L / 2 + -s * th / 2) / TRIG_ONE); xy[5] = (i32)(vc + (-s * L / 2 + c * th / 2) / TRIG_ONE);
+      xy[6] = (i32)(hc + (-c * L / 2 - -s * th / 2) / TRIG_ONE); xy[7] = (i32)(vc + (-s * L / 2 - c * th / 2) / TRIG_ONE);
+      ok = ff_add_path(f, xy, 4, 1);
+    }
+    break; }
+  case FFP_CORNERTABS: case FFP_PLAQUETABS: case FFP_SQUARETABS: {
+    /* a small piece in each corner (Word's md / 29: md the shorter side): triangles, quarter discs or squares */
+    long dx = md / 29 > 0 ? md / 29 : 1, cxs[4], cys[4];
+    int q;
+    cxs[0] = 0; cys[0] = 0; cxs[1] = w; cys[1] = 0; cxs[2] = w; cys[2] = h; cxs[3] = 0; cys[3] = h;
+    for (q = 0; q < 4 && ok; q++) {
+      long sx = q == 1 || q == 2 ? -1 : 1, sy = q >= 2 ? -1 : 1, X = cxs[q], Y = cys[q];
+      if (kind == FFP_SQUARETABS) ok = ffp_rect(f, X < X + sx * dx ? X : X + sx * dx, Y < Y + sy * dx ? Y : Y + sy * dx, X > X + sx * dx ? X : X + sx * dx, Y > Y + sy * dx ? Y : Y + sy * dx);
+      else if (kind == FFP_CORNERTABS) {
+        xy[0] = (i32)X; xy[1] = (i32)Y; xy[2] = (i32)(X + sx * dx); xy[3] = (i32)Y; xy[4] = (i32)X; xy[5] = (i32)(Y + sy * dx);
+        ok = ff_add_path(f, xy, 3, 1);
+      } else {
+        u32 n;
+        static const int start[4] = { 0, 900, 1800, 2700 };
+        xy[0] = (i32)X; xy[1] = (i32)Y;
+        n = ffp_arc(xy, 1, X, Y, dx, dx, start[q], start[q] + 900, 12);
+        ok = ff_add_path(f, xy, n, 1);
+      }
+    }
+    break; }
+  }
+  if (!ok) { ff_unref(f); return NULL; }
   return f;
 }
 /* (arexx branch) VML paths and arcs */

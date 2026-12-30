@@ -531,6 +531,54 @@ static void docx_canvas(void)
     if (d) doc_free(d);
   }
 }
+/* (arexx branch) the presets Word draws in pieces: each a freeform of its pieces, written back as the preset */
+static void docx_pieces(void)
+{
+  static const char *const prs[6] = { "noSmoking", "mathEqual", "mathNotEqual", "cornerTabs", "plaqueTabs", "squareTabs" };
+  static const u32 npaths[6] = { 3, 2, 3, 4, 4, 4 };
+  Buf body;
+  Doc *d, *e;
+  char *xml;
+  int k, good = 1, inbox = 1, back = 1;
+  buf_init(&body);
+  buf_adds(&body, "<w:p>");
+  for (k = 0; k < 6; k++)
+    buf_printf(&body, "<w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>%d</wp:posOffset></wp:positionH>"
+               "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"1270000\" cy=\"914400\"/><wp:wrapNone/><wp:docPr id=\"%d\" name=\"Shape\"/>"
+               "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"914400\"/></a:xfrm>"
+               "<a:prstGeom prst=\"%s\"><a:avLst>%s</a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"C00000\"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+               "</wp:anchor></w:drawing></w:r>", NS, k * 1400000, k + 1, prs[k], k == 0 ? "<a:gd name=\"adj\" fmla=\"val 25000\"/>" : k == 2 ? "<a:gd name=\"adj2\" fmla=\"val 6000000\"/>" : "");
+  buf_adds(&body, "</w:p>");
+  d = wp9_mini_docx(body.data, NULL);
+  buf_free(&body);
+  for (k = 0; k < 6; k++) {
+    const Image *im = d && k < d->nimages ? &d->images[k] : NULL;
+    u32 q, i;
+    if (!im || im->shape != SH_FREEFORM || !im->ff || im->ff->np != npaths[k] || (int)im->ff->prst != k + 1 || im->fill != 0xC00000) { good = 0; continue; }
+    for (q = 0; q < im->ff->np; q++) {
+      if (!im->ff->p[q].closed || im->ff->p[q].n < 3) good = 0;
+      for (i = 0; i < im->ff->p[q].n; i++)
+        if (im->ff->p[q].xy[2 * i] < -1 || im->ff->p[q].xy[2 * i] > im->ff->w + 1 || im->ff->p[q].xy[2 * i + 1] < -1 || im->ff->p[q].xy[2 * i + 1] > im->ff->h + 1) inbox = 0;
+    }
+  }
+  ok("pieces: six presets read as freeforms of their pieces", good);
+  ok("pieces: inside their boxes", inbox);
+  {
+    /* the equal sign's bars: 73% of the width, about the middle */
+    const Freeform *f = d && d->nimages > 1 ? d->images[1].ff : NULL;
+    ok("pieces: the equal sign's bars", f && f->np == 2 && f->p[0].xy[0] > f->w / 8 && f->p[0].xy[0] < f->w / 6 && f->p[0].xy[3] < f->h / 2 && f->p[1].xy[1] > f->h / 2
+       && f->p[1].xy[5] - f->p[1].xy[1] > f->h / 5 && f->p[1].xy[5] - f->p[1].xy[1] < f->h / 4);
+  }
+  xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+  ok("pieces: written back as the presets", xml && strstr(xml, "<a:prstGeom prst=\"noSmoking\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25000\"/></a:avLst>")
+     && strstr(xml, "<a:prstGeom prst=\"mathNotEqual\"><a:avLst><a:gd name=\"adj2\" fmla=\"val 6000000\"/></a:avLst>") && strstr(xml, "prst=\"plaqueTabs\"") && !strstr(xml, "custGeom"));
+  free(xml);
+  e = d ? docx_again(d, NULL) : NULL;
+  for (k = 0; k < 6; k++) if (!e || k >= e->nimages || !e->images[k].ff || (int)e->images[k].ff->prst != k + 1 || e->images[k].ff->np != npaths[k]) back = 0;
+  ok("pieces: read back", back && e->images[0].ff->padj[0] == 25000);
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
 /* (arexx branch) a canvas's connector glued to two of its shapes: the ends kept, with the ids the shapes get when saved */
 static void docx_glued(void)
 {
@@ -656,4 +704,5 @@ void test_wp20(void)
   insert_connectors();
   docx_native();
   docx_glued();
+  docx_pieces();
 }

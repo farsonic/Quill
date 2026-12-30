@@ -1623,6 +1623,7 @@ typedef struct {
   i32 offx, offy, extx, exty, choffx, choffy, chextx, chexty;   /* its a:xfrm (EMU) */
   ObjRead ox;                       /* WP17/WP18: adjustments, fills, effects, text settings (objdocx.c) */
   u8 conn;                          /* (parity 2026-12-30) an elbow (1) or curved (2) connector, drawn as a freeform */
+  u8 pieces;                        /* (arexx branch) a preset Word draws in pieces (FFP_, core/ink.h), drawn as a freeform */
 } DShape;
 /* (parity 2026-12-30) an elbow or curved connector (a:prstGeom bentConnector2-5, curvedConnector2-5)
    as a freeform from its box's top left to its bottom right, turning at adj (100000ths of its width;
@@ -1742,6 +1743,7 @@ static int dshape_elem(Xml *x, PCtx *pc, DShape *s)
     const char *pr = xml_attr(x, "prst");
     for (k = 0; pr && k < SH_N; k++) if (!strcmp(pr, prst_names[k])) im->shape = (u8)k;
     if (pr && (!strcmp(pr, "line") || !strncmp(pr, "straightConnector", 17))) im->shape = (u8)(im->shape == SH_ARROW ? SH_ARROW : SH_LINE);
+    if (pr) s->pieces = (u8)ff_pieces_kind(pr);
     if (pr && (!strncmp(pr, "bentConnector", 13) || !strncmp(pr, "curvedConnector", 15))) {
       s->conn = (u8)(pr[0] == 'b' ? 1 : 2);
       connector_ff(s, 50000);
@@ -1819,6 +1821,11 @@ static void dshape_end(Xml *x, DShape *s)
 static void dshape_finish(DShape *s)
 {
   Image *im = &s->im;
+  if (s->pieces && im->kind == OBJ_SHAPE) {
+    /* (arexx branch) the no symbol, equal signs, tabs: their pieces as a freeform's paths */
+    Freeform *f = ff_pieces(s->pieces, s->extx > 0 ? s->extx : 914400, s->exty > 0 ? s->exty : 914400, im->fx.adj, im->fx.adjset);
+    if (f) { ff_unref(im->ff); im->ff = f; im->shape = SH_FREEFORM; im->fx.adjset = 0; }
+  }
   if (im->kind != OBJ_PICTURE && im->kind != OBJ_GROUP) {
     if (!s->havefill) { im->fill = s->stylefill; im->thfill = s->stylefillref; }
     if (!s->haveline && s->styleline != COLOR_AUTO) { im->lstyle = PB_SINGLE; im->lwidth = 6; im->lcolor = s->styleline; im->thline = s->stylelineref; }
@@ -7247,7 +7254,15 @@ static int wp20_write_obj(Buf *o, Doc *d, const Image *im, int child, long offx,
     if (child) w_cnvsppr(o, im); else buf_adds(o, "<wps:cNvSpPr/>");
     buf_adds(o, "<wps:spPr>");
     w_xfrm(o, im, offx, offy, (long)im->cx * 635, (long)im->cy * 635);
-    ff_write_custgeom(o, f);
+    if (f->prst && ff_pieces_name(f->prst)) {
+      /* (arexx branch) a preset Word draws in pieces: written back as it */
+      static const char *const an[3] = { "adj1", "adj2", "adj3" };
+      int k2;
+      buf_printf(o, "<a:prstGeom prst=\"%s\"><a:avLst>", ff_pieces_name(f->prst));
+      for (k2 = 0; k2 < 3; k2++)
+        if (f->padjset >> k2 & 1) buf_printf(o, "<a:gd name=\"%s\" fmla=\"val %ld\"/>", f->prst == FFP_NOSMOKING ? "adj" : an[k2], (long)f->padj[k2]);
+      buf_adds(o, "</a:avLst></a:prstGeom>");
+    } else ff_write_custgeom(o, f);
     for (k = 0; k < f->np; k++) if (f->p[k].closed) closed = 1;
     if (!closed || f->tool != INK_NONE || im->fill == COLOR_AUTO) buf_adds(o, "<a:noFill/>");
     else buf_printf(o, "<a:solidFill><a:srgbClr val=\"%06lX\"/></a:solidFill>", (unsigned long)(im->fill & 0xFFFFFF));

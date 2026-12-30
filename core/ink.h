@@ -34,6 +34,9 @@ typedef struct Freeform {
   u32 order;                /* ink: its place in the order strokes were drawn (Ink Replay), 0 unknown */
   char *raw;                /* Word's own ink: its w14:contentPart as written (NULL: none) */
   char *rawpart;            /* the InkML part it names ("word/ink/ink1.xml") */
+  u8 prst;                  /* (arexx branch) a preset Word draws in pieces (FFP_, ff_pieces), written back as it; 0 none */
+  u8 padjset;               /* its adjustments given (bits) */
+  i32 padj[3];
 } Freeform;
 
 /* ---- freeforms */
@@ -59,6 +62,15 @@ int vml_formulas(const char *const *eqn, int n, const long *adj, int nadj, long 
 /* a VML arc: the ellipse filling w x h, from startangle to endangle (degrees, clockwise from 12
    o'clock, as v:arc has them); 0 if out of memory */
 Freeform *ff_vml_arc(i32 w, i32 h, long start, long end);
+/* (arexx branch) the presets Word draws as separate pieces, one closed path each: the no symbol, the
+   equal and not-equal signs, the corner, plaque and square tabs (a:prstGeom noSmoking, mathEqual,
+   mathNotEqual, cornerTabs, plaqueTabs, squareTabs); ff_pieces_kind gives FFP_ from the name (0 other),
+   ff_pieces_name back; ff_pieces the paths in a w x h box with the preset's adjustments (adj[k] where bit
+   k of set, else Word's defaults), Freeform.prst set; NULL if out of memory */
+enum { FFP_NONE, FFP_NOSMOKING, FFP_MATHEQUAL, FFP_MATHNOTEQUAL, FFP_CORNERTABS, FFP_PLAQUETABS, FFP_SQUARETABS, FFP_N };
+int ff_pieces_kind(const char *prst);
+const char *ff_pieces_name(int kind);
+Freeform *ff_pieces(int kind, i32 w, i32 h, const i32 *adj, int set);
 /* path k's point i in the object's own cx x cy (twips) */
 void ff_point(const Freeform *f, i32 cx, i32 cy, u32 k, u32 i, i32 *u, i32 *v);
 int  ff_is_ink(const Image *im);           /* a stroke of ink (not a freeform shape) */
