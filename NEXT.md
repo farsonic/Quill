@@ -8,6 +8,43 @@ The full gap list, with every WordCraft command marked ✅/🟨/⬜/➖ and evid
 How work packages plug in (id blocks, wp_*.c files, hooks, lang rows, tests, file formats) is at the top
 of `amiga/wphooks.h` and in "WP0 conventions" at the end of the gap document.
 
+## Parity and testing every command (branch `parity`, 2026-12-30)
+
+Against WordCraft `402187ea`: section 2 of the gap document went from 93 ✅ · 41 🟨 · 20 ⬜ · 19 ➖ to
+123 ✅ · 23 🟨 · 8 ⬜ · 19 ➖ (ribbon unchanged: 522 ✅ · 3 🟨 · 0 ⬜ · 28 ➖). About half the gain was the audit
+(lines done long since by WP5, WP9, WP11, WP13, WP19, WP20, WP22a, WP23, WP25 and never marked); the rest is
+new: LaTeX read and written (core/latex.c), .ods and .xls recipient lists (core/mergedata.c), WebP pictures
+(core/webp.c, Easel's decoder), wrapping on one side and wrap-through, objects' alt-text titles, tracked
+changes' `w16du:dateUtc`, `w:removePersonalInformation`, spelling options (capitals, addresses) and a Custom
+Dictionary window, formatting marks one by one, Skip citations for Read Aloud, start page, default zoom,
+recent count, templates folder, mm/pt/pi lengths, Copy path, the menus following a new language at once, more
+right-button menu items, Shift-F1, Ctrl-Alt-Space, a Format Painter kept on by a double-click. Each with a
+test in tests/test_wp_parity.c where the core does it (3059 native tests).
+
+The test suite (CLAUDE.md "Testing every command"): core/edit.c now does the 100 editing CMD_s the view used
+to (view.c hands them over with its caret and selection) and tests/test_wp_cmds.c runs each with Undo and
+Redo; tools/cmdcheck.py (CI) checks all 1072 commands of the ribbon, menus, Quick Access, right-button menus
+and dialog buttons for a handler, words in five languages, an icon or label, state bits and a menu entry; it
+found 123 ribbon commands with no menu item, which wphooks.c `menus_ribbon` now adds (lists as items with
+their entries as subitems). On the Amiga, `CMDS=`, run by tests/amiga/runall.py in Copperline.
+
+Found and fixed on the way: Picture size on a shape copied a picture that wasn't there (core); a duplicated
+`xmlns:w14` on comments.xml's root (core); vbcc -O2 emitting `lea d3,a0` (a register's address) for a
+struct-heavy loop in main.c (rewritten as a function, `test_object`); CMD= couldn't reach the File page's
+commands (CMD=136 Options now opens it); a right-button menu's AutoFit went to the objects' handler.
+
+Not done, still in the gap document: Word 6/95 .doc, embedded (OLE) objects kept and opened, page background
+pictures (`v:background`), kerning and ligatures in layout, tracking style changes, alignment guides,
+tagged PDF, WMF/EMF pictures, more than 8 tab stops a paragraph, positional tabs placed, table row exceptions,
+the rest of the 🟨 lines (see their text), WP30's languages.
+
+Amiga runs (Copperline, OS 3.1.4, MUI 3.8, PrismRTG, 68040 at 100 MHz): the first 40 commands ran with their
+windows and requesters logged (Find and Replace 360x118 fits; About's requester; Open, Save As and Save As
+Text's file requesters cancelled). Cut, Copy and Redo took 12-45 emulated seconds each there (clipboard.device
+in the emulator?). Later runs stopped at "Building the window" with the same environment that had worked;
+the shared emulator lock was also held for long stretches by another session. See the report of the run in the
+pull request; the whole list in English and German is still to be run (tests/amiga/runall.py, a few hours).
+
 ## Merged into master (done)
 
 WP0 scaffolding · WP1 fields · WP5 comments and markup · WP8 proofing · WP9 character formatting ·
