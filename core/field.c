@@ -1617,3 +1617,32 @@ int field_is_orphan(const char *const *o, u32 n, const char *t)
   }
   return 0;
 }
+
+/* see field.h (parity 2026-12) */
+u32 field_text_without(const Doc *d, const char *t, u32 n, const char *skip, char *out, u32 cap)
+{
+  u32 i = 0, o = 0;
+  int depth = 0, inside = -1;            /* the skipped field's mark index while inside it */
+  if (!cap) return 0;
+  while (i < n) {
+    u8 c = (u8)t[i];
+    if ((c == 0xF3 || c == 0xF4) && i + 4 <= n) {
+      if (IS_FSTART(t + i)) {
+        int k = fmark_index(t + i);
+        const Field *f = field_get(d, k);
+        char nm[32];
+        if (inside < 0 && f && skip) { field_name(f->code, nm, sizeof nm); if (!strcmp(nm, skip)) { inside = k; depth = 0; } }
+        else if (inside >= 0 && k == inside) depth++;
+      } else if (IS_FEND(t + i) && inside >= 0 && fmark_index(t + i) == inside) {
+        if (depth) depth--; else inside = -1;
+      }
+      i += 4;
+      continue;
+    }
+    if (c == 0xEE && i + 3 <= n && IS_FIELD(t + i)) { i += 3; continue; }
+    if (inside < 0 && o + 1 < cap) out[o++] = t[i];
+    i++;
+  }
+  out[o] = 0;
+  return o;
+}

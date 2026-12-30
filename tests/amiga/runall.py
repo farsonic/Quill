@@ -31,7 +31,7 @@ ap.add_argument('--secs', type=float, default=0, help='emulated seconds a run (d
 ap.add_argument('--shots', default='', help='a folder for screenshots, one taken each --shot-every seconds')
 ap.add_argument('--shot-every', type=float, default=0)
 ap.add_argument('--out', default='/tmp/quill-runall')
-ap.add_argument('--mhz', type=int, default=25, help='the emulated 68040\'s clock (25 is a real one; faster runs the suite sooner)')
+ap.add_argument('--mhz', type=int, default=100, help='the emulated 68040\'s clock (25 is a real one; faster runs the suite sooner)')
 ap.add_argument('--from', dest='start', type=int, default=0)
 ap.add_argument('--to', dest='stop', type=int, default=-1)
 ap.add_argument('--hide', type=int, default=1, help='the page view hidden while the commands run (much quicker; windows and requesters as ever)')

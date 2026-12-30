@@ -153,6 +153,10 @@ int  field_end(Doc *d, Pos s, Pos *e);
 /* the fields whose start marks are in a..b (and the one round a, if any): how many, their start
    marks in at (up to max) */
 int  field_list(Doc *d, Pos a, Pos b, Pos *at, int max);
+/* (parity: Read Aloud's Skip citations) t[0..n) of a paragraph into out (at most cap - 1 bytes, NUL
+   ended) without the marks of pictures, notes, comments and fields, and without what fields named
+   skip ("CITATION") show; how many bytes were written */
+u32  field_text_without(const Doc *d, const char *t, u32 n, const char *skip, char *out, u32 cap);
 
 /* ---- edits (each one undo step; 0 if nothing was done) */
 /* a new field with code at *at (moved past it): its marks and its result worked out (a page

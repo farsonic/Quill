@@ -15,6 +15,7 @@
 #include "../core/merge.h"
 #include "../core/picfmt.h"
 #include "../core/image.h"
+#include "../core/field.h"
 
 /* Options > Proofing: words in capitals, Internet and file addresses */
 static void spelling_options(void)
@@ -322,8 +323,28 @@ static void webp_pictures(void)
   free(png);
 }
 
+/* Read Aloud's Skip citations: the text without a citation's result */
+static void skip_citations(void)
+{
+  Doc *d = doc_new();
+  Pos c = P(0, 0);
+  FieldEnv env;
+  char out[200];
+  u32 n;
+  field_env(&env);
+  doc_insert(d, &c, "As shown ", 9, NULL);
+  ok("skip citations: a citation put in", field_insert_result(d, &c, " CITATION Ann26 \\l 2057 ", "(Ann, 2026)", &env, NULL) >= 0);
+  doc_insert(d, &c, ", it works.", 11, NULL);
+  n = field_text_without(d, d->p[0]->t, d->p[0]->len, "CITATION", out, sizeof out);
+  ok("skip citations: left out", n == strlen(out) && !strcmp(out, "As shown , it works."));
+  field_text_without(d, d->p[0]->t, d->p[0]->len, NULL, out, sizeof out);
+  ok("skip citations: kept without the option, the marks gone", !strcmp(out, "As shown (Ann, 2026), it works."));
+  doc_free(d);
+}
+
 void test_wp_parity(void)
 {
+  skip_citations();
   webp_pictures();
   merge_sheets();
   latex();

@@ -30,6 +30,7 @@
 #include "wphooks.h"
 #include "lang.h"
 #include "wp_proof.h"
+#include "../core/field.h"
 #include "resdirs.h"
 #include "../core/spell.h"
 #include "../core/proflang.h"
@@ -633,6 +634,7 @@ static struct MsgPort *nport;
 static struct narrator_rb *nreq;
 static int ndev_open, nbusy;
 static Pos rd_pos;                        /* where the next sentence starts */
+static LONG speech_skipcite = 1;          /* (parity, Options > Accessibility) citations aren't read */
 static Pos rd_end;                        /* the end of what is read (the selection's, or the document's) */
 static char phon[1200];
 static UBYTE chans[4] = { 3, 5, 10, 12 };
@@ -674,7 +676,9 @@ static int speak_next(void)
     if (e <= s) continue;
     {
       /* plain ASCII for the translator: Latin-1 letters lose their accents, the rest becomes spaces */
-      size_t i, n = utf8_to_latin1(q->t + s, e - s, text, sizeof text);
+      static char plain[1200];
+      u32 pn = field_text_without(d, q->t + s, e - s, speech_skipcite ? "CITATION" : NULL, plain, sizeof plain);   /* (parity: Skip citations) */
+      size_t i, n = utf8_to_latin1(plain, pn, text, sizeof text);
       static const char from[] = "\300\301\302\303\304\305\307\310\311\312\313\314\315\316\317\321\322\323\324\325\326\331\332\333\334\335\340\341\342\343\344\345\347\350\351\352\353\354\355\356\357\361\362\363\364\365\366\371\372\373\374\375\377";
       static const char to[] = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy";
       for (i = 0; i < n; i++) {
@@ -709,6 +713,7 @@ static const WpOption speech_opts[] = {
   { OP_ACCESSIBILITY, OT_CYCLE, "Voice:", "speech.voice", voices, 0, 1, 0, &speech_voice },
   { OP_ACCESSIBILITY, OT_NUMBER, "Speed (words a minute):", "speech.rate", NULL, MINRATE, MAXRATE, DEFRATE, &speech_rate },
   { OP_ACCESSIBILITY, OT_NUMBER, "Pitch (Hz):", "speech.pitch", NULL, MINPITCH, MAXPITCH, DEFPITCH, &speech_pitch },
+  { OP_ACCESSIBILITY, OT_CHECK, "Skip citations when reading aloud", "speech.skipcite", NULL, 0, 1, 1, &speech_skipcite },
   { OP_ACCESSIBILITY, OT_TEXT, "Read Aloud speaks through narrator.device, a sentence at a time." },
   { OP_PROOFING, OT_BUTTON, "Custom Dictionary...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_PR_DICT } };
 static void read_aloud(void)
