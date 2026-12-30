@@ -1002,7 +1002,7 @@ void pf_apply(ParaFmt *p, unsigned mask, const ParaFmt *v)
   if (mask & PM_PAGINATION) { p->keeplines = v->keeplines; p->nowidow = v->nowidow; }
   if (mask & PM_CONTEXT) p->contextual = v->contextual;
   if (mask & PM_PREV) p->prev = v->prev;       /* (WP5) */
-  if (mask & PM_MREV) { p->mrev = v->mrev; p->mrid = v->mrid; }   /* (parity 2026-12-30) */
+  if (mask & PM_MREV) { p->mrev = v->mrev; p->mrid = v->mrid; p->mrx = v->mrx; }   /* (parity 2026-12-30; mrx arexx branch) */
   if (mask & PM_OUTLINE) p->outlvl = v->outlvl;                    /* (WP11) */
   if (mask & 0x200000U) p->bidi = v->bidi;                         /* (WP27: PM_BIDI) */
   if (mask & 0x400000U) { p->asian = v->asian; p->talign = v->talign; }   /* (WP27: PM_ASIAN) */

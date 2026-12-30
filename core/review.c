@@ -6,6 +6,7 @@
 #include <string.h>
 #include "protect.h"   /* (WP7) */
 #include "review.h"
+#include "charfx.h"
 #include "layout.h"
 
 RvOpts rv_opts = {
@@ -722,6 +723,24 @@ int rv_resolve(Doc *d, Pos a, Pos b, int accept, int shownonly)
   /* the paragraphs' own formatting, and their tables' and sections' kept changes */
   for (pi = a.para; pi <= b.para && pi < d->np; pi++) {
     Para *p = d->p[pi];
+    const char *kx = rx_text(p->pf.mrx), *ch = strstr(kx, "<w:rPrChange");
+    char who[64] = "";
+    if (ch) {
+      const char *au = strstr(ch, "w:author=\""), *ae = au ? strchr(au + 10, '"') : NULL;
+      if (ae && ae - au - 10 < (long)sizeof who) { memcpy(who, au + 10, (size_t)(ae - au - 10)); who[ae - au - 10] = 0; }
+    }
+    if (ch && (!shownonly || kind_shown(d, RVH_FORMAT, who))) {
+      /* (arexx branch) the mark's own formatting change: accepted, it goes; rejected, the mark's
+         properties are those it had (the change's w:rPr) */
+      ParaFmt v = p->pf;
+      const char *gt = strchr(ch, '>'), *in = gt ? strchr(gt, '<') : NULL, *ie = in ? strstr(in, "</w:rPr>") : NULL;
+      if (!in || strncmp(in, "<w:rPr>", 7)) ie = NULL;                    /* (<w:rPr/>: it had none) */
+      if (!accept && !ie) v.mrx = 0;
+      else if (accept) v.mrx = rx_edit(p->pf.mrx, "w:rPrChange", NULL);
+      else v.mrx = rx_add(in + 7, (size_t)(ie - in - 7));
+      doc_para_format(d, pi, pi, PM_MREV, &v);
+      any = 1;
+    }
     const FmtRev *fr = rv_fmt(d, p->pf.prev);
     if (fr && (!shownonly || kind_shown(d, RVH_FORMAT, rid_author(d, fr->rid)))) {
       ParaFmt v = p->pf;

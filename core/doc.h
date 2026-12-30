@@ -215,6 +215,7 @@ typedef struct {
   u8 asian;                 /* (WP27) Asian typography: AS_ bits, 0 Word's defaults (core/intl.h) */
   u8 talign;                /* (WP27) w:textAlignment: TXA_ (0 auto) */
   u8 mrev; u16 mrid;        /* (parity 2026-12-30) its paragraph mark a tracked change: REV_INS or REV_DEL by Doc.revs[mrid], REV_NONE not */
+  u16 mrx;                  /* (arexx branch) its paragraph mark's w:rPr children as written (charfx.h rx_text; not w:ins/w:del, which are mrev), 0 none */
 } ParaFmt;
 /* a paragraph's borders: those with the same borders run together in one box, "between" lines
    separating them */

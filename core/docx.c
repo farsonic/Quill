@@ -373,6 +373,37 @@ static void parse_line(Xml *x, TBorder *b);
    style): then the paragraph mark's rPr and a section break (w:sectPr) are read too. Indents use
    left/right or the newer start/end names; hanging becomes a negative first-line indent. Only the
    first eight tab stops are kept, sorted by position. */
+/* (arexx branch) a paragraph mark's w:rPr (raw, rl bytes) as kept: its children but w:ins and w:del, 0 if none */
+static u16 mark_rx(const char *raw, size_t rl)
+{
+  const char *a, *e = raw + rl, *q;
+  Buf b;
+  u16 r;
+  if (rl < 8 || strncmp(raw, "<w:rPr", 6)) return 0;
+  if (raw[rl - 2] == '/') return 0;                         /* (<w:rPr/>) */
+  if (!(a = memchr(raw, '>', rl))) return 0;
+  a++;
+  while (e > a && *--e != '<') ;                            /* (the closing </w:rPr>) */
+  buf_init(&b);
+  for (q = a; q < e; ) {
+    if (!strncmp(q, "<w:ins", 6) || !strncmp(q, "<w:del", 6)) {
+      int self;
+      const char *gt = q;
+      char nm[8];
+      while (gt < e && *gt != '>') gt++;
+      self = gt > q && gt[-1] == '/';
+      memcpy(nm, q + 1, 5); nm[5] = 0;
+      q = gt < e ? gt + 1 : e;
+      if (!self) { char et[12]; snprintf(et, sizeof et, "</%s>", nm); while (q < e && strncmp(q, et, strlen(et))) q++; if (q < e) q += strlen(et); }
+      continue;
+    }
+    buf_add(&b, q, 1);
+    q++;
+  }
+  r = b.len ? rx_add(b.data, b.len) : 0;
+  buf_free(&b);
+  return r;
+}
 static void parse_ppr(Xml *x, Ctx *c, PPr *p, char *pstyle, RPr *mark)
 {
   int d0 = x->depth;
@@ -490,7 +521,19 @@ static void parse_ppr(Xml *x, Ctx *c, PPr *p, char *pstyle, RPr *mark)
       }
       continue;
     }
-    else if (!strcmp(n, "rPr") && mark) { w_markppr = p; parse_rpr(x, c, mark, NULL); w_markppr = NULL; continue; }
+    else if (!strcmp(n, "rPr") && mark) {
+      /* (arexx branch) the mark's properties kept as written too (its own formatting change, w:rPrChange,
+         and what a paragraph with text has on its mark), less a w:ins/w:del (mrev) */
+      const char *raw;
+      size_t rl = xml_raw(x, &raw);
+      Xml sub;
+      xml_init(&sub, raw, rl);
+      if (xml_next(&sub) == XT_START) { w_markppr = p; parse_rpr(&sub, c, mark, NULL); w_markppr = NULL; }
+      xml_free(&sub);
+      p->pf.mrx = mark_rx(raw, rl);
+      p->set |= PM_MREV;
+      continue;
+    }
     else if (!strcmp(n, "sectPr") && mark) { parse_sect(x, c, &p->sect, 0); p->has_sect = 1; continue; }
     else if (!strcmp(n, "pPrChange") && (pstyle || w5_style)) { wp5_read_pprchange(x, c); continue; }    /* (WP5: a paragraph's) */
     else if (!strcmp(n, "framePr")) {
@@ -509,7 +552,7 @@ static void pf_set(ParaFmt *dst, const PPr *p)
   pf_apply(dst, p->set & (PM_ALIGN | PM_INDENT | PM_SPACING | PM_LINE | PM_TABS | PM_KEEP | PM_BORDER | PM_SHADE | PM_PAGINATION | PM_CONTEXT | PM_OUTLINE |
                           PM_BIDI | PM_ASIAN), &p->pf);     /* (WP27's) */
   if (p->set & PM_BREAK) dst->pagebreak = p->pf.pagebreak;
-  if (p->set & PM_MREV) { dst->mrev = p->pf.mrev; dst->mrid = p->pf.mrid; }   /* (parity 2026-12-30) */
+  if (p->set & PM_MREV) { dst->mrev = p->pf.mrev; dst->mrid = p->pf.mrid; dst->mrx = p->pf.mrx; }   /* (parity 2026-12-30; mrx: arexx branch) */
 }
 /* apply onto dst the character look fields r sets */
 static void cf_set(CharFmt *dst, const RPr *r)
@@ -6250,16 +6293,27 @@ static void w_para_ex(Buf *o, Doc *d, Para *p, const char *lead, const char *tai
   }
   buf_init(&pp);
   w_ppr_body(&pp, d, &p->pf, &st->pf, 0);
-  if (p->pf.mrev) {
-    /* (parity 2026-12-30) the mark inserted or deleted while tracking: w:ins or w:del, the mark's w:rPr's first child */
+  if (p->pf.mrev || p->pf.mrx) {
+    /* (parity 2026-12-30) the mark inserted or deleted while tracking: w:ins or w:del, the mark's w:rPr's
+       first child; (arexx branch) then the mark's properties: an empty paragraph's its run's formatting
+       and the kept w:rPrChange, a paragraph with text's as they were read */
     Buf mr;
+    const char *kx = rx_text(p->pf.mrx), *chg = strstr(kx, "<w:rPrChange");
     buf_init(&mr);
     if (!p->len) w_rpr(&mr, d, &p->r[0].f, &st->cf, 0);
-    buf_adds(&pp, p->pf.mrev == REV_INS ? "<w:rPr><w:ins" : "<w:rPr><w:del");
-    w5_change_attrs(&pp, d, p->pf.mrid);
-    buf_adds(&pp, "/>");
-    if (mr.len > 17 && !memcmp(mr.data, "<w:rPr>", 7)) buf_add(&pp, mr.data + 7, mr.len - 7);
-    else buf_adds(&pp, "</w:rPr>");
+    buf_adds(&pp, "<w:rPr>");
+    if (p->pf.mrev) {
+      buf_adds(&pp, p->pf.mrev == REV_INS ? "<w:ins" : "<w:del");
+      w5_change_attrs(&pp, d, p->pf.mrid);
+      buf_adds(&pp, "/>");
+    }
+    if (p->len) buf_adds(&pp, kx);
+    else {
+      if (mr.len > 15 && !memcmp(mr.data, "<w:rPr>", 7)) buf_add(&pp, mr.data + 7, mr.len - 15);
+      if (chg) buf_adds(&pp, chg);
+    }
+    buf_adds(&pp, "</w:rPr>");
+    if (pp.len >= 15 && !memcmp(pp.data + pp.len - 15, "<w:rPr></w:rPr>", 15)) pp.len -= 15;
     buf_free(&mr);
   } else if (!p->len) w_rpr(&pp, d, &p->r[0].f, &st->cf, 0);       /* an empty paragraph's mark keeps its formatting */
   if (w_inbody && p->pf.sect && p->pf.sect <= d->nsects && p != d->p[d->np - 1] && !in_table(&p->pf)) {

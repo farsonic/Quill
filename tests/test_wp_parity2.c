@@ -1098,6 +1098,54 @@ static void vml_more(void)
     doc_free(d);
   }
 }
+/* (arexx branch) a paragraph mark's own properties: its formatting change (w:rPrChange) and, on a
+   paragraph with text, what Word put on the mark, kept through a save */
+static char *p2_saved_xml(Doc *d, const char *part)
+{
+  size_t n, m;
+  u8 *data = docx_save(d, &n), *x = NULL;
+  ZipReader z;
+  char *s = NULL;
+  if (data && zip_open(&z, data, n)) {
+    int i = zip_find(&z, part);
+    if (i >= 0 && (x = zip_read(&z, i, &m))) { s = (char *)malloc(m + 1); if (s) { memcpy(s, x, m); s[m] = 0; } free(x); }
+    zip_close(&z);
+  }
+  free(data);
+  return s;
+}
+static void mark_rprchange(void)
+{
+  static const char body[] =
+    "<w:p><w:pPr><w:rPr><w:b/><w:sz w:val=\"32\"/><w:rPrChange w:id=\"7\" w:author=\"Ann\" w:date=\"2026-12-01T10:00:00Z\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr></w:pPr>"
+    "<w:r><w:t>text</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:rPr><w:del w:id=\"8\" w:author=\"Bob\" w:date=\"2026-12-02T10:00:00Z\"/><w:color w:val=\"FF0000\"/>"
+    "<w:rPrChange w:id=\"9\" w:author=\"Bob\" w:date=\"2026-12-02T10:00:00Z\"><w:rPr/></w:rPrChange></w:rPr></w:pPr><w:r><w:t>gone</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:rPr><w:sz w:val=\"40\"/><w:rPrChange w:id=\"10\" w:author=\"Cy\" w:date=\"2026-12-03T10:00:00Z\"><w:rPr><w:sz w:val=\"20\"/></w:rPr></w:rPrChange></w:rPr></w:pPr></w:p>"
+    "<w:p><w:r><w:t>plain</w:t></w:r></w:p>";
+  Doc *d = body_docx(body), *e;
+  char *xml = d ? p2_saved_xml(d, "word/document.xml") : NULL;
+  const char *a = xml ? strstr(xml, "Ann") : NULL, *b = xml ? strstr(xml, "<w:del ") : NULL;
+  unsigned lost = 0;
+  ok("mark rPrChange: read", d && d->np == 4 && d->p[0]->pf.mrx && d->p[1]->pf.mrev == REV_DEL && d->p[1]->pf.mrx && d->p[2]->pf.mrx && !d->p[3]->pf.mrx);
+  ok("mark rPrChange: written back on a paragraph with text", xml && a && strstr(xml, "<w:pPr><w:rPr><w:b/><w:sz w:val=\"32\"/><w:rPrChange w:id=\"7\" w:author=\"Ann\""));
+  ok("mark rPrChange: after the mark's deletion", b && strstr(b, "/><w:color w:val=\"FF0000\"/><w:rPrChange w:id=\"9\"") && strstr(b, "<w:rPrChange w:id=\"9\"") - b < 200);
+  ok("mark rPrChange: on an empty paragraph with its own size", xml && strstr(xml, "<w:sz w:val=\"40\"/>") && strstr(xml, "w:author=\"Cy\"")
+     && strstr(xml, "w:author=\"Cy\"") > strstr(xml, "<w:sz w:val=\"40\"/>"));
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("mark rPrChange: twice the same", e && e->np == 4 && e->p[0]->pf.mrx == d->p[0]->pf.mrx && e->p[1]->pf.mrev == REV_DEL);
+  {
+    Pos pa, pb;
+    pa.para = 0; pa.off = 0; pb.para = 0; pb.off = 4;
+    ok("mark rPrChange: accepted, it goes, the formatting stays", e && doc_resolve(e, pa, pb, 1) && !strstr(rx_text(e->p[0]->pf.mrx), "rPrChange")
+       && strstr(rx_text(e->p[0]->pf.mrx), "<w:b/>"));
+    ok("mark rPrChange: rejected, the mark has what it had", d && doc_resolve(d, pa, pb, 0) && !strcmp(rx_text(d->p[0]->pf.mrx), "<w:i/>"));
+    ok("mark rPrChange: undone", d && doc_undo(d, &pa) && strstr(rx_text(d->p[0]->pf.mrx), "rPrChange"));
+  }
+  free(xml);
+  if (e) doc_free(e);
+  doc_free(d);
+}
 /* (optimisation 2026-12-30) the interface's translations as amiga/lang.c is built with them: the
    hashes sorted and different, each language inflating to one string a row, the words found by hash */
 #include "../amiga/lang_pack.h"
@@ -1435,6 +1483,7 @@ void test_wp_parity2(void)
   lang_packed();
   vml_shapes();
   vml_more();
+  mark_rprchange();
   embedded_fonts();
   latent_styles();
   settings_kept();
