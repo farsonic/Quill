@@ -475,12 +475,9 @@ static void t_command(TR *r)
 static void t_text(TR *r, const char *s, size_t n)
 {
   TR sub = *r;
-  size_t i;
   sub.s = s; sub.n = n; sub.i = 0;
-  i = 0;
   while (sub.i < sub.n) {
     char c = sub.s[sub.i];
-    (void)i;
     if (c == '%') { while (sub.i < sub.n && sub.s[sub.i] != '\n') sub.i++; if (sub.i < sub.n) sub.i++; continue; }
     if (c == '\\') { t_command(&sub); continue; }
     if (c == '$') {

@@ -715,7 +715,7 @@ static double rk_value(u32 rk)
 static void num_out(double v, char *out, size_t cap)
 {
   if (v == (double)(long)v && v > -1e15 && v < 1e15) snprintf(out, cap, "%ld", (long)v);
-  else { char *e; snprintf(out, cap, "%.10g", v); if ((e = strchr(out, 'e'))) { (void)e; } }
+  else snprintf(out, cap, "%.10g", v);
 }
 /* a BIFF8 string (XLUnicodeString or its rich/extended forms) at p (avail bytes) of cch characters with
    flags at p[0]: UTF-8 into o; the bytes used (*used), what's left of a string continued in the next
@@ -842,7 +842,7 @@ MergeData *md_load_xls(const u8 *data, size_t len, char *err, size_t errcap)
     pos += 4 + rl;
   }
 done:
-  { long k; for (k = 0; k < nsst; k++) free(sst[k]); (void)maxsst; }
+  { long k; for (k = 0; k < nsst && k < maxsst; k++) free(sst[k]); }
   free(sst);
   free(wb);
   return grid_done(&G, err, errcap);
