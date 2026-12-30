@@ -3233,6 +3233,7 @@ static int story_ends(ULONG id)
    become a MUIM_Quill_Command for the view (view.c does the editing, undo and redraw); the rest
    open dialogs or act on files and windows. main()'s loop hands the ribbon's lists and the File
    page to ribbon_choice and backstage_command instead; ARexx comes here too */
+static void ribbon_pick(ULONG id, LONG v);
 static int wp_focus_kept;                /* a work package's command opened a window that keeps the keyboard */
 static int wp_started;                   /* wp_init done (so wp_cleanup at the end) */
 static void command(ULONG id)
@@ -3335,7 +3336,7 @@ static void command(ULONG id)
     ULONG p = 0;
     get(view, MUIA_Quill_CtxPick, &p);
     if ((p >> 8) >= ID_WP_FIRST && (p >> 8) <= ID_WP_LAST) wp_focus_kept = wp_run(p >> 8, (LONG)(p & 0xFF)) == WPR_KEEPFOCUS;   /* (WP_CTX_LIST) */
-    else obj_choice(p >> 8, (LONG)(p & 0xFF));
+    else ribbon_pick(p >> 8, ribbon_list_value(ribbon_item_of(p >> 8), (int)(p & 0xFF)));   /* (the value the ribbon's list gives; the objects' lists go on to obj_choice) */
     break; }
   case ID_COMMENT: open_comment(); break;
   case ID_TRACK: {

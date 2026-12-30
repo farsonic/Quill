@@ -4273,6 +4273,7 @@
   { { "Left only", "Nur links", "\300 gauche uniquement", "Solo a la izquierda", "Solo a sinistra" } },
   { { "Right only", "Nur rechts", "\300 droite uniquement", "Solo a la derecha", "Solo a destra" } },
   { { "Largest only", "Nur gr\366\337te Seite", "C\364t\351 le plus large uniquement", "Solo el lado m\341s ancho", "Solo sul lato pi\371 ampio" } },
+  { { "Paste Options", "Einf\374geoptionen", "Options de collage", "Opciones de pegado", "Opzioni Incolla" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },

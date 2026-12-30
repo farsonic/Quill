@@ -3445,6 +3445,22 @@ static Object *ctx_build(struct Data *d, Object *obj, LONG mx, LONG my)
     ctx_item(d->ctxmenu, tr("Cut"), CTX_CUT, has_sel(d));
     ctx_item(d->ctxmenu, tr("Copy"), CTX_COPY, has_sel(d));
     ctx_item(d->ctxmenu, tr("Paste"), CTX_PASTE, 1);
+    {
+      /* (parity) Word's Paste Options */
+      static const char *const pastes[] = { "Keep Source Formatting", "Merge Formatting", "Keep Text Only" };
+      static const ULONG pasteid[] = { ID_PASTEKEEP, ID_PASTEMERGE, ID_PASTETEXT };
+      Object *sub = MenuitemObject, MUIA_Menuitem_Title, (ULONG)tr("Paste Options"), End;
+      int j;
+      if (sub) {
+        for (j = 0; j < 3; j++) { Object *it = MenuitemObject, MUIA_Menuitem_Title, (ULONG)tr(pastes[j]), MUIA_UserData, CTX_ID(pasteid[j]), End; if (it) DoMethod(sub, MUIM_Family_AddTail, (ULONG)it); }
+        DoMethod(d->ctxmenu, MUIM_Family_AddTail, (ULONG)sub);
+      }
+    }
+    if (!strncmp(d->doc->styles[q->pf.style < d->doc->nstyles ? q->pf.style : 0].id, "TOC", 3)) {
+      /* (parity) in a table of contents: Word's Update Table (WP2 adds it) and Remove */
+      ctx_item(d->ctxmenu, (const char *)NM_BARLABEL, 0, 1);
+      ctx_item(d->ctxmenu, tr("Remove Table of Contents"), CTX_ID(ID_REMOVETOC), 1);
+    }
     ctx_item(d->ctxmenu, (const char *)NM_BARLABEL, 0, 1);
     ctx_item(d->ctxmenu, tr("Font..."), CTX_ID(ID_FONTDLG), 1);
     ctx_item(d->ctxmenu, tr("Paragraph..."), CTX_ID(ID_PARADLG), 1);
@@ -3462,6 +3478,13 @@ static Object *ctx_build(struct Data *d, Object *obj, LONG mx, LONG my)
       }
       ctx_item(d->ctxmenu, tr("Merge Cells"), CTX_ID(ID_MERGE), has_sel(d));
       ctx_item(d->ctxmenu, tr("Split Cells..."), CTX_ID(ID_SPLIT), 1);
+      {
+        /* (parity) Word's AutoFit and Distribute */
+        static const char *const fits[] = { "AutoFit Contents", "AutoFit Window", "Fixed Column Width" };
+        ctx_sub(d->ctxmenu, tr("AutoFit"), ID_AUTOFITDD, fits, 3);
+        ctx_item(d->ctxmenu, tr("Distribute Rows"), CTX_ID(ID_DISTROWS), 1);
+        ctx_item(d->ctxmenu, tr("Distribute Columns"), CTX_ID(ID_DISTCOLS), 1);
+      }
       ctx_item(d->ctxmenu, tr("Table Properties..."), CTX_ID(ID_TPROPS), 1);
     }
     ctx_item(d->ctxmenu, (const char *)NM_BARLABEL, 0, 1);

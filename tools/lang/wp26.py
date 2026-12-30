@@ -128,4 +128,5 @@ W = [
 ("Left only", "Nur links", "À gauche uniquement", "Solo a la izquierda", "Solo a sinistra"),
 ("Right only", "Nur rechts", "À droite uniquement", "Solo a la derecha", "Solo a destra"),
 ("Largest only", "Nur größte Seite", "Côté le plus large uniquement", "Solo el lado más ancho", "Solo sul lato più ampio"),
+("Paste Options", "Einfügeoptionen", "Options de collage", "Opciones de pegado", "Opzioni Incolla"),
 ]
