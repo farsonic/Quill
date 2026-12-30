@@ -156,4 +156,6 @@ W = [
 ("Remove Leading Spaces in the Whole Document", "Führende Leerzeichen im ganzen Dokument entfernen", "Supprimer les espaces de début dans tout le document", "Quitar espacios iniciales en todo el documento", "Rimuovi gli spazi iniziali in tutto il documento"),
 ("Remove Extra Spaces in the Whole Document", "Überzählige Leerzeichen im ganzen Dokument entfernen", "Supprimer les espaces superflus dans tout le document", "Quitar espacios sobrantes en todo el documento", "Rimuovi gli spazi in eccesso in tutto il documento"),
 ("Select fewer paragraphs: at most %s at once.", "Wählen Sie weniger Absätze: höchstens %s auf einmal.", "Sélectionnez moins de paragraphes : %s au plus à la fois.", "Seleccione menos párrafos: como máximo %s a la vez.", "Selezionare meno paragrafi: al massimo %s alla volta."),
+# (the parity work's Amiga run found it shown untranslated: the Symbol window's "from" before the character set)
+("from", "von", "de", "de", "da"),
 ]

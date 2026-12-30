@@ -115,8 +115,31 @@ while not a.report:
     if a.stop >= 0 and k > a.stop: break
     if len(started) and k - started[0] >= 4 * a.chunk: pass
 
+# strings tr() found no row for that are words of the interface: not numbers, not text that is already
+# a translation (the status bar's "Seite 1 von 2" made from translated parts), not document text
+sys.path.insert(0, os.path.join(root, 'tools'))
+import mklang
+_values = set()
+for _sect, _words in mklang.all_rows():
+    for _e in _words:
+        for _t in _e[1:]:
+            if _t: _values.add(mklang.c_unescape(_t).decode('latin-1'))
+_formats = []
+for _v in _values:
+    if '%' in _v:
+        try: _formats.append(re.compile('^' + re.sub(r'%%[-0-9.]*l?[sdux]', '.*', re.escape(_v).replace('%', '%%')).replace('%%', '%') + '$', re.S))
+        except re.error: pass
+def real_untranslated(u):
+    if not re.search(r'[A-Za-z]{2}', u): return False
+    if u in _values: return False
+    if any(f.match(u) for f in _formats): return False
+    if re.match(r'^[\d.,% ]*\S*[\d.,% ]+\S*$', u) and not re.search(r'[A-Za-z]{3}', u): return False
+    for v in _values:
+        if len(v) > 3 and v in u and len(u) - len(v) < 12 and re.sub(r'[\d.,%: ]', '', u.replace(v, '')) == '': return False
+    return True
 # ---- the report
 ran, windows, big, reqs, untrans, files = 0, [], [], [], {}, []
+rawuntrans = set()
 cur = None
 # the screenshots taken while each command's windows were open: between its "done" and the next
 # "reset" (the Amiga's clock, with no battery clock, counts from the emulator's start)
@@ -146,7 +169,13 @@ for k, text in logs:
             if 'TOO BIG' in line: big.append((what, line.strip()))
         elif line.startswith('requester '): reqs.append((what, line))
         elif line.startswith('file requester'): files.append((what, line))
-        elif line.startswith('untranslated: '): untrans.setdefault(line[14:], what)
+        elif 'untranslated: ' in line:
+            u = line[line.index('untranslated: ') + 14:]
+            rawuntrans.add(u)
+            if real_untranslated(u): untrans.setdefault(u, what)
+# a string cut short to fit (the status bar measures shorter and shorter copies): not one of its own
+for u in list(untrans):
+    if any(len(r) > len(u) and r.startswith(u) for r in rawuntrans) or u.startswith('\x1b'): del untrans[u]
 with open(os.path.join(a.out, 'report-%s.txt' % a.lang), 'w', encoding='latin-1') as f:
     f.write('Quill: every command run on the Amiga (%s)\n\n' % a.lang)
     f.write('commands run: %d of %s\n' % (ran, total))

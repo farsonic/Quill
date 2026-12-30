@@ -517,7 +517,7 @@ static int ask(const char *gadgets, const char *fmt, const char *arg)
 {
   if (test_running) {
     /* the requester's text in the log; the last button (Cancel, No, OK...) chosen */
-    if (qlog) { fprintf(qlog, "requester [%s]: ", tr(gadgets)); fprintf(qlog, tr(fmt), arg ? arg : ""); fprintf(qlog, "\n"); fflush(qlog); }
+    if (qlog) { const char *g = tr(gadgets), *f = tr(fmt); fprintf(qlog, "requester [%s]: ", g); fprintf(qlog, f, arg ? arg : ""); fprintf(qlog, "\n"); fflush(qlog); }   /* (tr first: the untranslated-string log mustn't land inside the line) */
     return 0;
   }
   return (int)MUI_Request(app, win, 0, (STRPTR)"Quill", (STRPTR)tr(gadgets), (STRPTR)tr(fmt), arg);

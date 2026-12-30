@@ -2358,6 +2358,7 @@
   { { "Remove Leading Spaces in the Whole Document", "F\374hrende Leerzeichen im ganzen Dokument entfernen", "Supprimer les espaces de d\351but dans tout le document", "Quitar espacios iniciales en todo el documento", "Rimuovi gli spazi iniziali in tutto il documento" } },
   { { "Remove Extra Spaces in the Whole Document", "\334berz\344hlige Leerzeichen im ganzen Dokument entfernen", "Supprimer les espaces superflus dans tout le document", "Quitar espacios sobrantes en todo el documento", "Rimuovi gli spazi in eccesso in tutto il documento" } },
   { { "Select fewer paragraphs: at most %s at once.", "W\344hlen Sie weniger Abs\344tze: h\366chstens %s auf einmal.", "S\351lectionnez moins de paragraphes : %s au plus \340 la fois.", "Seleccione menos p\341rrafos: como m\341ximo %s a la vez.", "Selezionare meno paragrafi: al massimo %s alla volta." } },
+  { { "from", "von", "de", "de", "da" } },
 /* ---- end WP10 */
 /* ---- begin WP11 (tools/lang/wp11.py) */
   { { "Outline level", "Gliederungsebene", "Niveau hi\351rarchique", "Nivel de esquema", "Livello struttura" } },
