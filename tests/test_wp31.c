@@ -202,6 +202,16 @@ void test_wp31(void)
     ok("wp31: Dutch", !strcmp(out, "woord-af-bre-king"));
     show(plang_find("pl-PL"), "przeniesienie", out);
     ok("wp31: Polish", !strcmp(out, "prze-nie-sie-nie"));
+    show(plang_find("tr-TR"), "karde\xC5\x9Flerimiz", out);
+    ok("wp31: Turkish (Quill's own patterns, tools/mksylhyph.py)", !strcmp(out, "kar-de\xC5\x9F-le-ri-miz"));
+    show(plang_find("tr-TR"), "saat", out);
+    ok("wp31: Turkish, two vowels", !strcmp(out, "sa-at"));
+    show(plang_find("ru-RU"), "\xD0\xBF\xD0\xBE\xD0\xB4\xD1\x8A\xD0\xB5\xD0\xB7\xD0\xB4", out);          /* подъезд */
+    ok("wp31: Russian, the hard sign kept", !strcmp(out, "\xD0\xBF\xD0\xBE\xD0\xB4\xD1\x8A-\xD0\xB5\xD0\xB7\xD0\xB4"));
+    show(plang_find("ru-RU"), "\xD0\xBA\xD0\xBE\xD1\x80\xD0\xBE\xD0\xB2\xD0\xB0", out);                  /* корова */
+    ok("wp31: Russian", !strcmp(out, "\xD0\xBA\xD0\xBE-\xD1\x80\xD0\xBE-\xD0\xB2\xD0\xB0"));
+    show(plang_find("ru-RU"), "\xD0\xB2\xD1\x81\xD1\x82\xD1\x80\xD0\xB5\xD1\x87\xD0\xB0", out);        /* встреча */
+    ok("wp31: Russian, no first consonants alone", !strcmp(out, "\xD0\xB2\xD1\x81\xD1\x82\xD1\x80\xD0\xB5-\xD1\x87\xD0\xB0"));
     show(plang_find("sv-SE"), "avstavning", out);
     ok("wp31: no Swedish patterns: no breaks", !strchr(out, '-'));
     hyph_set_loader(NULL);

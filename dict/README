@@ -15,6 +15,8 @@ LICENSE-thesaurus.txt.
 hyph_de_DE.dic, hyph_fr_FR.dic, hyph_es_ES.dic, hyph_it_IT.dic, hyph_pt_PT.dic, hyph_nl_NL.dic,
 hyph_pl_PL.dic: hyphenation patterns for text in those languages, made by tools/mkhyph.py from the
 hyph-utf8 patterns (see each .txt and LICENSE-hyph.txt).
+hyph_ru_RU.dic, hyph_tr_TR.dic: Russian and Turkish hyphenation, made by tools/mksylhyph.py from
+those languages' syllable rules (Quill's own, GPL-2.0-only; hyph-utf8's patterns for them are LPPL).
 
 Other languages: put a Hunspell dictionary here, named by its language (de_DE.aff and de_DE.dic, or
 de.aff and de.dic), and Quill checks text in that language with it; th_de_DE.dat (a MyThes thesaurus)

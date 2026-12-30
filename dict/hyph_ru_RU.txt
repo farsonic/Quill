@@ -1,0 +1,3 @@
+hyph_ru_RU.dic - made by Quill's tools/mksylhyph.py from Russian's syllable rules (see the script).
+Quill's own work, GPL-2.0-only like Quill. A dictionary of your own (hyph-utf8's LPPL patterns,
+or LibreOffice's) put in its place with the same name is used instead.
