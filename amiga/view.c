@@ -37,6 +37,7 @@
 #include "quill.h"
 #include "../core/table.h"
 #include "../core/image.h"
+#include "../core/clipfmt.h"          /* (parity 2026-12-30) RTF, HTML and pictures from other programs' clips */
 #include "../core/toc.h"
 #include "../core/chart.h"                 /* (WP15a) charts and SmartArt */
 #include "wp_math.h"     /* WP14a: equations */
@@ -72,6 +73,7 @@
 #define NCOLS 24
 
 int view_marks_always;                  /* (parity, Options > Display) MKA_ marks shown even with the formatting marks off */
+LONG view_guides = 1;                    /* (parity 2026-12-30, Options > Advanced) alignment guides when moving a floating object */
 struct Data {
   Doc *doc;
   Layout *lay;
@@ -117,6 +119,7 @@ struct Data {
   Pos msel[16]; int nmsel;              /* floating objects chosen together (Shift-click), for grouping */
   int odrag_k; FloatBox odrag_fb;       /* the object, and its box as it was (wrap WRAP_INLINE: in the text) */
   LONG odrag_mx, odrag_my, odrag_r[4]; int odrag_on;   /* where the drag started; the outline shown (XOR) */
+  int odrag_free; i32 odrag_sdx, odrag_sdy; LONG odrag_g[2];   /* (alignment guides) Alt held: no snapping; the snap's move (twips); the guides shown (x, y on screen, -1 none) */
   int darkpage;                         /* the page dark (View > Dark Mode): colours' lightness inverted */
   LONG pen_grid;
   UBYTE *wm_mask; LONG wm_w, wm_h, wm_zoom; char wm_text[64]; int wm_horiz;   /* the watermark, turned, as a 1-bit mask (made for a zoom) */
@@ -624,14 +627,14 @@ static void get_cube(struct Data *d, Object *obj);     /* (WP19) */
 static void draw_text(struct Data *d, Object *obj, struct RastPort *rp, const Box *b, const char *t, LONG x, LONG base)
 {
   char buf[512];
-  struct TextFont *tf = screen_font(d, &b->f), *tfs = NULL;
+  struct TextFont *tf = screen_font(d, b->fp), *tfs = NULL;
   size_t n;
   ULONG soft = 0;
-  int small = (b->f.fx & FX_SMALLCAPS) && !(b->f.flags & CF_CAPS), pass, npass = 1, special = 0;
+  int small = (b->fp->fx & FX_SMALLCAPS) && !(b->fp->flags & CF_CAPS), pass, npass = 1, special = 0;
   u8 low[512], skip[512];
   LONG dx[3] = { 0, 0, 0 }, dy[3] = { 0, 0, 0 };
   ULONG pens[3];
-  if (WA_RICH(&b->f)) {                 /* (WP19) WordArt: drawn from the letters' outlines with its effects */
+  if (WA_RICH(b->fp)) {                 /* (WP19) WordArt: drawn from the letters' outlines with its effects */
     get_cube(d, obj);
     if (wp19_draw_run(rp, d->lay, b, t, x, base, d->zoom, d->cube, d->cubelv, d->band0, d->band1)) return;
   }
@@ -658,57 +661,57 @@ static void draw_text(struct Data *d, Object *obj, struct RastPort *rp, const Bo
     size_t i;
     for (i = 0; i < n; i++) {
       low[i] = (u8)(small && lower_l1((u8)buf[i]));
-      if (((b->f.flags & CF_CAPS) || small) && lower_l1((u8)buf[i])) buf[i] = (char)(buf[i] - 32);
+      if (((b->fp->flags & CF_CAPS) || small) && lower_l1((u8)buf[i])) buf[i] = (char)(buf[i] - 32);
     }
   }
-  if (small) { CharFmt sf = b->f; sf.size = (u16)((b->f.size * 4 + 2) / 5); tfs = screen_font(d, &sf); }
+  if (small) { CharFmt sf = *b->fp; sf.size = (u16)((b->fp->size * 4 + 2) / 5); tfs = screen_font(d, &sf); }
   if (tf) {
     /* an installed family without a bold or italic face: made bold or slanted */
-    FaceSize *z = lay_face(d->lay, &b->f);
+    FaceSize *z = lay_face(d->lay, b->fp);
     SetFont(rp, tf);
-    if (z && z->face->installed) soft = (b->f.flags & CF_BOLD && !z->face->bold ? FSF_BOLD : 0) | (b->f.flags & CF_ITALIC && !z->face->italic ? FSF_ITALIC : 0);
+    if (z && z->face->installed) soft = (b->fp->flags & CF_BOLD && !z->face->bold ? FSF_BOLD : 0) | (b->fp->flags & CF_ITALIC && !z->face->italic ? FSF_ITALIC : 0);
   } else {
     /* no Quill fonts: the system font, with algorithmic styles */
     SetFont(rp, ((struct GfxBase *)GfxBase)->DefaultFont);
-    soft = (b->f.flags & CF_BOLD ? FSF_BOLD : 0) | (b->f.flags & CF_ITALIC ? FSF_ITALIC : 0);
+    soft = (b->fp->flags & CF_BOLD ? FSF_BOLD : 0) | (b->fp->flags & CF_ITALIC ? FSF_ITALIC : 0);
   }
   {
     /* (WP5) a tracked change in its author's colour (or the Track Changes Options'), with its mark */
     u32 rc;
-    rv_ink(d->doc, &b->f, &rc, &rvm);
+    rv_ink(d->doc, b->fp, &rc, &rvm);
     if (rvm == RVO_BOLD) soft |= FSF_BOLD;
     if (rvm == RVO_ITALIC) soft |= FSF_ITALIC;
-    tpen = rc != COLOR_AUTO ? pen_for(d, obj, rc) : pen_for(d, obj, b->f.color);
+    tpen = rc != COLOR_AUTO ? pen_for(d, obj, rc) : pen_for(d, obj, b->fp->color);
   }
   SetSoftStyle(rp, soft, FSF_BOLD | FSF_ITALIC | FSF_UNDERLINED);
   pens[0] = tpen;
-  if (b->f.flags & CF_SUPER) base -= tx(d, b->f.size * 10 / 3);
-  else if (b->f.flags & CF_SUB) base += tx(d, b->f.size * 10 / 6);
-  base -= tx(d, b->f.position * 10);
+  if (b->fp->flags & CF_SUPER) base -= tx(d, b->fp->size * 10 / 3);
+  else if (b->fp->flags & CF_SUB) base += tx(d, b->fp->size * 10 / 6);
+  base -= tx(d, b->fp->position * 10);
   /* (WP9) the effects, as passes drawn one over the other: shadow a grey copy down and right; emboss
      (engrave) white letters with a grey copy down and right (up and left); outline the letters drawn
      round about in the text's colour, then white inside */
-  if (b->f.fx2 & FX2_RELIEF) {
+  if (b->fp->fx2 & FX2_RELIEF) {
     ULONG grey = pen_for(d, obj, 0x808080), white = pen_for(d, obj, 0xFFFFFF);
     LONG o = 1 + d->zoom / 200;
     npass = 0;
-    if (b->f.fx2 & (FX2_SHADOW | FX2_EMBOSS | FX2_ENGRAVE)) {
-      int up = (b->f.fx2 & FX2_ENGRAVE) && !(b->f.fx2 & FX2_SHADOW);
+    if (b->fp->fx2 & (FX2_SHADOW | FX2_EMBOSS | FX2_ENGRAVE)) {
+      int up = (b->fp->fx2 & FX2_ENGRAVE) && !(b->fp->fx2 & FX2_SHADOW);
       dx[npass] = up ? -o : o; dy[npass] = up ? -o : o; pens[npass] = grey; npass++;
     }
-    if (b->f.fx2 & FX2_OUTLINE) {
+    if (b->fp->fx2 & FX2_OUTLINE) {
       /* the letters one pixel round about (as four passes folded into one: see below), then white inside */
       dx[npass] = 0; dy[npass] = 0; pens[npass] = 0xFFFFFFFFUL; npass++;
       dx[npass] = 0; dy[npass] = 0; pens[npass] = white; npass++;
     } else {
       dx[npass] = 0; dy[npass] = 0;
-      pens[npass] = (b->f.fx2 & (FX2_EMBOSS | FX2_ENGRAVE)) ? white : tpen;
+      pens[npass] = (b->fp->fx2 & (FX2_EMBOSS | FX2_ENGRAVE)) ? white : tpen;
       npass++;
     }
   }
   for (pass = 0; pass < npass; pass++) {
     LONG want = tx(d, b->w), got, slack = want / 24 + 1;
-    int each = small || b->f.spacing || (b->f.scale && b->f.scale != 100) || special, k4, rounds = pens[pass] == 0xFFFFFFFFUL ? 4 : 1;
+    int each = small || b->fp->spacing || (b->fp->scale && b->fp->scale != 100) || special, k4, rounds = pens[pass] == 0xFFFFFFFFUL ? 4 : 1;
     for (k4 = 0; k4 < rounds; k4++) {
       /* (an outline's round: the letters in the text's colour a pixel to each side) */
       LONG ox = x + dx[pass] + (rounds == 4 ? (k4 == 0 ? -1 : k4 == 1 ? 1 : 0) : 0), ob = base + dy[pass] + (rounds == 4 ? (k4 == 2 ? -1 : k4 == 3 ? 1 : 0) : 0);
@@ -738,17 +741,17 @@ static void draw_text(struct Data *d, Object *obj, struct RastPort *rp, const Bo
     }
   }
   SetAPen(rp, tpen);
-  if ((b->f.flags & (CF_UNDERLINE | CF_STRIKE)) || rvm || (b->f.fx & FX_DSTRIKE)) {
+  if ((b->fp->flags & (CF_UNDERLINE | CF_STRIKE)) || rvm || (b->fp->fx & FX_DSTRIKE)) {
     /* a tracked change's mark (underlined, struck through ... as the Track Changes Options say), in its colour */
-    LONG w = tx(d, b->w), sy = base - tx(d, b->f.size * 10 / 4);
-    if (b->f.ulcolor && (b->f.flags & CF_UNDERLINE)) SetAPen(rp, pen_for(d, obj, b->f.ulcolor & 0xFFFFFF));   /* (WP9) */
-    if (b->f.flags & CF_UNDERLINE) deco_line(rp, b->f.ul, x, base + 1 + d->zoom / 150, w);
+    LONG w = tx(d, b->w), sy = base - tx(d, b->fp->size * 10 / 4);
+    if (b->fp->ulcolor && (b->fp->flags & CF_UNDERLINE)) SetAPen(rp, pen_for(d, obj, b->fp->ulcolor & 0xFFFFFF));   /* (WP9) */
+    if (b->fp->flags & CF_UNDERLINE) deco_line(rp, b->fp->ul, x, base + 1 + d->zoom / 150, w);
     SetAPen(rp, tpen);
     if (rvm == RVO_UNDERLINE || rvm == RVO_DUNDERLINE) deco_line(rp, rvm == RVO_DUNDERLINE ? UL_DOUBLE : UL_SINGLE, x, base + 1 + d->zoom / 150 + (rvm == RVO_DUNDERLINE), w);
-    if ((b->f.flags & CF_STRIKE) || rvm == RVO_STRIKE) deco_line(rp, UL_SINGLE, x, sy, w);
-    if ((b->f.fx & FX_DSTRIKE) || rvm == RVO_DSTRIKE) deco_line(rp, UL_DOUBLE, x, sy, w);
+    if ((b->fp->flags & CF_STRIKE) || rvm == RVO_STRIKE) deco_line(rp, UL_SINGLE, x, sy, w);
+    if ((b->fp->fx & FX_DSTRIKE) || rvm == RVO_DSTRIKE) deco_line(rp, UL_DOUBLE, x, sy, w);
   }
-  if ((b->f.fx2 & FX2_HIDDEN) && (d->marks || (view_marks_always & MKA_HIDDEN))) {
+  if ((b->fp->fx2 & FX2_HIDDEN) && (d->marks || (view_marks_always & MKA_HIDDEN))) {
     /* (WP9) hidden text shown with the formatting marks: a dotted line under it */
     SetAPen(rp, d->pen_marks);
     deco_line(rp, UL_DOTTED, x, base + 2 + d->zoom / 100, tx(d, b->w));
@@ -759,26 +762,28 @@ static void draw_text(struct Data *d, Object *obj, struct RastPort *rp, const Bo
 static void draw_enclosed(struct Data *d, Object *obj, struct RastPort *rp, const Box *b, const char *t, LONG x, LONG base)
 {
   Box tb = *b;
+  CharFmt tf_f = *b->fp, db_f;                   /* (the box's formatting changed for drawing: copies here) */
   struct TextFont *tf;
   char buf[64];
   size_t n = utf8_to_latin1(t + b->off, b->len, buf, sizeof buf);
-  LONG w = tx(d, b->w), sz = tx(d, b->f.size * 10), h = sz * (b->f.fx2 & FX2_ENLARGE ? 3 : 2) / 2 + sz / 10, r, cx = x + w / 2, cy = base - sz * 3 / 10, tw;
-  int shape = (int)ENCLOSURE(&b->f);
-  tb.f.fx2 &= (u16)~(FX2_ENCLOSE | FX2_ENLARGE);
-  if (!(b->f.fx2 & FX2_ENLARGE)) tb.f.size = (u16)((b->f.size * 7 + 5) / 10);
-  tf = screen_font(d, &tb.f);
+  LONG w = tx(d, b->w), sz = tx(d, b->fp->size * 10), h = sz * (b->fp->fx2 & FX2_ENLARGE ? 3 : 2) / 2 + sz / 10, r, cx = x + w / 2, cy = base - sz * 3 / 10, tw;
+  int shape = (int)ENCLOSURE(b->fp);
+  tf_f.fx2 &= (u16)~(FX2_ENCLOSE | FX2_ENLARGE);
+  if (!(b->fp->fx2 & FX2_ENLARGE)) tf_f.size = (u16)((b->fp->size * 7 + 5) / 10);
+  tb.fp = &tf_f;
+  tf = screen_font(d, tb.fp);
   SetFont(rp, tf ? tf : ((struct GfxBase *)GfxBase)->DefaultFont);
   tw = TextLength(rp, (STRPTR)buf, (ULONG)n);
   tb.kind = BX_TEXT; tb.w = tw * 2000 / (d->zoom ? d->zoom : 100);       /* (drawn as one piece, its own width) */
   {
     /* draw_text with the box's text, centred */
     Box db = tb;
-    db.f.spacing = 0; db.f.scale = 0;
-    draw_text(d, obj, rp, &db, t, cx - tw / 2, base - (b->f.fx2 & FX2_ENLARGE ? 0 : sz / 12));
+    db_f = tf_f; db_f.spacing = 0; db_f.scale = 0; db.fp = &db_f;
+    draw_text(d, obj, rp, &db, t, cx - tw / 2, base - (b->fp->fx2 & FX2_ENLARGE ? 0 : sz / 12));
   }
   r = (w < h ? w : h) / 2;
   if (r < 3) r = 3;
-  SetAPen(rp, pen_for(d, obj, b->f.color));
+  SetAPen(rp, pen_for(d, obj, b->fp->color));
   if (shape == EN_CIRCLE) DrawEllipse(rp, cx, cy, r, r);
   else if (shape == EN_SQUARE) { Move(rp, cx - r, cy - r); Draw(rp, cx + r, cy - r); Draw(rp, cx + r, cy + r); Draw(rp, cx - r, cy + r); Draw(rp, cx - r, cy - r); }
   else if (shape == EN_TRIANGLE) { Move(rp, cx - r * 6 / 5, cy + r * 4 / 5); Draw(rp, cx + r * 6 / 5, cy + r * 4 / 5); Draw(rp, cx, cy - r * 6 / 5); Draw(rp, cx - r * 6 / 5, cy + r * 4 / 5); }
@@ -1165,7 +1170,7 @@ static void draw_leaf(struct Data *d, Object *obj, struct RastPort *rp, const Ob
     i32 pts[2 * SHAPE_MAXPTS];
     LONG xy[2 * SHAPE_MAXPTS], x = pl + tx(d, bx), y = pt + tx(d, by);
     int closed, i;
-    u32 n = shape_points(src->kind == OBJ_TEXTBOX ? SH_RECT : src->shape, t.cx, t.cy, pts, SHAPE_MAXPTS, &closed);
+    u32 n = shape_points_im(src, src->kind == OBJ_TEXTBOX ? SH_RECT : src->shape, t.cx, t.cy, pts, SHAPE_MAXPTS, &closed);
     /* into the box: flipped, turned, in pixels x 16 */
     for (i = 0; i < (int)n; i++) {
       i32 X, Y;
@@ -1176,16 +1181,30 @@ static void draw_leaf(struct Data *d, Object *obj, struct RastPort *rp, const Ob
     if (outline) {
       SetAPen(rp, pen_for(d, obj, src->lcolor));
       for (i = 0; i + 1 < (int)n + closed; i++) thick_line(rp, xy[2 * i], xy[2 * i + 1], xy[2 * ((i + 1) % n)], xy[2 * ((i + 1) % n) + 1], th);
-      if (src->kind == OBJ_SHAPE && src->shape == SH_ARROW) {
-        i32 ah[6];
-        LONG hx[6];
-        shape_arrowhead(t.cx, t.cy, src->lwidth * 5 / 2, ah);
-        for (i = 0; i < 3; i++) {
-          i32 X, Y;
-          obj_point(&t, ah[2 * i], ah[2 * i + 1], &X, &Y);
-          hx[2 * i] = x * 16 + (LONG)((long)X * 16 * d->zoom / 2000); hx[2 * i + 1] = y * 16 + (LONG)((long)Y * 16 * d->zoom / 2000);
+      if (src->kind == OBJ_SHAPE) {
+        /* (parity 2026-12-30) the lines inside (a cube's edges, a can's rim, a smiley's face) */
+        i32 sg[4 * SHAPE_MAXSEGS];
+        u32 ns = shape_inner_im(src, src->shape, t.cx, t.cy, sg, SHAPE_MAXSEGS), q;
+        for (q = 0; q < ns; q++) {
+          i32 X0, Y0, X1, Y1;
+          obj_point(&t, sg[4 * q], sg[4 * q + 1], &X0, &Y0); obj_point(&t, sg[4 * q + 2], sg[4 * q + 3], &X1, &Y1);
+          thick_line(rp, x * 16 + (LONG)((long)X0 * 16 * d->zoom / 2000), y * 16 + (LONG)((long)Y0 * 16 * d->zoom / 2000),
+                     x * 16 + (LONG)((long)X1 * 16 * d->zoom / 2000), y * 16 + (LONG)((long)Y1 * 16 * d->zoom / 2000), th);
         }
-        fill_poly(rp, hx, 3);
+      }
+      {
+        /* a line's ends ((parity 2026-12-30) every a:headEnd/a:tailEnd kind) */
+        i32 ah[4 * AE_MAXPTS];
+        LONG hx[2 * AE_MAXPTS];
+        int np[2], ne = shape_ends(src, t.cx, t.cy, src->lwidth * 5 / 2, ah, np), e;
+        for (e = 0; e < ne; e++) {
+          for (i = 0; i < np[e]; i++) {
+            i32 X, Y;
+            obj_point(&t, ah[e * 2 * AE_MAXPTS + 2 * i], ah[e * 2 * AE_MAXPTS + 2 * i + 1], &X, &Y);
+            hx[2 * i] = x * 16 + (LONG)((long)X * 16 * d->zoom / 2000); hx[2 * i + 1] = y * 16 + (LONG)((long)Y * 16 * d->zoom / 2000);
+          }
+          fill_poly(rp, hx, np[e]);
+        }
       }
     }
   }
@@ -1574,7 +1593,7 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
   if (wp7_shade(d->doc))
     for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
       Box *b = &pl->boxes[k];
-      if (b->w > 0 && b->f.perm && prot_perm_mine(d->doc, b->f.perm)) {
+      if (b->w > 0 && b->fp->perm && prot_perm_mine(d->doc, b->fp->perm)) {
         SetAPen(rp, pen_bg(d, obj, 0xFFF4B0));
         RectFill(rp, lx + tx(d, b->x), top, lx + tx(d, b->x + b->w) - 1, top + tx(d, ln->height) - 1);
       }
@@ -1590,14 +1609,14 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
       RectFill(rp, lx + tx(d, b->x), top, lx + tx(d, b->x + b->w) - 1, top + tx(d, ln->height) - 1);
       continue;
     }
-    if (!(b->f.hl || b->f.shade) || b->kind == BX_BREAK || b->kind == BX_PIC || (b->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) continue;
-    x0 = lx + tx(d, b->x); x1 = lx + tx(d, b->x + b->w); sz = tx(d, b->f.size * 10);
-    if (!b->f.hl) {        /* (WP9) character shading, the highlight over it */
-      SetAPen(rp, pen_bg(d, obj, (b->f.shade & 0xFFFFFF) ? (b->f.shade & 0xFFFFFF) : 0x010101));
+    if (!(b->fp->hl || b->fp->shade) || b->kind == BX_BREAK || b->kind == BX_PIC || (b->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) continue;
+    x0 = lx + tx(d, b->x); x1 = lx + tx(d, b->x + b->w); sz = tx(d, b->fp->size * 10);
+    if (!b->fp->hl) {        /* (WP9) character shading, the highlight over it */
+      SetAPen(rp, pen_bg(d, obj, (b->fp->shade & 0xFFFFFF) ? (b->fp->shade & 0xFFFFFF) : 0x010101));
       if (x1 > x0) RectFill(rp, x0, base - sz + sz / 8, x1 - 1, base + sz / 4);
       continue;
     }
-    SetAPen(rp, pen_bg(d, obj, (b->f.hl & 0xFFFFFF) ? (b->f.hl & 0xFFFFFF) : 0x010101));
+    SetAPen(rp, pen_bg(d, obj, (b->fp->hl & 0xFFFFFF) ? (b->fp->hl & 0xFFFFFF) : 0x010101));
     if (x1 > x0) RectFill(rp, x0, base - sz + sz / 8, x1 - 1, base + sz / 4);
   }
   fv_draw_line(d, obj, rp, pl, pc, ln, lx, top, sel);     /* WP12 */
@@ -1616,8 +1635,9 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
   SetDrMd(rp, JAM1);
   if (pc->line == 0 && pl->label[0]) {
     Box lb;
+    CharFmt lf = pl->p->r[0].f;
     memset(&lb, 0, sizeof lb);
-    lb.f = pl->p->r[0].f; lb.f.flags &= ~(CF_UNDERLINE | CF_STRIKE);
+    lf.flags &= ~(CF_UNDERLINE | CF_STRIKE); lb.fp = &lf;
     lb.kind = BX_TEXT; lb.off = 0; lb.len = (u16)strlen(pl->label);
     draw_text(d, obj, rp, &lb, pl->label, lx + tx(d, ln->labelx), base);   /* (WP27: right to left on the right) */
   }
@@ -1638,12 +1658,12 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
   for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
     Box *b = &pl->boxes[k];
     if (LAY_HIDDEN(L, b)) continue;                       /* (WP9: hidden text, formatting marks off) */
-    if (b->kind == BX_TEXT && ENCLOSURE(&b->f)) { draw_enclosed(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base); continue; }   /* (WP9) */
+    if (b->kind == BX_TEXT && ENCLOSURE(b->fp)) { draw_enclosed(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base); continue; }   /* (WP9) */
     if (b->kind == BX_TEXT && !b->nspace && wp27_draw_box(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base)) continue;   /* (WP27) */
     if (b->kind == BX_DROP) draw_text(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base + tx(d, lay_drop_dy(pl, b)));
     if (b->kind == BX_TEXT && b->nspace) {
       /* hyphenated at the line's end: the text, then the hyphen */
-      FaceSize *z = lay_face(L, &b->f);
+      FaceSize *z = lay_face(L, b->fp);
       Box tb = *b, hb = *b;
       i32 hw = z ? (i32)((fonts_text(z, "-", 1) + QFINE / 2) / QFINE) : 0;
       tb.w -= hw; tb.nspace = 0;
@@ -1653,8 +1673,8 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
     }
     else if (b->kind == BX_TEXT) {
       draw_text(d, obj, rp, b, pl->p->t, lx + tx(d, b->x), base);
-      Spell *lsp = d->tb && proof_live_spelling ? proof_spell((Spell *)d->tb->spell, &b->f) : NULL;   /* (WP31: the run's language's dictionary, none if not checked) */
-      if (lsp && !b->f.rev && !(k > 0 && (pl->boxes[k - 1].kind == BX_DROP || (pl->boxes[k - 1].kind == BX_TEXT && pl->boxes[k - 1].nspace)))) {   /* not the rest of a hyphenated word, nor the word a drop cap opens */
+      Spell *lsp = d->tb && proof_live_spelling ? proof_spell((Spell *)d->tb->spell, b->fp) : NULL;   /* (WP31: the run's language's dictionary, none if not checked) */
+      if (lsp && !b->fp->rev && !(k > 0 && (pl->boxes[k - 1].kind == BX_DROP || (pl->boxes[k - 1].kind == BX_TEXT && pl->boxes[k - 1].nspace)))) {   /* not the rest of a hyphenated word, nor the word a drop cap opens */
         /* words not in the dictionary: a red wavy line (not the word being typed) */
         u32 ws, we, o = b->off, end = b->off + b->len;
         while (o < end && spell_word_at(pl->p->t, end, o, &ws, &we)) {
@@ -1691,12 +1711,12 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
         draw_object(d, obj, rp, pk, px, py, d->pg->left + pc->x + ln->left + b->x, pc->y + ln->ascent - OBJ_H(&doc->images[pk]),
                     sel && pos_cmp(at, slo) == 0 && shi.para == at.para && shi.off == at.off + 4);
     }
-    else if (b->kind == BX_SPACE && (b->f.flags & (CF_UNDERLINE | CF_STRIKE)) && k + 1 < ln->box0 + ln->nbox) {
+    else if (b->kind == BX_SPACE && (b->fp->flags & (CF_UNDERLINE | CF_STRIKE)) && k + 1 < ln->box0 + ln->nbox) {
       LONG x = lx + tx(d, b->x), w = tx(d, b->w);        /* underlined spaces between words */
-      SetAPen(rp, pen_for(d, obj, b->f.color));
-      if ((b->f.flags & CF_UNDERLINE) && b->f.ul != UL_WORDS) deco_line(rp, b->f.ul, x, base - tx(d, b->f.position * 10) + 1 + d->zoom / 150, w);
+      SetAPen(rp, pen_for(d, obj, b->fp->color));
+      if ((b->fp->flags & CF_UNDERLINE) && b->fp->ul != UL_WORDS) deco_line(rp, b->fp->ul, x, base - tx(d, b->fp->position * 10) + 1 + d->zoom / 150, w);
     }
-    if ((b->kind == BX_TEXT || b->kind == BX_SPACE) && !b->f.rev && d->tb) {
+    if ((b->kind == BX_TEXT || b->kind == BX_SPACE) && !b->fp->rev && d->tb) {
       /* (WP8) grammar issues: a blue double line under them, style issues a dotted gold one (not the one being typed) */
       const GramIssue *gi;
       int ng = wp8_issues(pl->p, &gi), g;
@@ -1711,12 +1731,12 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
         else if (x1 > x0) { Move(rp, x0, wy); Draw(rp, x1 - 1, wy); Move(rp, x0, wy + 2); Draw(rp, x1 - 1, wy + 2); }
       }
     }
-    if ((b->f.fx & FX_BORDER) && b->w > 0 && (b->kind == BX_TEXT || b->kind == BX_SPACE || b->kind == BX_TAB || b->kind == BX_FIELD)) {
+    if ((b->fp->fx & FX_BORDER) && b->w > 0 && (b->kind == BX_TEXT || b->kind == BX_SPACE || b->kind == BX_TAB || b->kind == BX_FIELD)) {
       /* a character border: one box round a stretch of bordered text, so its sides only where the stretch starts and ends */
-      LONG x = lx + tx(d, b->x), w = tx(d, b->w), y0 = base - tx(d, b->f.size * 9), y1 = base + tx(d, b->f.size * 3);
-      int first = k == ln->box0 || !(pl->boxes[k - 1].f.fx & FX_BORDER), last = k + 1 == ln->box0 + ln->nbox || !(pl->boxes[k + 1].f.fx & FX_BORDER);
+      LONG x = lx + tx(d, b->x), w = tx(d, b->w), y0 = base - tx(d, b->fp->size * 9), y1 = base + tx(d, b->fp->size * 3);
+      int first = k == ln->box0 || !(pl->boxes[k - 1].fp->fx & FX_BORDER), last = k + 1 == ln->box0 + ln->nbox || !(pl->boxes[k + 1].fp->fx & FX_BORDER);
       if (!(last && b->kind == BX_SPACE && !first)) {
-        SetAPen(rp, pen_for(d, obj, b->f.color));
+        SetAPen(rp, pen_for(d, obj, b->fp->color));
         Move(rp, x, y0); Draw(rp, x + w - 1, y0); Move(rp, x, y1); Draw(rp, x + w - 1, y1);
         if (first) { Move(rp, x - 1, y0); Draw(rp, x - 1, y1); }
         if (last) { Move(rp, x + w, y0); Draw(rp, x + w, y1); }
@@ -1724,20 +1744,20 @@ static void draw_line(struct Data *d, Object *obj, struct RastPort *rp, ParaLay 
     }
     if (b->kind == BX_TAB && b->nspace && b->w > 0) {
       /* the tab's leader up to its stop */
-      LONG x = lx + tx(d, b->x), w = tx(d, b->w), step = tx(d, b->f.size * 10 / 4), i;
-      SetAPen(rp, pen_for(d, obj, b->f.color));
+      LONG x = lx + tx(d, b->x), w = tx(d, b->w), step = tx(d, b->fp->size * 10 / 4), i;
+      SetAPen(rp, pen_for(d, obj, b->fp->color));
       if (step < 3) step = 3;
       if (b->nspace == LEAD_LINE) { Move(rp, x, base + 1); Draw(rp, x + w - 1, base + 1); }
       else for (i = x + w - step / 2 - 1; i > x + step / 2; i -= step) {
         if (b->nspace == LEAD_DOT) WritePixel(rp, i, base - 1);
-        else { Move(rp, i - step / 3, base - tx(d, b->f.size * 10 / 4)); Draw(rp, i, base - tx(d, b->f.size * 10 / 4)); }
+        else { Move(rp, i - step / 3, base - tx(d, b->fp->size * 10 / 4)); Draw(rp, i, base - tx(d, b->fp->size * 10 / 4)); }
       }
     }
     if (d->marks || (view_marks_always & (MKA_TAB | MKA_SPACE))) {
       /* formatting marks: a dot for each space, an arrow for a tab, a bent arrow for a line break
          (parity: Options > Display can show spaces or tabs always) */
       int all = d->marks;
-      LONG x = lx + tx(d, b->x), w = tx(d, b->w), my = base - tx(d, b->f.size * 10 / 4);
+      LONG x = lx + tx(d, b->x), w = tx(d, b->w), my = base - tx(d, b->fp->size * 10 / 4);
       SetAPen(rp, d->pen_marks);
       if (b->kind == BX_SPACE && (all || (view_marks_always & MKA_SPACE))) {
         int i;
@@ -2259,6 +2279,19 @@ static void draw_page(struct Data *d, Object *obj, struct RastPort *rp, u32 k, L
       }
       for (j = 0; j < f.n; j++) {
         Placed fp;
+        if (f.f[j].cell) {
+          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines */
+          CellBox *c = f.f[j].cell;
+          LONG x0 = pl + tx(d, c->x), x1 = pl + tx(d, c->x + c->w), y0 = pt + tx(d, f.f[j].y + c->y), y1 = pt + tx(d, f.f[j].y + c->y + c->h);
+          if (c->shade != COLOR_AUTO && y1 >= 0 && y0 <= h) { SetAPen(rp, pen_bg(d, obj, c->shade == 0 ? 0x010101 : c->shade)); RectFill(rp, x0, y0 < 0 ? 0 : y0, x1, y1 > h ? h : y1); }
+          SetAPen(rp, d->pen_text);
+          if (y1 >= 0 && y0 <= h) {
+            cell_edge(d, obj, rp, c, E_TOP, x0, y0, x1, y0);
+            cell_edge(d, obj, rp, c, E_BOTTOM, x0, y1, x1, y1);
+            cell_edge(d, obj, rp, c, E_LEFT, x0, y0, x0, y1);
+            cell_edge(d, obj, rp, c, E_RIGHT, x1, y0, x1, y1);
+          }
+        }
         memset(&fp, 0, sizeof fp);
         fp.para = 0xFFFFFFFFUL; fp.page = k0; fp.y = f.f[j].y;
         for (ln = 0; ln < f.f[j].pl.nlines; ln++) {
@@ -2893,11 +2926,13 @@ static void copy_sel(struct Data *d)
   }
   if (!(t = doc_text(d->doc, sel_lo(d), sel_hi(d), &n))) return;
   if ((l = (char *)malloc(n * 3 + 4))) { size_t m = utf8_to_latin1(t, n, l, n * 3 + 4); clip_write(l, (long)m); free(l); }
+  if (qlog) { LONG k = ticks50(); fprintf(qlog, "  copy: on the clipboard (t %ld.%02ld)\n", (long)(k / 50), (long)(k % 50 * 2)); fflush(qlog); }
   free(t);
   /* and kept with its formatting, for pasting here */
   fragment_free(d->frag);
   d->frag = doc_fragment(d->doc, sel_lo(d), sel_hi(d));
   wp10_copied(d->doc, sel_lo(d), sel_hi(d));          /* (WP10: the Clipboard pane keeps it) */
+  if (qlog) { LONG k = ticks50(); fprintf(qlog, "  copy: kept (t %ld.%02ld)\n", (long)(k / 50), (long)(k % 50 * 2)); fflush(qlog); }
 }
 /* the last copy's text, as the clipboard has it (Latin-1): still the same? */
 static int frag_current(struct Data *d, const char *clip, long n)
@@ -2919,7 +2954,21 @@ static void paste_as(struct Data *d, int mode)
 {
   long n, i, o = 0;
   char *t = clip_read(&n), *u;
-  if (!t) { DisplayBeep(NULL); return; }
+  if (!t) {
+    /* (parity 2026-12-30) a picture another program copied (an ILBM clip) goes in as a picture */
+    unsigned char *pic = mode == PASTE_TEXT || mode == 3 ? NULL : clip_read_form(&n);
+    int k = -1;
+    if (pic && clip_picture(pic, (u32)n)) {
+      Ed e;
+      doc_begin(d->doc, d->caret);
+      if (has_sel(d)) delete_sel(d);
+      if ((k = doc_add_image(d->doc, pic, (u32)n, 0, 0)) >= 0) { ed_get(d, &e); ed_command(&e, CMD_PICTURE, k); ed_put(d, &e); }
+      doc_end(d->doc, d->caret);
+      d->pending = 0;
+    } else free(pic);
+    if (k < 0) DisplayBeep(NULL);
+    return;
+  }
   if (mode == 3 && (!frag_current(d, t, n) || !frag_has_table(d->frag))) { DisplayBeep(NULL); free(t); return; }   /* (Paste as Nested Table: copied table rows only) */
   if (frag_current(d, t, n)) {
     /* copied here: with its formatting (one undo step with deleting the selection) */
@@ -2933,6 +2982,23 @@ static void paste_as(struct Data *d, int mode)
     d->pending = 0;
     free(t);
     return;
+  }
+  if (mode != PASTE_TEXT && mode != 3 && clip_kind(t, n)) {
+    /* (parity 2026-12-30) RTF or HTML another program copied: pasted with its formatting, as WordCraft takes
+       them from the system clipboard */
+    Fragment *fr = clip_formatted(t, n);
+    if (fr) {
+      Pos at;
+      doc_begin(d->doc, d->caret);
+      if (has_sel(d)) delete_sel(d);
+      at = d->caret;
+      if (doc_paste(d->doc, &at, fr, mode)) d->caret = d->anchor = at;
+      doc_end(d->doc, d->caret);
+      d->pending = 0;
+      fragment_free(fr);
+      free(t);
+      return;
+    }
   }
   if ((u = (char *)malloc((size_t)n * 2 + 1))) {               /* Latin-1 -> UTF-8 */
     for (i = 0; i < n; i++) o += utf8_put(u + o, (u8)t[i]);
@@ -3262,8 +3328,9 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     edited = r & ED_EDITED;
     break; }
   }
-  if (qlog) { fprintf(qlog, "  flags after %d\n", para_fmt_at(doc->p[sel_lo(d).para], sel_lo(d).off)->flags); fflush(qlog); }
+  if (qlog) { LONG k = ticks50(); fprintf(qlog, "  flags after %d (t %ld.%02ld)\n", para_fmt_at(doc->p[sel_lo(d).para], sel_lo(d).off)->flags, (long)(k / 50), (long)(k % 50 * 2)); fflush(qlog); }
   refresh(d, obj, edited);
+  if (qlog) { LONG k = ticks50(); fprintf(qlog, "  refreshed (t %ld.%02ld)\n", (long)(k / 50), (long)(k % 50 * 2)); fflush(qlog); }
   return 0;
 }
 
@@ -3409,6 +3476,7 @@ static Object *ctx_object(struct Data *d, Object *obj, int k, Pos at)
   }
   ctx_item(d->ctxmenu, (const char *)NM_BARLABEL, 0, 1);
   ctx_item(d->ctxmenu, tr("Alt Text..."), CTX_ID(ID_ALTTEXT), 1);
+  if (im->ole) ctx_item(d->ctxmenu, tr("Save Embedded File As..."), CTX_ID(ID_SAVEEMBED), 1);    /* (parity 2026-12-30: an OLE object) */
   { WpCtx wc; wp_ctx(d, &wc, WPC_OBJECT); wc.obj = k; wp_ctxmenu(d->ctxmenu, &wc); }     /* the work packages' items */
   DoMethod(d->ctxstrip, MUIM_Family_AddTail, (ULONG)d->ctxmenu);
   return d->ctxstrip;
@@ -3693,7 +3761,7 @@ static void drag_rect(struct Data *d, LONG mx, LONG my, i32 *l, i32 *t, i32 *r, 
   FloatBox *f = &d->odrag_fb;
   i32 dx = tw(d, mx - d->odrag_mx), dy = tw(d, my - d->odrag_my);
   *l = f->x; *t = f->y; *r = f->x + f->w; *b = f->y + f->h;
-  if (d->odrag == 9) { *l += dx; *r += dx; *t += dy; *b += dy; return; }
+  if (d->odrag == 9) { dx += d->odrag_sdx; dy += d->odrag_sdy; *l += dx; *r += dx; *t += dy; *b += dy; return; }
   {
     int hx = oh_x[d->odrag - 1], hy = oh_y[d->odrag - 1];
     if (hx == 0) *l += dx; else if (hx == 2) *r += dx;
@@ -3723,6 +3791,8 @@ static void drag_outline(struct Data *d, Object *obj)
     SetDrMd(rp, JAM1);
     return;
   }
+  if (d->odrag_g[0] >= L && d->odrag_g[0] <= R) { SetDrPt(rp, 0xCCCC); Move(rp, d->odrag_g[0], T); Draw(rp, d->odrag_g[0], B); SetDrPt(rp, 0xFFFF); }   /* (the guides, dotted) */
+  if (d->odrag_g[1] >= T && d->odrag_g[1] <= B) { SetDrPt(rp, 0xCCCC); Move(rp, L, d->odrag_g[1]); Draw(rp, R, d->odrag_g[1]); SetDrPt(rp, 0xFFFF); }
   if (y0 >= T && y0 <= B) { Move(rp, x0 < L ? L : x0, y0); Draw(rp, x1 > R ? R : x1, y0); }
   if (y1 >= T && y1 <= B && y1 != y0) { Move(rp, x0 < L ? L : x0, y1); Draw(rp, x1 > R ? R : x1, y1); }
   if (x0 >= L && x0 <= R && y1 - y0 > 1) { Move(rp, x0, (y0 < T ? T : y0 + 1)); Draw(rp, x0, y1 > B ? B : y1 - 1); }
@@ -3739,6 +3809,20 @@ static int drag_angle(struct Data *d, Object *obj, LONG mx, LONG my, int snap)
   a = (d->doc->images[d->odrag_k].rot + iatan2(my - y, mx - x) - d->odrag_a0 + 7200) % 3600;
   if (snap) a = (a + 75) / 150 * 150 % 3600;
   return a;
+}
+/* (parity 2026-12-30) the dragged box with the alignment guides: moving, the page's edges, centre and
+   margins and the other floating objects within six pixels catch it (Alt held: they don't; Options >
+   Advanced turns them off); the guides' places on the screen (page at ox, oy) kept for drag_outline */
+static void snap_rect(struct Data *d, LONG ox, LONG oy, LONG mx, LONG my, i32 *l, i32 *t, i32 *r, i32 *b)
+{
+  i32 sdx, sdy, gx, gy;
+  d->odrag_sdx = d->odrag_sdy = 0;
+  d->odrag_g[0] = d->odrag_g[1] = -1;
+  drag_rect(d, mx, my, l, t, r, b);
+  if (d->odrag != 9 || !view_guides || d->odrag_free || !d->lay) return;
+  if (!lay_snap(d->lay, d->odrag_fb.page, d->odrag_fb.img, *l, *t, *r, *b, tw(d, 6), &sdx, &sdy, &gx, &gy)) return;
+  if (gx >= 0) { d->odrag_sdx = sdx; *l += sdx; *r += sdx; d->odrag_g[0] = ox + tx(d, gx); }
+  if (gy >= 0) { d->odrag_sdy = sdy; *t += sdy; *b += sdy; d->odrag_g[1] = oy + tx(d, gy); }
 }
 /* the dragged object's outline (or turned frame) moved to the pointer at mx, my: the old one XORed
    away, the new one XORed on, so nothing under it is drawn again until it is let go */
@@ -3767,9 +3851,9 @@ static void drag_show(struct Data *d, Object *obj, LONG mx, LONG my)
     d->odrag_on = 1;
     return;
   }
-  drag_rect(d, mx, my, &l, &t, &r, &b);
   f.x = 0; f.y = 0;
   box_screen(d, obj, &f, &ox, &oy);
+  snap_rect(d, ox, oy, mx, my, &l, &t, &r, &b);
   d->odrag_r[0] = ox + tx(d, l); d->odrag_r[1] = oy + tx(d, t); d->odrag_r[2] = ox + tx(d, r) - 1; d->odrag_r[3] = oy + tx(d, b) - 1;
   drag_outline(d, obj);
   d->odrag_on = 1;
@@ -4017,7 +4101,13 @@ static void obj_drop(struct Data *d, Object *obj, LONG mx, LONG my)
     DoMethod(obj, MUIM_Quill_Command, CMD_OBJSET, (ULONG)&m);
     return;
   }
-  drag_rect(d, mx, my, &l, &t, &r, &b);
+  {
+    FloatBox f0 = *f;
+    LONG ox, oy;
+    f0.x = 0; f0.y = 0;
+    box_screen(d, obj, &f0, &ox, &oy);
+    snap_rect(d, ox, oy, mx, my, &l, &t, &r, &b);      /* (where the outline was shown, guides and all) */
+  }
   if (l == f->x && t == f->y && r == f->x + f->w && b == f->y + f->h) return;
   if (d->odrag != 9 && wp17_cropping(d->odrag_k) && f->w > 0 && f->h > 0) {
     /* WP17: cropped by its handles, the picture staying where it was */
@@ -4142,6 +4232,7 @@ static ULONG handle_event(struct IClass *cl, Object *obj, struct MUIP_HandleEven
           d->odrag = hnd ? hnd : fb.wrap == WRAP_INLINE ? 0 : 9;
           if (d->odrag) {
             d->odrag_k = fb.img; d->odrag_fb = fb; d->odrag_mx = im->MouseX; d->odrag_my = im->MouseY; d->odrag_on = 0;
+            d->odrag_sdx = d->odrag_sdy = 0; d->odrag_g[0] = d->odrag_g[1] = -1; d->odrag_free = 0;
             if (d->odrag == 10) {
               LONG x, y;
               box_screen(d, obj, &fb, &x, &y);
@@ -4262,6 +4353,7 @@ static ULONG handle_event(struct IClass *cl, Object *obj, struct MUIP_HandleEven
   }
   if (im->Class == IDCMP_MOUSEMOVE && d->odrag) {
     d->odrag_snap = (im->Qualifier & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT)) != 0;
+    d->odrag_free = (im->Qualifier & (IEQUALIFIER_LALT | IEQUALIFIER_RALT)) != 0;
     /* (a few pixels first, so a click doesn't nudge it) */
     if (d->odrag_on || im->MouseX - d->odrag_mx > 2 || d->odrag_mx - im->MouseX > 2 || im->MouseY - d->odrag_my > 2 || d->odrag_my - im->MouseY > 2)
       drag_show(d, obj, im->MouseX, im->MouseY);

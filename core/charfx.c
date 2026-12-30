@@ -52,6 +52,41 @@ int rx_kern(u16 rx)
   return k;
 }
 int cf_kerned(const CharFmt *f) { int k = f->rx ? rx_kern(f->rx) : 0; return k > 0 && f->size >= k; }
+/* (parity 2026-12-30) each text's w14:ligatures and w14:numForm, read once (0xFF not read yet) */
+static u16 *rx_tys; static int rx_ntys;
+int rx_ty(u16 rx)
+{
+  const char *t, *v, *e;
+  int k = 0;
+  if (!rx || rx > rx_n) return 0;
+  if (rx > rx_ntys) {
+    int nc = rx_cap > rx ? rx_cap : rx, i;
+    u16 *nk = (u16 *)realloc(rx_tys, (size_t)nc * sizeof(u16));
+    if (!nk) return 0;
+    for (i = rx_ntys; i < nc; i++) nk[i] = 0xFFFF;
+    rx_tys = nk; rx_ntys = nc;
+  }
+  if (rx_tys[rx - 1] != 0xFFFF) return rx_tys[rx - 1];
+  t = rx_tab[rx - 1];
+  if ((v = strstr(t, "<w14:ligatures ")) && (e = strchr(v, '>')) && (v = strstr(v, "w14:val=\"")) && v < e) {
+    v += 9;
+    if (!strncmp(v, "all\"", 4) || (strstr(v, "standard") && strstr(v, "standard") < e)) k |= TYB_LIGA;
+  }
+  if ((v = strstr(t, "<w14:numForm ")) && (e = strchr(v, '>'))) {
+    const char *o = strstr(v, "w14:val=\"oldStyle\""), *l = strstr(v, "w14:val=\"lining\"");
+    if (o && o < e) k |= TYB_ONUM; else if (l && l < e) k |= TYB_LNUM;
+  }
+  if ((v = strstr(t, "<w14:numSpacing ")) && (e = strchr(v, '>'))) {
+    const char *tb = strstr(v, "w14:val=\"tabular\""), *pr = strstr(v, "w14:val=\"proportional\"");
+    if (tb && tb < e) k |= TYB_TNUM; else if (pr && pr < e) k |= TYB_PNUM;
+  }
+  if ((v = strstr(t, "<w14:styleSet ")) && (e = strchr(v, '>')) && (v = strstr(v, "w14:id=\"")) && v < e) {
+    int id = atoi(v + 8);
+    if (id >= 1 && id <= 20) k |= id << 8;
+  }
+  rx_tys[rx - 1] = (u16)k;
+  return k;
+}
 /* the end of the element starting at s[0] == '<' (just past its end tag or "/>"), counting nesting */
 static const char *elem_end(const char *s)
 {
@@ -93,6 +128,8 @@ u16 rx_typography(u16 rx, int kind)
   case TY_LIG_NONE: return rx_edit(rx, "w14:ligatures", NULL);
   case TY_NUM_OLD: return rx_edit(rx, "w14:numForm", "<w14:numForm w14:val=\"oldStyle\"/>");
   case TY_NUM_LINING: return rx_edit(rx, "w14:numForm", "<w14:numForm w14:val=\"lining\"/>");
+  case TY_NUM_TABULAR: return rx_edit(rx, "w14:numSpacing", "<w14:numSpacing w14:val=\"tabular\"/>");
+  case TY_NUM_PROP: return rx_edit(rx, "w14:numSpacing", "<w14:numSpacing w14:val=\"proportional\"/>");
   }
   return rx;
 }

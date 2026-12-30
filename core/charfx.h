@@ -24,10 +24,17 @@ u16  rx_edit(u16 rx, const char *name, const char *add);
    (half-points) the run's letters are kerned, 0 never; and whether f's are (its size that or more) */
 int  rx_kern(u16 rx);
 int  cf_kerned(const CharFmt *f);
+/* (parity 2026-12-30) the OpenType features rx asks for (w14:ligatures with standard ones, w14:numForm,
+   w14:numSpacing, w14:stylisticSets): TYB_ bits, drawn by core/fonts.c's fonts_lig/fonts_onum where the font has them */
+enum { TYB_LIGA = 1, TYB_ONUM = 2, TYB_LNUM = 4, TYB_TNUM = 8, TYB_PNUM = 16 };
+#define TYB_SET(ty) (((ty) >> 8) & 31)       /* a stylistic set (w14:stylisticSets' first, 1-20), 0 none */
+#define TYB_SUBST(ty) (((ty) & (TYB_ONUM | TYB_LNUM | TYB_TNUM | TYB_PNUM)) || TYB_SET(ty))
+int  rx_ty(u16 rx);
+#define CF_TY(f) ((f)->rx ? rx_ty((f)->rx) : 0)
 
 /* rx with a typography setting Word 2010 keeps in w14 (TY_): standard ligatures or none, old-style or
    lining numbers; the number of the result */
-enum { TY_LIG_STD, TY_LIG_NONE, TY_NUM_OLD, TY_NUM_LINING };
+enum { TY_LIG_STD, TY_LIG_NONE, TY_NUM_OLD, TY_NUM_LINING, TY_NUM_TABULAR, TY_NUM_PROP };
 u16  rx_typography(u16 rx, int kind);
 
 /* ---- enclosed characters, as Word stores them: a field eq \o\ac(SYMBOL,TEXT), with "\* enlarge"

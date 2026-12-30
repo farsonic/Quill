@@ -55,16 +55,21 @@ static void shapes(void)
     int closed, i;
     u32 m = shape_points(sh, 3000, 2000, xy, SHAPE_MAXPTS, &closed);
     int callout = sh == SHX_ROUNDCALLOUT || sh == SHX_OVALCALLOUT;
-    if (m < 3) all = 0;
+    if (m < (closed ? 3u : 2u)) all = 0;
     for (i = 0; i < (int)m; i++) if (xy[2 * i] < -2 || xy[2 * i] > 3002 || xy[2 * i + 1] < -2 || xy[2 * i + 1] > (callout ? 2300 : 2002)) all = 0;
-    if (sh != SHX_ICON && shapex_from_prst(shapex_prst(sh)) != sh) names = 0;
+    if (sh != SHX_ICON && (sh < SHX_CONN_ELBOW || sh > SHX_CONN_CURVEDARROW) && shapex_from_prst(shapex_prst(sh)) != sh) names = 0;
   }
   ok("shapes: every new preset inside its box", all);
   ok("shapes: their DrawingML names both ways", names && shapex_from_prst("rect") < 0);
   {
-    int first, end, c, n = 0;
+    int first, end, c, n = 0, seen[SHX_END], ids[96], k, once = 1;
     for (c = 0; c < SC_N; c++) { shapex_range(c, &first, &end); n += end - first; }
     ok("shapes: the categories cover them all", n == SHX_ICON - SHX_FIRST);
+    /* (parity 2026-12-30) and the pages offer every shape once, the ones after the icon too */
+    memset(seen, 0, sizeof seen);
+    for (c = 0; c < SC_N; c++) { int m = shapex_list(c, ids, 96); for (k = 0; k < m; k++) if (ids[k] >= SHX_FIRST && ids[k] < SHX_END) seen[ids[k]]++; }
+    for (k = SHX_FIRST; k < SHX_END; k++) if (k != SHX_ICON && seen[k] != 1) once = 0;
+    ok("shapes: every shape on a page once", once && !seen[SHX_ICON]);
   }
 }
 static void icons(void)

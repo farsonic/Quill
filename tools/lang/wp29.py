@@ -16,6 +16,7 @@ W = [
 ("to", "bis", "à", "a", "a"),
 ("Picture resolution", "Bildauflösung", "Résolution de l'image", "Resolución de imagen", "Risoluzione immagine"),
 ("Picture format", "Bildformat", "Format de l'image", "Formato de imagen", "Formato immagine"),
+("Structure tags for accessibility", "Dokumentstrukturtags für Barrierefreiheit", "Balises de structure pour l'accessibilité", "Etiquetas de estructura para accesibilidad", "Tag di struttura per l'accessibilità"),
 ("Bookmarks from headings", "Textmarken aus Überschriften", "Signets à partir des titres", "Marcadores con los títulos", "Segnalibri dai titoli"),
 ("Subject", "Thema", "Objet", "Asunto", "Oggetto"),
 ("Keywords", "Stichwörter", "Mots clés", "Palabras clave", "Parole chiave"),

@@ -214,6 +214,7 @@ typedef struct {
   u8 bidi;                  /* (WP27) a right-to-left paragraph (w:bidi): its indents and alignment from the right */
   u8 asian;                 /* (WP27) Asian typography: AS_ bits, 0 Word's defaults (core/intl.h) */
   u8 talign;                /* (WP27) w:textAlignment: TXA_ (0 auto) */
+  u8 mrev; u16 mrid;        /* (parity 2026-12-30) its paragraph mark a tracked change: REV_INS or REV_DEL by Doc.revs[mrid], REV_NONE not */
 } ParaFmt;
 /* a paragraph's borders: those with the same borders run together in one box, "between" lines
    separating them */
@@ -225,6 +226,7 @@ enum { PM_STYLE = 1, PM_ALIGN = 2, PM_INDENT = 4, PM_SPACING = 8, PM_LINE = 16, 
        PM_BORDER = 0x1000, PM_SHADE = 0x2000, PM_PAGINATION = 0x4000 /* keeplines, nowidow */, PM_CONTEXT = 0x8000,
        PM_OUTLINE = 0x100000,    /* (WP11) outlvl */
        PM_PREV = 0x40000000,     /* WP5: prev (not in PM_ALL) */
+       PM_MREV = 0x20000000,     /* (parity 2026-12-30) mrev and mrid (not in PM_ALL) */
        PM_ALL = 0x70F1FF };   /* PM_ALL leaves the cell, the section and drop caps alone (WP27's PM_BIDI, PM_ASIAN in it) */
 #define PM_STYLED (PM_ALL & ~PM_STYLE)    /* what a paragraph style can set */
 #define in_table(pf) ((pf)->cell.table != 0)
@@ -294,6 +296,8 @@ typedef struct {
   char lang[12];            /* (unused: a style's language is WP31's CharFmt.lang in its formatting) */
   char aliases[48];         /* other names (w:aliases, UTF-8), "" none */
   StyleFrame frame;
+  u16 crev, prev;           /* (parity 2026-12-30) a tracked change of its run / paragraph properties (w:rPrChange,
+                               w:pPrChange in the style): Doc.frevs number (the old own formatting, FmtRev.omask), 0 none */
 } StyleX;
 
 /* styles: paragraph styles (a paragraph's formatting and its text's) and character styles (some of
@@ -499,7 +503,16 @@ typedef struct {
   u16 link, seq;            /* linked text boxes: the chain's number (wps:txbx id), the place in it (0 holds the text) */
   u16 icon;                 /* SHX_ICON: which icon of objicons.c, from 1 */
   char *raw;                /* a picture's a14:imgProps kept as read (effects drawn into the picture already), or NULL */
+  /* (parity 2026-12-30) a line's ends (a:headEnd at its start, a:tailEnd at its end): AE_ kinds, and each one's
+     width and length (0 small, 1 medium, 2 large; a:headEnd's w and len) */
+  u8 head, tail, headw, headl, tailw, taill;
+  u8 cap;                   /* (parity 2026-12-30) its outline's ends (a:ln cap): 0 not given, 1 round, 2 square, 3 flat */
+  u8 adjset;                /* (parity 2026-12-30) a preset's adjustments (a:avLst adj, adj1-adj8: 1 << k set) and their values */
+  i32 adj[8];
+  u8 adjone;                /* the first was named adj (a preset with one), not adj1 */
 } ObjFx;
+/* a line's end: AE_DEFAULT is what the shape has (SH_ARROW: a triangle at its end, else none) */
+enum { AE_DEFAULT, AE_NONE, AE_TRIANGLE, AE_STEALTH, AE_DIAMOND, AE_OVAL, AE_ARROW, AE_N };
 struct SigLine;
 typedef struct DocImage {
   u8 *data; u32 len;        /* the file as it came (PNG or JPEG); shapes and text boxes: none */
@@ -553,6 +566,9 @@ typedef struct DocImage {
      a data: URI) while it is still there and the picture is the same. "" for pictures from nowhere */
   char src[100];
   u32 srccrc;
+  /* (parity 2026-12-30) an OLE object (w:object): its o:OLEObject element as read, its r:id the kept
+     part holding the object's file (core/keep.h); written back round the picture. NULL for others */
+  char *ole;
 } Image;
 enum { WS_BOTH, WS_LEFT, WS_RIGHT, WS_LARGEST };
 /* an object copied (dst a new entry): its text, objects and outline copied; its picture shared (it
@@ -643,6 +659,10 @@ typedef struct Doc {
   u32 serial;               /* this document's own number (fragments know where they came from) */
   StoryEdit edit;           /* a story being edited in the body's place */
   struct KeptPart *kept; int nkept;   /* .docx parts kept verbatim, written back on saving (core/keep.h) */
+  struct EmbFont *efonts; int nefonts;   /* (parity 2026-12-30) fonts embedded in the file (core/embfont.h) */
+  char *latent;                       /* (parity 2026-12-30) styles.xml's w:latentStyles as written, NULL none */
+  char *fonttable;                    /* (parity 2026-12-30) word/fontTable.xml as read (core/embfont.h), NULL none */
+  char *setkept;                      /* (parity 2026-12-30) settings Quill doesn't model, as written (core/setkeep.h), NULL none */
   /* (work packages: new fields go below, at the end) */
   /* WP22a: (core/pages.h) settings.xml's page and hyphenation settings */
   u8 mirror;                /* w:mirrorMargins: left and right are inside and outside */

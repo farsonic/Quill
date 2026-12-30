@@ -34,6 +34,7 @@ typedef struct {
   char subject[128], keywords[128];
   u16 dpi;
   u8 format;
+  u8 tags;                 /* (parity 2026-12-30) a tagged PDF: the structure (headings, paragraphs, tables) for screen readers and reflow */
 } PdfOpts;
 /* the options Export PDF and Export Image use (all pages, an outline, 150 dpi, PNG); the options
    window changes them */

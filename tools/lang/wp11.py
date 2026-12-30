@@ -26,6 +26,8 @@ W = [
 ("Move Down", "Nach unten", "Descendre", "Bajar", "Sposta giù"),
 ("Expand", "Erweitern", "Développer", "Expandir", "Espandi"),
 ("Collapse", "Reduzieren", "Réduire", "Contraer", "Comprimi"),
+("Expand All", "Alle erweitern", "Développer tout", "Expandir todo", "Espandi tutto"),
+("Collapse All", "Alle reduzieren", "Réduire tout", "Contraer todo", "Comprimi tutto"),
 ("Show Level", "Ebene anzeigen", "Afficher le niveau", "Mostrar nivel", "Mostra livello"),
 ("Show Text Formatting", "Textformatierung anzeigen", "Afficher la mise en forme", "Mostrar formato de texto", "Mostra formattazione testo"),
 ("Show First Line Only", "Nur erste Zeile anzeigen", "Afficher la première ligne", "Mostrar solo la primera línea", "Mostra solo prima riga"),

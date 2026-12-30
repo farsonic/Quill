@@ -35,16 +35,89 @@ void buf_add(Buf *b, const void *p, size_t n)
   b->data[b->len] = 0;
 }
 /* one byte, and a C string without its NUL */
-void buf_addc(Buf *b, int c) { char ch = (char)c; buf_add(b, &ch, 1); }
+void buf_addc(Buf *b, int c)
+{
+  if (b->len + 2 > b->cap && !buf_reserve(b, 1)) return;
+  if (b->oom) return;
+  b->data[b->len++] = (char)c;
+  b->data[b->len] = 0;
+}
 void buf_adds(Buf *b, const char *s) { buf_add(b, s, strlen(s)); }
 /* appends printf-style text of any length; short results go through a stack buffer, which
    saves a second formatting pass in the common case */
+/* (performance 2026-12-30) the conversions the writers use most (d i u x X c s %, with l, a width,
+   0 and -) done here: the C library's formatting cost about 1,000 instructions a call natively and
+   more on the Amiga, and the PDF and .docx writers call it hundreds of thousands of times. A format
+   with anything else (a precision, floating point, other lengths) goes to vsnprintf whole */
+static int fmt_simple(const char *f)
+{
+  for (; *f; f++) {
+    if (*f != '%') continue;
+    f++;
+    if (*f == '%') continue;
+    while (*f == '0' || *f == '-') f++;
+    while (*f >= '0' && *f <= '9') f++;
+    if (*f == 'l') f++;
+    if (!*f || !strchr("diuxXcs", *f)) return 0;
+  }
+  return 1;
+}
+static void put_padded(Buf *b, const char *s, size_t n, int width, int left, int zero)
+{
+  char pad = zero && !left ? '0' : ' ';
+  size_t w = width > 0 ? (size_t)width : 0;
+  if (!buf_reserve(b, (n > w ? n : w))) return;
+  if (!left && n < w) {
+    if (pad == '0' && n && *s == '-') { b->data[b->len++] = '-'; s++; n--; w--; }
+    while (n < w) { b->data[b->len++] = pad; w--; }
+  }
+  memcpy(b->data + b->len, s, n); b->len += n;
+  if (left) while (n < w) { b->data[b->len++] = ' '; w--; }
+  b->data[b->len] = 0;
+}
+static void buf_vfmt(Buf *b, const char *f, va_list ap)
+{
+  char num[24];
+  while (*f) {
+    const char *q = f;
+    int width = 0, left = 0, zero = 0, lng = 0;
+    while (*q && *q != '%') q++;
+    if (q > f) buf_add(b, f, (size_t)(q - f));
+    if (!*q) break;
+    f = q + 1;
+    if (*f == '%') { buf_addc(b, '%'); f++; continue; }
+    for (; *f == '0' || *f == '-'; f++) { if (*f == '-') left = 1; else zero = 1; }
+    while (*f >= '0' && *f <= '9') width = width * 10 + (*f++ - '0');
+    if (*f == 'l') { lng = 1; f++; }
+    switch (*f++) {
+    case 'c': num[0] = (char)va_arg(ap, int); if (num[0]) put_padded(b, num, 1, width, left, 0); break;   /* (a NUL: nothing, as before) */
+    case 's': { const char *s = va_arg(ap, const char *); if (!s) s = "(null)"; put_padded(b, s, strlen(s), width, left, 0); } break;
+    case 'd': case 'i': {
+      long v = lng ? va_arg(ap, long) : (long)va_arg(ap, int);
+      unsigned long u = v < 0 ? 0UL - (unsigned long)v : (unsigned long)v;
+      char *e = num + sizeof num, *p = e;
+      do { *--p = (char)('0' + u % 10); u /= 10; } while (u);
+      if (v < 0) *--p = '-';
+      put_padded(b, p, (size_t)(e - p), width, left, zero);
+    } break;
+    default: {                                 /* u x X */
+      unsigned long u = lng ? va_arg(ap, unsigned long) : (unsigned long)va_arg(ap, unsigned);
+      char c = f[-1], *e = num + sizeof num, *p = e;
+      const char *dig = c == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+      unsigned base = c == 'u' ? 10 : 16;
+      do { *--p = dig[u % base]; u /= base; } while (u);
+      put_padded(b, p, (size_t)(e - p), width, left, zero);
+    }
+    }
+  }
+}
 void buf_printf(Buf *b, const char *fmt, ...)
 {
   char tmp[512];
   va_list ap;
   int n;
   va_start(ap, fmt);
+  if (fmt_simple(fmt)) { buf_vfmt(b, fmt, ap); va_end(ap); return; }
   n = vsnprintf(tmp, sizeof tmp, fmt, ap);
   va_end(ap);
   if (n < 0) return;

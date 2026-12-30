@@ -4,7 +4,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include "docx.h"
+#include "metafile.h"
 #include "inspect.h"
 #include "pages.h"
 #include "toc.h"
@@ -26,6 +28,8 @@
 #include "info.h"    /* (WP24) */
 #include "math.h"     /* WP14a: equations */
 #include "codepage.h"   /* plain text: Windows-1252 */
+#include "embfont.h"
+#include "setkeep.h"
 #include "ink.h"      /* WP20: freeforms, ink, drawing canvases */
 #include "docx_lang.h"   /* WP31: languages, do not check */
 #include "docx_intl.h"   /* WP27: right-to-left and East Asian text */
@@ -52,7 +56,7 @@ typedef struct {
   StyleX sx; char link[40];         /* (WP13) its other settings, and its linked style's id */
 } RawStyle;
 
-typedef struct { u16 id; ListLevel lvl[9]; } AbsNum;
+typedef struct { u16 id; ListLevel lvl[9]; int first; } AbsNum;   /* first: the Doc list of the first w:num on it without overrides (0 none) */
 
 typedef struct {
   Doc *d;
@@ -61,6 +65,7 @@ typedef struct {
   char major[48], minor[48];
   u32 clr[12];                      /* the theme's colours: dk1 lt1 dk2 lt2 accent1-6 hlink folHlink */
   AbsNum *abs; int nabs;
+  struct NumAlias { u16 id; u16 li; } *alias; int nalias;   /* (parity 2026-12-30) w:nums that are the same list as an earlier one */
   unsigned lost;
   int field;                        /* complex fields: 0 outside, 1 in the code, 2 in the result */
   int depth;                        /* nesting of tables (recursion guard) */
@@ -291,6 +296,12 @@ static const char *highlight_name(u32 hl)
    are taken from the ascii slot, falling back to hAnsi and then the theme. Reads up to its END. */
 static StyleFrame *ppr_frame;          /* (WP13) reading a style: its w:framePr goes here, else NULL */
 static void read_style_frame(Xml *x, StyleFrame *f);
+static int w5_style;                    /* (parity 2026-12-30) reading a style's own w:rPr/w:pPr: their changes are the style's */
+static void wp5_read_rprchange(Xml *x, Ctx *c);
+static void wp5_read_pprchange(Xml *x, Ctx *c);
+/* (parity 2026-12-30) while a paragraph mark's w:rPr is read: the paragraph's properties, which get
+   its w:ins or w:del (the mark inserted or deleted while tracking) */
+static PPr *w_markppr;
 static void parse_rpr(Xml *x, Ctx *c, RPr *r, char *rstyle)
 {
   int d0 = x->depth;
@@ -303,6 +314,15 @@ static void parse_rpr(Xml *x, Ctx *c, RPr *r, char *rstyle)
     { int w9 = wp9_read_rpr(x, &r->set, &r->cf); if (w9 == 2) continue; if (w9) { xml_skip(x); continue; } }   /* WP9's (charfx.h) */
     if (wp31_read_rpr(x, &r->set, &r->cf)) { xml_skip(x); continue; }   /* WP31's (docx_lang.h) */
     if (wp27_read_rpr(x, c->d, &r->set, &r->cf)) { xml_skip(x); continue; }   /* WP27's (docx_intl.h; w:rFonts goes on below) */
+    if (w_markppr && (!strcmp(n, "ins") || !strcmp(n, "del"))) {
+      char author[64] = "", date[24] = "";
+      copy_attr(x, "author", author, sizeof author); rev_date_attr(x, date, sizeof date);
+      w_markppr->pf.mrev = (u8)(n[0] == 'i' ? REV_INS : REV_DEL);
+      w_markppr->pf.mrid = (u16)doc_add_rev(c->d, author, date);
+      w_markppr->set |= PM_MREV;
+      xml_skip(x);
+      continue;
+    }
     if (!strcmp(n, "rStyle") && rstyle && v) { strncpy(rstyle, v, 39); rstyle[39] = 0; }
     else if (!strcmp(n, "b")) set_flag(r, CF_BOLD, onoff(x));
     else if (!strcmp(n, "i")) set_flag(r, CF_ITALIC, onoff(x));
@@ -342,7 +362,7 @@ static void parse_rpr(Xml *x, Ctx *c, RPr *r, char *rstyle)
       r->cf.thcolor = thr_from_word(xml_attr(x, "themeColor"), xml_attr(x, "themeTint"), xml_attr(x, "themeShade"));   /* (WP13) */
     }
     else if (!strcmp(n, "highlight") && v) { r->set |= CM_HL; r->cf.hl = highlight_rgb(v); }
-    else if (!strcmp(n, "rPrChange") && rstyle) { wp5_read_rprchange(x, c); continue; }   /* (WP5: a run's) */
+    else if (!strcmp(n, "rPrChange") && (rstyle || w5_style)) { wp5_read_rprchange(x, c); continue; }   /* (WP5: a run's) */
     xml_skip(x);
   }
 }
@@ -470,9 +490,9 @@ static void parse_ppr(Xml *x, Ctx *c, PPr *p, char *pstyle, RPr *mark)
       }
       continue;
     }
-    else if (!strcmp(n, "rPr") && mark) { parse_rpr(x, c, mark, NULL); continue; }
+    else if (!strcmp(n, "rPr") && mark) { w_markppr = p; parse_rpr(x, c, mark, NULL); w_markppr = NULL; continue; }
     else if (!strcmp(n, "sectPr") && mark) { parse_sect(x, c, &p->sect, 0); p->has_sect = 1; continue; }
-    else if (!strcmp(n, "pPrChange") && pstyle) { wp5_read_pprchange(x, c); continue; }    /* (WP5: a paragraph's) */
+    else if (!strcmp(n, "pPrChange") && (pstyle || w5_style)) { wp5_read_pprchange(x, c); continue; }    /* (WP5: a paragraph's) */
     else if (!strcmp(n, "framePr")) {
       const char *dc = xml_attr(x, "dropCap");
       if (dc && (!strcmp(dc, "drop") || !strcmp(dc, "margin"))) {
@@ -489,6 +509,7 @@ static void pf_set(ParaFmt *dst, const PPr *p)
   pf_apply(dst, p->set & (PM_ALIGN | PM_INDENT | PM_SPACING | PM_LINE | PM_TABS | PM_KEEP | PM_BORDER | PM_SHADE | PM_PAGINATION | PM_CONTEXT | PM_OUTLINE |
                           PM_BIDI | PM_ASIAN), &p->pf);     /* (WP27's) */
   if (p->set & PM_BREAK) dst->pagebreak = p->pf.pagebreak;
+  if (p->set & PM_MREV) { dst->mrev = p->pf.mrev; dst->mrid = p->pf.mrid; }   /* (parity 2026-12-30) */
 }
 /* apply onto dst the character look fields r sets */
 static void cf_set(CharFmt *dst, const RPr *r)
@@ -500,6 +521,7 @@ static int list_for(Ctx *c, u16 numid)
 {
   int i;
   if (!numid) return 0;
+  for (i = 0; i < c->nalias; i++) if (c->alias[i].id == numid) return c->alias[i].li;
   for (i = 0; i < c->d->nlists; i++) if (c->d->lists[i].id == numid) return i + 1;
   return 0;
 }
@@ -835,6 +857,12 @@ static void parse_styles(Ctx *c, const char *xml, size_t n)
       int d0 = x.depth;
       while (xml_next(&x) != XT_EOF && !(x.type == XT_END && x.depth < d0))
         if (x.type == XT_START && !strcmp(x.name, "pPr")) parse_ppr(&x, c, &c->defp, NULL, NULL);
+    } else if (!strcmp(x.name, "latentStyles")) {
+      /* (parity 2026-12-30) the latent styles' settings, kept as written (when written as w:) */
+      const char *raw;
+      size_t rl = xml_raw(&x, &raw);
+      free(c->d->latent); c->d->latent = NULL;
+      if (rl > 16 && rl < 65536 && !strncmp(raw, "<w:latentStyles", 15)) c->d->latent = str_ndup(raw, rl);
     } else if (!strcmp(x.name, "style")) {
       RawStyle *s;
       const char *t = xml_attr(&x, "type"), *def = xml_attr(&x, "default");
@@ -874,8 +902,29 @@ static void parse_styles(Ctx *c, const char *xml, size_t n)
           }
           continue;
         }
-        else if (!strcmp(x.name, "pPr")) { ppr_frame = &s->sx.frame; parse_ppr(&x, c, &s->p, NULL, NULL); ppr_frame = NULL; continue; }
-        else if (!strcmp(x.name, "rPr")) { parse_rpr(&x, c, &s->r, NULL); continue; }
+        else if (!strcmp(x.name, "pPr")) {
+          ppr_frame = &s->sx.frame; c->w5p = 0; w5_style = 1;
+          parse_ppr(&x, c, &s->p, NULL, NULL);
+          ppr_frame = NULL; w5_style = 0;
+          if (c->w5p && s->type == 0) {
+            /* (parity 2026-12-30) a tracked change of the style's paragraph properties: what it set before */
+            int k = rv_add_fmt(c->d, c->w5prid, 1, NULL, &c->w5pold.pf, c->w5praw, (u32)c->w5prawn);
+            if (k > 0) { c->d->frevs[k - 1].omask = c->w5pold.set & PM_STYLED; s->sx.prev = (u16)k; }
+          }
+          c->w5p = 0;
+          continue;
+        }
+        else if (!strcmp(x.name, "rPr")) {
+          c->w5r = 0; w5_style = 1;
+          parse_rpr(&x, c, &s->r, NULL);
+          w5_style = 0;
+          if (c->w5r && s->type <= 1) {
+            int k = rv_add_fmt(c->d, c->w5rrid, 0, &c->w5rold.cf, NULL, c->w5rraw, (u32)c->w5rrawn);
+            if (k > 0) { c->d->frevs[k - 1].omask = c->w5rold.set & CM_LOOK; s->sx.crev = (u16)k; }
+          }
+          c->w5r = 0;
+          continue;
+        }
         xml_skip(&x);
       }
       if (!s->name[0]) strcpy(s->name, s->id);
@@ -1007,7 +1056,9 @@ static void parse_lvl(Xml *x, Ctx *c, ListLevel *lv)
 }
 /* numbering.xml: the abstract numberings first (Word writes them before the w:num elements), then
    each w:num becomes a Doc list carrying its abstract numbering's levels, under the num's id.
-   Level overrides (lvlOverride) are not read. */
+   (parity 2026-12-30) As in Word, w:nums on the same abstract numbering are one list, numbered on
+   from one to the next, unless one overrides a level (w:lvlOverride: w:startOverride or a whole w:lvl),
+   which makes it a list of its own starting again. */
 static void parse_numbering(Ctx *c, const char *xml, size_t n)
 {
   Xml x;
@@ -1036,16 +1087,32 @@ static void parse_numbering(Ctx *c, const char *xml, size_t n)
       }
     } else if (!strcmp(x.name, "num") && attr_num(&x, "numId", &k)) {
       ListDef l;
-      int d0 = x.depth, i, found = 0;
-      i32 an = -1;
+      int d0 = x.depth, i, found = -1, over = 0, nset = 0, li;
+      i32 an = -1, ol = -1, v;
+      struct { i32 lvl, start; } st[9];
+      ListLevel full[9];
+      u16 fullset = 0;
       memset(&l, 0, sizeof l);
       l.id = (u16)k;
       while (xml_next(&x) != XT_EOF) {
         if (x.type == XT_END && x.depth < d0) break;
-        if (x.type == XT_START && !strcmp(x.name, "abstractNumId")) attr_num(&x, "val", &an);
+        if (x.type != XT_START) continue;
+        if (!strcmp(x.name, "abstractNumId")) attr_num(&x, "val", &an);
+        else if (!strcmp(x.name, "lvlOverride")) { if (!attr_num(&x, "ilvl", &ol) || ol < 0 || ol > 8) ol = -1; }
+        else if (!strcmp(x.name, "startOverride") && ol >= 0 && attr_num(&x, "val", &v) && nset < 9) { st[nset].lvl = ol; st[nset].start = v; nset++; over = 1; }
+        else if (!strcmp(x.name, "lvl") && ol >= 0) { memset(&full[ol], 0, sizeof full[ol]); parse_lvl(&x, c, &full[ol]); fullset |= (u16)(1u << ol); over = 1; }
       }
-      for (i = 0; i < c->nabs; i++) if (c->abs[i].id == an) { memcpy(l.lvl, c->abs[i].lvl, sizeof l.lvl); found = 1; break; }
-      if (found) doc_add_list(c->d, &l);
+      for (i = 0; i < c->nabs; i++) if (c->abs[i].id == an) { memcpy(l.lvl, c->abs[i].lvl, sizeof l.lvl); found = i; break; }
+      if (found < 0) continue;
+      if (!over && c->abs[found].first) {
+        /* the same list as the first w:num on this abstract numbering */
+        struct NumAlias *na = (struct NumAlias *)realloc(c->alias, (size_t)(c->nalias + 1) * sizeof *na);
+        if (na) { c->alias = na; na[c->nalias].id = (u16)k; na[c->nalias].li = (u16)c->abs[found].first; c->nalias++; continue; }
+      }
+      for (i = 0; i < 9; i++) if (fullset & (1u << i)) l.lvl[i] = full[i];
+      for (i = 0; i < nset; i++) l.lvl[st[i].lvl].start = (u16)(st[i].start < 0 ? 0 : st[i].start > 32767 ? 32767 : st[i].start);
+      li = doc_add_list(c->d, &l);
+      if (li && !over && !c->abs[found].first) c->abs[found].first = li;
     }
   }
   xml_free(&x);
@@ -1510,7 +1577,19 @@ typedef struct {
   char embed[40];
   i32 offx, offy, extx, exty, choffx, choffy, chextx, chexty;   /* its a:xfrm (EMU) */
   ObjRead ox;                       /* WP17/WP18: adjustments, fills, effects, text settings (objdocx.c) */
+  u8 conn;                          /* (parity 2026-12-30) an elbow (1) or curved (2) connector, drawn as a freeform */
 } DShape;
+/* (parity 2026-12-30) an elbow or curved connector (a:prstGeom bentConnector2-5, curvedConnector2-5)
+   as a freeform from its box's top left to its bottom right, turning at adj (100000ths of its width;
+   flipping comes from a:xfrm as for any shape). Quill has no connection sites: its ends aren't glued */
+static void connector_ff(DShape *s, long adj)
+{
+  Freeform *f = ff_connector(s->conn == 2, s->extx > 0 ? s->extx : 914400, s->exty > 0 ? s->exty : 914400, adj);
+  if (!f) return;
+  ff_unref(s->im.ff);
+  s->im.ff = f; s->im.shape = SH_FREEFORM; s->im.kind = OBJ_SHAPE;
+  if (!s->havefill) { s->im.fill = COLOR_AUTO; s->havefill = 1; }
+}
 /* a shape being read starts as a picture with Image's defaults, no wrap distances left and right,
    and its fill and line still to come from its style */
 static void dshape_init(DShape *s)
@@ -1534,6 +1613,7 @@ static int load_blip(Ctx *c, const char *embed, Image *im)
   if (!embed[0] || !c->rels || !c->z) return 0;
   rel_by_id(c->rels, c->rn, embed, c->base, path, sizeof path);
   if (!path[0] || !(data = (u8 *)zip_read(c->z, zip_find(c->z, path), &len))) return 0;
+  if (mf_kind(data, (u32)len)) { u32 l = (u32)len; data = mf_convert(data, &l, NULL, NULL); len = l; }   /* (parity 2026-12-30: WMF, EMF) */
   if ((t = img_info(data, (u32)len, &w, &h)) == IMG_NONE) { free(data); return 0; }
   im->data = data; im->len = (u32)len; im->type = (u8)t; im->pw = w; im->ph = h; im->shared = 0;
   return 1;
@@ -1617,13 +1697,40 @@ static int dshape_elem(Xml *x, PCtx *pc, DShape *s)
     const char *pr = xml_attr(x, "prst");
     for (k = 0; pr && k < SH_N; k++) if (!strcmp(pr, prst_names[k])) im->shape = (u8)k;
     if (pr && (!strcmp(pr, "line") || !strncmp(pr, "straightConnector", 17))) im->shape = (u8)(im->shape == SH_ARROW ? SH_ARROW : SH_LINE);
+    if (pr && (!strncmp(pr, "bentConnector", 13) || !strncmp(pr, "curvedConnector", 15))) {
+      s->conn = (u8)(pr[0] == 'b' ? 1 : 2);
+      connector_ff(s, 50000);
+    }
+  }
+  else if (s->conn && !strcmp(n, "gd")) {          /* (a connector's middle: adj1 = "val n", 100000ths of its width) */
+    const char *nm = xml_attr(x, "name"), *fm = xml_attr(x, "fmla");
+    if (nm && fm && !strcmp(nm, "adj1") && !strncmp(fm, "val ", 4)) connector_ff(s, atol(fm + 4));
+  }
+  else if (!strcmp(n, "gd") && s->insp) {          /* (parity 2026-12-30) a preset's adjustments: adj or adj1-adj4 */
+    const char *nm = xml_attr(x, "name"), *fm = xml_attr(x, "fmla");
+    int a = !nm ? -1 : !strcmp(nm, "adj") ? 0 : !strncmp(nm, "adj", 3) && nm[3] >= '1' && nm[3] <= '8' && !nm[4] ? nm[3] - '1' : -1;
+    if (a >= 0 && fm && !strncmp(fm, "val ", 4)) { im->fx.adj[a] = (i32)atol(fm + 4); im->fx.adjset |= (u8)(1 << a); if (!strcmp(nm, "adj")) im->fx.adjone = 1; }
   }
   else if (!strcmp(n, "ln") && s->insp) {
     s->inln = 1; s->haveline = 1;
+    { const char *cp = xml_attr(x, "cap"); if (cp) im->fx.cap = (u8)(!strcmp(cp, "rnd") ? 1 : !strcmp(cp, "sq") ? 2 : !strcmp(cp, "flat") ? 3 : 0); }   /* (parity 2026-12-30) */
     if (attr_num(x, "w", &v)) im->lwidth = (u8)(v / 1587 > 96 ? 96 : v / 1587 < 1 ? 1 : v / 1587);     /* EMU: 12700 a point */
     if (im->lstyle == PB_NONE) im->lstyle = PB_SINGLE;
   }
-  else if (!strcmp(n, "tailEnd") || !strcmp(n, "headEnd")) { const char *t = xml_attr(x, "type"); if (t && strcmp(t, "none") && im->shape == SH_LINE) im->shape = SH_ARROW; }
+  else if (!strcmp(n, "tailEnd") || !strcmp(n, "headEnd")) {
+    /* (parity 2026-12-30) a line's ends, each kind and size */
+    static const char *const kinds[AE_N] = { "", "none", "triangle", "stealth", "diamond", "oval", "arrow" };
+    const char *t = xml_attr(x, "type"), *w = xml_attr(x, "w"), *l = xml_attr(x, "len");
+    int kind = AE_NONE, tail = n[0] == 't';
+    u8 sw = (u8)(w && !strcmp(w, "sm") ? 0 : w && !strcmp(w, "lg") ? 2 : 1), sl = (u8)(l && !strcmp(l, "sm") ? 0 : l && !strcmp(l, "lg") ? 2 : 1);
+    for (k = 1; t && k < AE_N; k++) if (!strcmp(t, kinds[k])) kind = k;
+    if (t && kind == AE_NONE && strcmp(t, "none")) kind = AE_TRIANGLE;
+    if (tail) { im->fx.tail = (u8)kind; im->fx.tailw = sw; im->fx.taill = sl; }
+    else { im->fx.head = (u8)kind; im->fx.headw = sw; im->fx.headl = sl; }
+    if (!im->fx.tail) im->fx.tail = AE_NONE;
+    if (im->shape == SH_LINE && tail && kind != AE_NONE) im->shape = SH_ARROW;
+    if (im->shape == SH_ARROW && tail && kind == AE_NONE) im->shape = SH_LINE;
+  }
   else if (!strcmp(n, "prstDash") && s->inln) { const char *t = xml_attr(x, "val"); if (t && strcmp(t, "solid")) im->lstyle = !strcmp(t, "dot") || !strcmp(t, "sysDot") ? PB_DOTTED : PB_DASHED; }
   else if (!strcmp(n, "noFill")) { if (s->inln) { s->lnfill = 0; } else if (s->insp) { s->havefill = 1; im->fill = COLOR_AUTO; } }
   else if (!strcmp(n, "solidFill") && (s->insp || s->inln)) {
@@ -1843,6 +1950,296 @@ static void parse_drawing(Xml *x, PCtx *pc, const CharFmt *f)
   if (k >= 0) { char t[8]; pic_utf8(t, k); run_text(pc, t, 4, f); }
   else c->lost |= LOST_PICTURES;
 }
+/* ---- (parity 2026-12-30) VML pictures and OLE objects. raw is a w:pict or w:object as written.
+   A shape's v:imagedata becomes an in-line picture of the shape's size (style's width and height;
+   a w:object's w:dxaOrig/w:dyaOrig if none), WMF and EMF drawn by core/metafile.c; a w:object's
+   embedded file (o:OLEObject r:id) is kept as it is (core/keep.h) with the o:OLEObject element in
+   Image.ole, so the document is saved with the object whole and Save Embedded File As can write it */
+static const char *raw_tag(const char *raw, size_t len, const char *tag)
+{
+  size_t tl = strlen(tag), i;
+  for (i = 0; i + tl < len; i++)
+    if (raw[i] == '<' && !strncmp(raw + i + 1, tag, tl) && (raw[i + 1 + tl] == ' ' || raw[i + 1 + tl] == '/' || raw[i + 1 + tl] == '>' || raw[i + 1 + tl] == '\n' || raw[i + 1 + tl] == '\t' || raw[i + 1 + tl] == '\r'))
+      return raw + i;
+  return NULL;
+}
+/* attribute name's value in the tag at t (up to its '>'), into out */
+static int raw_attr(const char *t, const char *end, const char *name, char *out, size_t cap)
+{
+  size_t nl = strlen(name);
+  const char *p;
+  out[0] = 0;
+  if (!t) return 0;
+  for (p = t + 1; p < end && *p != '>'; p++)
+    if ((p[-1] == ' ' || p[-1] == '\n' || p[-1] == '\t' || p[-1] == '\r') && p + nl + 2 < end && !strncmp(p, name, nl) && p[nl] == '=' && (p[nl + 1] == '"' || p[nl + 1] == '\'')) {
+      char q = p[nl + 1];
+      size_t k = 0;
+      p += nl + 2;
+      while (p < end && *p != q && k + 1 < cap) out[k++] = *p++;
+      out[k] = 0;
+      return 1;
+    }
+  return 0;
+}
+/* a CSS length in a VML style ("width:451.5pt") as twips, 0 if none */
+static i32 vml_len(const char *style, const char *prop)
+{
+  const char *q = style;
+  size_t pl = strlen(prop);
+  i32 whole = 0, frac = 0, div = 1;
+  while ((q = strstr(q, prop)) && q != style && q[-1] != ';' && q[-1] != ' ') q += pl;
+  if (!q || q[pl] != ':') return 0;
+  q += pl + 1;
+  while (*q == ' ') q++;
+  while (*q >= '0' && *q <= '9' && whole < 1000000) whole = whole * 10 + (*q++ - '0');
+  if (*q == '.') { q++; while (*q >= '0' && *q <= '9' && div < 10000) { frac = frac * 10 + (*q++ - '0'); div *= 10; } }
+  if (!strncmp(q, "in", 2)) return whole * 1440 + frac * 1440 / div;
+  if (!strncmp(q, "cm", 2)) return (i32)(((long)whole * div + frac) * 14400 / 254 / div);
+  if (!strncmp(q, "mm", 2)) return (i32)(((long)whole * div + frac) * 1440 / 254 / div);
+  if (!strncmp(q, "pc", 2)) return whole * 240 + frac * 240 / div;
+  if (!strncmp(q, "pt", 2)) return whole * 20 + frac * 20 / div;
+  return whole * 15 + frac * 15 / div;                  /* px, or no unit */
+}
+static int vml_picture(PCtx *pc, const CharFmt *f, const char *raw, size_t len, int isobj)
+{
+  Ctx *c = pc->c;
+  const char *end = raw + len, *sh, *id, *ole;
+  char rid[64], style[400], v[32], t[8];
+  i32 cx = 0, cy = 0;
+  Image im;
+  int k;
+  if (!(sh = raw_tag(raw, len, "v:shape")) && !(sh = raw_tag(raw, len, "v:rect")) && !(sh = raw_tag(raw, len, "v:image"))) return 0;
+  if (raw_tag(raw, len, "v:textbox")) return 0;            /* (a text box: not a picture) */
+  if (!(id = raw_tag(raw, len, "v:imagedata")) || (!raw_attr(id, end, "r:id", rid, sizeof rid) && !raw_attr(id, end, "o:relid", rid, sizeof rid))) {
+    if (!(sh = raw_tag(raw, len, "v:image")) || !raw_attr(sh, end, "src", rid, sizeof rid)) return 0;   /* (v:image's src is a relationship too) */
+  }
+  if (raw_attr(sh, end, "style", style, sizeof style)) { cx = vml_len(style, "width"); cy = vml_len(style, "height"); }
+  if (isobj && (!cx || !cy)) {
+    if (raw_attr(raw, end, "w:dxaOrig", v, sizeof v)) cx = (i32)strtol(v, NULL, 10);
+    if (raw_attr(raw, end, "w:dyaOrig", v, sizeof v)) cy = (i32)strtol(v, NULL, 10);
+  }
+  img_defaults(&im);
+  im.dl = im.dr = 0;
+  if (!load_blip(c, rid, &im)) return 0;
+  im.cx = cx > 0 && cx < 31680 ? cx : (i32)im.pw * 15; im.cy = cy > 0 && cy < 31680 ? cy : (i32)im.ph * 15;
+  if (raw_attr(sh, end, "alt", style, sizeof style)) snprintf(im.alt, sizeof im.alt, "%.159s", style);
+  ole = isobj ? raw_tag(raw, len, "o:OLEObject") : NULL;
+  if (ole && c->rels && c->z && strstr(c->rels, "styles.xml")) {
+    /* the object's file, kept, and its element (its r:id the kept part's) */
+    char orid[64], path[300], ty[16];
+    const char *oe = strstr(ole, "/>"), *oc = strstr(ole, "</o:OLEObject>");
+    size_t dl = 0, el;
+    u8 *data;
+    if (oc && (!oe || oc < oe)) oe = oc + 14; else if (oe) oe += 2;
+    raw_attr(ole, end, "Type", ty, sizeof ty);
+    if (oe && oe <= end && raw_attr(ole, end, "r:id", orid, sizeof orid) && strcmp(ty, "Link")) {
+      rel_by_id(c->rels, c->rn, orid, c->base, path, sizeof path);
+      el = (size_t)(oe - ole);
+      if (path[0] && el < 4000 && (data = (u8 *)zip_read(c->z, zip_find(c->z, path), &dl))) {
+        const char *ext = strrchr(path, '.');
+        int bin = !ext || str_ieq(ext, ".bin");
+        const char *ct = bin ? "application/vnd.openxmlformats-officedocument.oleObject" :
+                         str_ieq(ext, ".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" :
+                         str_ieq(ext, ".docx") ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" :
+                         str_ieq(ext, ".pptx") ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" :
+                         str_ieq(ext, ".xlsm") ? "application/vnd.ms-excel.sheet.macroEnabled.12" : "application/octet-stream";
+        int kk = keep_find(c->d, path);
+        if (kk < 0) kk = keep_add(c->d, path, ct, "word/document.xml", bin ? "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" :
+                                  "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package", orid, data, dl);
+        free(data);
+        if (kk >= 0) {
+          /* the element, with the kept part's id in place of the one it had */
+          const char *rp = strstr(ole, "r:id=");
+          const char *nid = c->d->kept[kk].relid;
+          Buf b;
+          buf_init(&b);
+          if (rp && rp < oe) {
+            const char *q = rp + 6;
+            while (q < oe && *q != '"' && *q != '\'') q++;
+            buf_add(&b, ole, (size_t)(rp - ole)); buf_adds(&b, "r:id=\""); buf_adds(&b, nid); buf_adds(&b, "\"");
+            if (q < oe) buf_add(&b, q + 1, (size_t)(oe - q - 1));
+          }
+          if (b.len && !b.oom) im.ole = b.data; else buf_free(&b);
+        }
+      }
+    }
+  }
+  if ((k = doc_take_object(c->d, &im)) < 0) { img_release(&im); return 0; }
+  pic_utf8(t, k);
+  run_text(pc, t, 4, f);
+  return 1;
+}
+/* (parity 2026-12-30) a signed CSS length in a VML style (vml_len with a minus sign) */
+static i32 vml_slen(const char *style, const char *prop)
+{
+  const char *q = style;
+  size_t pl = strlen(prop);
+  char tmp[48];
+  while ((q = strstr(q, prop)) && q != style && q[-1] != ';' && q[-1] != ' ') q += pl;
+  if (!q || q[pl] != ':') return 0;
+  q += pl + 1;
+  while (*q == ' ') q++;
+  if (*q != '-') return vml_len(style, prop);
+  snprintf(tmp, sizeof tmp, "x:%.40s", q + 1);
+  return -vml_len(tmp, "x");
+}
+/* a VML colour ("#FF0000", "#f00", "red", "blue [4]") as 0xRRGGBB, def if not understood */
+static u32 vml_color(const char *v, u32 def)
+{
+  static const struct { const char *n; u32 c; } names[] = { { "black", 0 }, { "white", 0xFFFFFF }, { "red", 0xFF0000 }, { "green", 0x008000 },
+    { "lime", 0x00FF00 }, { "blue", 0x0000FF }, { "yellow", 0xFFFF00 }, { "aqua", 0x00FFFF }, { "fuchsia", 0xFF00FF }, { "gray", 0x808080 },
+    { "silver", 0xC0C0C0 }, { "maroon", 0x800000 }, { "navy", 0x000080 }, { "olive", 0x808000 }, { "purple", 0x800080 }, { "teal", 0x008080 } };
+  size_t i, n;
+  if (!v || !*v) return def;
+  if (*v == '#') {
+    for (n = 1; isxdigit((unsigned char)v[n]); n++) ;
+    if (n == 7) return (u32)strtoul(v + 1, NULL, 16) & 0xFFFFFF;
+    if (n == 4) { u32 r = (u32)strtoul(v + 1, NULL, 16); return ((r >> 8 & 15) * 0x110000) | ((r >> 4 & 15) * 0x1100) | ((r & 15) * 0x11); }
+    return def;
+  }
+  for (i = 0; i < sizeof names / sizeof names[0]; i++) if (!strncmp(v, names[i].n, strlen(names[i].n))) return names[i].c;
+  return def;
+}
+/* a VML point "72pt,36pt" (units as in a style, plain numbers points): x and y in twips */
+static void vml_point(const char *v, i32 *x, i32 *y)
+{
+  char a[48], b[48];
+  const char *c = strchr(v, ',');
+  int al;
+  *x = *y = 0;
+  if (!c) return;
+  al = (int)(c - v > 30 ? 30 : c - v);
+  snprintf(a, sizeof a, "x:%.*s", al, v);
+  if (!strpbrk(a + 2, "aceimnpt")) strcat(a, "pt");
+  snprintf(b, sizeof b, "x:%.30s", c + 1);
+  if (!strpbrk(b + 2, "aceimnpt")) strcat(b, "pt");
+  *x = vml_slen(a, "x"); *y = vml_slen(b, "x");
+}
+/* (parity 2026-12-30) a VML shape that isn't a picture (raw is the w:pict as written): v:rect,
+   v:roundrect, v:oval, v:line, and a v:shape with a v:textbox (Word's text boxes before 2010, and
+   what older programs write) become Quill's shapes and text boxes: size and place from the style
+   (position:absolute with margin-left/top, mso-position-horizontal/vertical-relative, z-index),
+   fill and outline (fillcolor, filled, strokecolor, strokeweight, stroked, v:stroke dashstyle), the
+   wrap (w10:wrap), the text box's text (w:txbxContent). They are saved as DrawingML. 0 if raw is
+   none of these */
+static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
+{
+  Ctx *c = pc->c;
+  const char *end = raw + len, *sh = NULL, *tb, *tx, *w;
+  char style[600], v[64], t[8];
+  int kind = -1, k;
+  Image im;
+  if ((sh = raw_tag(raw, len, "v:rect"))) kind = SH_RECT;
+  else if ((sh = raw_tag(raw, len, "v:roundrect"))) kind = SH_ROUNDRECT;
+  else if ((sh = raw_tag(raw, len, "v:oval"))) kind = SH_ELLIPSE;
+  else if ((sh = raw_tag(raw, len, "v:line"))) kind = SH_LINE;
+  else if ((sh = raw_tag(raw, len, "v:shape")) && raw_tag(raw, len, "v:textbox")) kind = SH_RECT;
+  else if ((sh = raw_tag(raw, len, "v:polyline"))) kind = SH_FREEFORM;
+  if (kind < 0 || raw_tag(raw, len, "v:imagedata")) return 0;
+  img_defaults(&im);
+  im.kind = OBJ_SHAPE; im.shape = (u8)kind;
+  im.fill = 0xFFFFFF; im.lstyle = PB_SINGLE; im.lwidth = 6; im.lcolor = 0;    /* (VML's own defaults: white, a black 0.75 pt line) */
+  style[0] = 0;
+  raw_attr(sh, end, "style", style, sizeof style);
+  im.cx = vml_len(style, "width"); im.cy = vml_len(style, "height");
+  if (kind == SH_LINE) {
+    i32 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    if (raw_attr(sh, end, "from", v, sizeof v)) vml_point(v, &x0, &y0);
+    if (raw_attr(sh, end, "to", v, sizeof v)) vml_point(v, &x1, &y1);
+    im.cx = x1 > x0 ? x1 - x0 : x0 - x1; im.cy = y1 > y0 ? y1 - y0 : y0 - y1;
+    if ((x1 < x0) != (y1 < y0)) im.flip = 1;
+    im.fill = COLOR_AUTO;
+    if (strstr(style, "position:absolute")) { char m[700]; snprintf(m, sizeof m, "margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)((x0 < x1 ? x0 : x1) / 20), (long)((y0 < y1 ? y0 : y1) / 20), style); memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0; }
+    if (raw_tag(raw, len, "v:stroke") && (w = raw_tag(raw, len, "v:stroke")) && raw_attr(w, end, "endarrow", v, sizeof v) && strcmp(v, "none")) im.shape = SH_ARROW;
+  }
+  if (kind == SH_FREEFORM) {
+    /* a polyline's points ("x,y x,y ..."; points when no unit is given), as a freeform in its own box */
+    static char pts[4000];
+    i32 xy[2 * 256], minx = 0, miny = 0, maxx = 0, maxy = 0;
+    u32 n = 0, i;
+    const char *p;
+    Freeform *ff;
+    if (!raw_attr(sh, end, "points", pts, sizeof pts)) return 0;
+    /* numbers apart by spaces or commas, taken two at a time */
+    for (p = pts; *p && n < 256;) {
+      char one[80];
+      size_t l1, l2;
+      const char *q;
+      while (*p == ' ' || *p == ',') p++;
+      l1 = strcspn(p, " ,");
+      if (!l1) break;
+      q = p + l1;
+      while (*q == ' ' || *q == ',') q++;
+      l2 = strcspn(q, " ,");
+      if (!l2) break;
+      snprintf(one, sizeof one, "%.*s,%.*s", (int)(l1 > 30 ? 30 : l1), p, (int)(l2 > 30 ? 30 : l2), q);
+      p = q + l2;
+      vml_point(one, &xy[2 * n], &xy[2 * n + 1]);
+      if (!n || xy[2 * n] < minx) minx = xy[2 * n];
+      if (!n || xy[2 * n] > maxx) maxx = xy[2 * n];
+      if (!n || xy[2 * n + 1] < miny) miny = xy[2 * n + 1];
+      if (!n || xy[2 * n + 1] > maxy) maxy = xy[2 * n + 1];
+      n++;
+    }
+    if (n < 2) return 0;
+    im.cx = maxx - minx > 0 ? maxx - minx : 1; im.cy = maxy - miny > 0 ? maxy - miny : 1;
+    for (i = 0; i < n; i++) { xy[2 * i] -= minx; xy[2 * i + 1] -= miny; }
+    if (!(ff = ff_new(im.cx, im.cy))) return 0;
+    if (!ff_add_path(ff, xy, n, n > 2 && xy[0] == xy[2 * n - 2] && xy[1] == xy[2 * n - 1])) { ff_unref(ff); return 0; }
+    im.ff = ff;
+    if (!(raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 't' || v[0] == '1'))) im.fill = COLOR_AUTO;
+    if (strstr(style, "position:absolute") && !strstr(style, "margin-left")) {
+      char m[700];
+      snprintf(m, sizeof m, "margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)(minx / 20), (long)(miny / 20), style);
+      memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0;
+    }
+  }
+  if (im.cx <= 0) im.cx = kind == SH_LINE ? 0 : 1440;
+  if (im.cy <= 0) im.cy = kind == SH_LINE ? 0 : 1440;
+  if (im.cx > 31680) im.cx = 31680;
+  if (im.cy > 31680) im.cy = 31680;
+  if (raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 'f' || v[0] == '0')) im.fill = COLOR_AUTO;
+  else if ((kind != SH_FREEFORM || im.fill != COLOR_AUTO) && raw_attr(sh, end, "fillcolor", v, sizeof v)) im.fill = vml_color(v, 0xFFFFFF);
+  if (raw_attr(sh, end, "stroked", v, sizeof v) && (v[0] == 'f' || v[0] == '0')) im.lstyle = PB_NONE;
+  if (raw_attr(sh, end, "strokecolor", v, sizeof v)) im.lcolor = vml_color(v, 0);
+  if (raw_attr(sh, end, "strokeweight", v, sizeof v)) {
+    char sw[80];
+    i32 tw;
+    snprintf(sw, sizeof sw, "x:%s%s", v, strpbrk(v, "aceimnpt") ? "" : "pt");
+    tw = vml_len(sw, "x");                                  /* twips: 20 a point, the width in eighths of one */
+    im.lwidth = (u8)(tw * 8 / 20 < 1 ? 1 : tw * 8 / 20 > 96 ? 96 : tw * 8 / 20);
+  }
+  if ((w = raw_tag(raw, len, "v:stroke")) && raw_attr(w, end, "dashstyle", v, sizeof v) && strcmp(v, "solid") && im.lstyle != PB_NONE)
+    im.lstyle = !strcmp(v, "dot") || !strcmp(v, "shortdot") || !strcmp(v, "1 1") ? PB_DOTTED : PB_DASHED;
+  if (raw_attr(sh, end, "alt", v, sizeof v)) snprintf(im.alt, sizeof im.alt, "%s", v);
+  /* where it is: in line, or floating */
+  if (strstr(style, "position:absolute")) {
+    const char *hr = strstr(style, "mso-position-horizontal-relative:"), *vr = strstr(style, "mso-position-vertical-relative:");
+    long z = 0;
+    const char *zi = strstr(style, "z-index:");
+    im.x = vml_slen(style, "margin-left"); if (!im.x) im.x = vml_slen(style, "left");
+    im.y = vml_slen(style, "margin-top"); if (!im.y) im.y = vml_slen(style, "top");
+    im.hrel = (u8)(hr && !strncmp(hr + 33, "page", 4) ? POS_PAGE : hr && !strncmp(hr + 33, "margin", 6) ? POS_MARGIN : POS_COLUMN);
+    im.vrel = (u8)(vr && !strncmp(vr + 31, "page", 4) ? POS_PAGE : vr && !strncmp(vr + 31, "margin", 6) ? POS_MARGIN : POS_PARA);
+    if (zi) z = strtol(zi + 8, NULL, 10);
+    im.wrap = z < 0 ? WRAP_BEHIND : WRAP_FRONT;
+    im.z = (i32)(z < 0 ? -z : z);
+    if ((w = raw_tag(raw, len, "w10:wrap")) && raw_attr(w, end, "type", v, sizeof v))
+      im.wrap = !strcmp(v, "square") ? WRAP_SQUARE : !strcmp(v, "tight") || !strcmp(v, "through") ? WRAP_TIGHT : !strcmp(v, "topAndBottom") ? WRAP_TOPBOTTOM : im.wrap;
+  } else { im.wrap = WRAP_INLINE; im.dl = im.dr = 0; }
+  /* a text box's text */
+  if ((tb = raw_tag(raw, len, "v:textbox")) && (tx = raw_tag(tb, (size_t)(end - tb), "w:txbxContent"))) {
+    Xml x;
+    xml_init(&x, tx, (size_t)(end - tx));
+    if (xml_next(&x) == XT_START && !strcmp(x.name, "txbxContent")) im.text = parse_txbx(&x, c);
+    xml_free(&x);
+    im.kind = OBJ_TEXTBOX;
+  }
+  if ((k = doc_take_object(c->d, &im)) < 0) { img_release(&im); return 0; }
+  pic_utf8(t, k);
+  run_text(pc, t, 4, f);
+  return 1;
+}
 /* (WP19) a w:pict (x at its START, read to its END here): a signature line becomes an in-line picture
    with its setup (core/sigline.c), its picture Quill's own drawing when it has the fonts, else the
    file's PNG or JPEG; anything else is a picture Quill doesn't read. 1 always */
@@ -1856,7 +2253,10 @@ static int wp19_read_pict(Xml *x, PCtx *pc, const CharFmt *f)
   i32 cx, cy;
   Image im;
   int k;
-  if (!sig_parse_vml(raw, len, &sl, relid, sizeof relid, &cx, &cy)) { c->lost |= LOST_PICTURES; return 1; }
+  if (!sig_parse_vml(raw, len, &sl, relid, sizeof relid, &cx, &cy)) {
+    if (!vml_picture(pc, f, raw, len, 0) && !vml_shape(pc, f, raw, len)) c->lost |= LOST_PICTURES;      /* (parity 2026-12-30) a VML picture or shape */
+    return 1;
+  }
   img_defaults(&im);
   im.dl = im.dr = 0;
   im.cx = cx > 0 ? cx : 3840; im.cy = cy > 0 ? cy : 1920;
@@ -2199,7 +2599,13 @@ static void parse_run(Xml *x, PCtx *pc)
     else if (!strcmp(n, "AlternateContent") || !strcmp(n, "Choice")) continue;
     else if (!strcmp(n, "pict") && c->story && parse_watermark(x, c)) continue;
     else if (!strcmp(n, "pict") && wp19_read_pict(x, pc, &f)) continue;     /* (WP19) a signature line */
-    else if (!strcmp(n, "pict") || !strcmp(n, "object")) c->lost |= LOST_PICTURES;
+    else if (!strcmp(n, "object")) {             /* (parity 2026-12-30) an OLE object: its picture, its file kept */
+      const char *raw;
+      size_t rl = xml_raw(x, &raw);
+      if (!vml_picture(pc, &f, raw, rl, 1)) c->lost |= LOST_PICTURES;
+      continue;
+    }
+    else if (!strcmp(n, "pict")) c->lost |= LOST_PICTURES;
     else if (!strcmp(n, "footnoteReference")) {
       i32 id;
       int k, done = 0;
@@ -2457,7 +2863,7 @@ static void parse_table(Xml *x, PCtx *pc)
   Cell cell, outer;
   int tstyle, tsnum, tnrows, tncols;
   u16 tlook;
-  if (pc->c->story || (pc->cell.table && pc->outer.table)) { parse_nested(x, pc); return; }
+  if ((pc->c->story && pc->cell.table) || (pc->cell.table && pc->outer.table)) { parse_nested(x, pc); return; }   /* ((parity 2026-12-30) a header's own tables are tables; tables in their cells flattened) */
   if (!pc->cell.table) { parse_table_body(x, pc); return; }
   cell = pc->cell; outer = pc->outer;
   tstyle = pc->tstyle; tsnum = pc->tsnum; tlook = pc->tlook; tnrows = pc->tnrows; tncols = pc->tncols;
@@ -2528,6 +2934,9 @@ static void parse_table_body(Xml *x, PCtx *pc)
       int d1 = x->depth, col = 0;
       i16 rowh = 0;
       u8 header = 0, cantsplit = 0;
+      TBorder rtb[TE_N];                         /* (parity 2026-12-30) the row's own exceptions (w:tblPrEx): its lines */
+      u32 rshade = COLOR_AUTO;                   /* and its fill */
+      memcpy(rtb, tb, sizeof rtb);
       if (!id) {
         if (tstyle[0]) { t.tstyle = (u8)doc_tstyle(d, tstyle); pc->tstyle = raw_find(c, tstyle, 2); }
         if (!gotlook) t.look = LK_DEFAULT;
@@ -2541,6 +2950,19 @@ static void parse_table_body(Xml *x, PCtx *pc)
         if (w16_end(x, pc) || w16_start(x, pc, SL_CELL, pc->outer.table ? 1 : 0)) continue;    /* (WP16: cells in a control) */
         if (x->type != XT_START) continue;
         if (!strcmp(m, "sdtContent")) continue;
+        if (!strcmp(m, "tblPrEx")) {
+          /* (parity 2026-12-30) a row's exceptions to the table's properties: its borders replace the
+             table's for its cells (each edge given), its shading fills cells that have none of their own */
+          int d2 = x->depth;
+          while (xml_next(x) != XT_EOF) {
+            if (x->type == XT_END && x->depth < d2) break;
+            if (x->type != XT_START) continue;
+            if (!strcmp(x->name, "tblBorders")) { TBorder eb[TE_N]; int q; memset(eb, 0, sizeof eb); parse_borders(x, eb); for (q = 0; q < TE_N; q++) if (eb[q].set) rtb[q] = eb[q]; continue; }
+            if (!strcmp(x->name, "shd")) { const char *fl = xml_attr(x, "fill"); if (fl && strcmp(fl, "auto")) rshade = hexcolor(fl); }
+            xml_skip(x);
+          }
+          continue;
+        }
         if (!strcmp(m, "trPr")) {
           int d2 = x->depth;
           wp5_scan(x, c, RK_TR, id, row, 0, 0);                  /* (WP5: w:trPrChange, w:ins, w:del kept) */
@@ -2601,6 +3023,7 @@ static void parse_table_body(Xml *x, PCtx *pc)
             }
             if (!strcmp(e, "tbl")) { pc->cell = cl; parse_table(x, pc); any = 1; continue; }
             if (!strcmp(e, "sdt") || !strcmp(e, "sdtContent") || !strcmp(e, "customXml")) continue;
+            if (prot_read_perm(d, x, pc, pc->out, pc->nout, NULL)) { xml_skip(x); continue; }    /* ((parity 2026-12-30) between a cell's paragraphs) */
             xml_skip(x);
           }
           /* the cell's lines and fill: the style's and the table's, then the cell's own */
@@ -2608,7 +3031,7 @@ static void parse_table_body(Xml *x, PCtx *pc)
             CellLook lk;
             u32 q;
             int ncols = t.ncols ? t.ncols : col + cl.span;
-            tstyle_cell(d, t.tstyle, t.look, row, cl.col, cl.span, nrows, ncols, tb, &lk);
+            tstyle_cell(d, t.tstyle, t.look, row, cl.col, cl.span, nrows, ncols, rtb, &lk);
             for (k = 0; k < 4; k++) {
               if (cb[k].set) {
                 if (cb[k].style == PB_NONE) lk.borders &= (u8)~(1 << k);
@@ -2617,7 +3040,7 @@ static void parse_table_body(Xml *x, PCtx *pc)
               cl.bstyle[k] = lk.bstyle[k]; cl.bwidth[k] = lk.bwidth[k]; cl.bcolor[k] = lk.bcolor[k];
             }
             cl.borders = lk.borders;
-            if (!shd) cl.shade = lk.shade;
+            if (!shd) cl.shade = lk.shade == COLOR_AUTO ? rshade : lk.shade;
             if (lk.valign_set && !valn) cl.valign = lk.valign;     /* WP21b */
             if (!any) { Para *e; pc->cell = cl; para_begin(pc); if ((e = para_new(&pc->pf, &pc->markcf))) emit(pc, e); }
             for (q = first; q < pc->nout; q++) {
@@ -2630,11 +3053,13 @@ static void parse_table_body(Xml *x, PCtx *pc)
           if (col > maxcol) maxcol = col;
           continue;
         }
+        if (prot_read_perm(d, x, pc, pc->out, pc->nout, NULL)) { xml_skip(x); continue; }    /* ((parity 2026-12-30) a range starting or ending between cells) */
         xml_skip(x);
       }
       row++;
       continue;
     }
+    if (prot_read_perm(d, x, pc, pc->out, pc->nout, NULL)) { xml_skip(x); continue; }        /* ((parity 2026-12-30) between rows) */
     xml_skip(x);
   }
   memset(&pc->cell, 0, sizeof pc->cell);
@@ -2748,7 +3173,7 @@ static void parse_sect(Xml *x, Ctx *c, SectFmt *sf, int body)
   if (pg->left + pg->right > pg->width - 1440) pg->left = pg->right = 1440;
   if (pg->top + pg->bottom > pg->height - 1440) pg->top = pg->bottom = 1440;
 }
-/* a header or footer part: its paragraphs (tables flattened) */
+/* a header or footer part: its paragraphs and (parity 2026-12-30) tables (tables in their cells flattened) */
 static void parse_story(Ctx *c, const char *xml, size_t n, Story *st)
 {
   Xml x;
@@ -2762,7 +3187,8 @@ static void parse_story(Ctx *c, const char *xml, size_t n, Story *st)
     if (x.type != XT_START) continue;
     if (!strcmp(x.name, "hdr") || !strcmp(x.name, "ftr") || !strcmp(x.name, "sdt") || !strcmp(x.name, "sdtContent") || !strcmp(x.name, "customXml")) continue;
     if (!strcmp(x.name, "p")) { Para *p = parse_para(&x, &pc); if (p) emit(&pc, p); }
-    else if (!strcmp(x.name, "tbl")) parse_nested(&x, &pc);
+    else if (!strcmp(x.name, "tbl")) parse_table(&x, &pc);
+    else if (prot_read_perm(c->d, &x, &pc, pc.out, pc.nout, NULL)) xml_skip(&x);       /* ((parity 2026-12-30) Restrict Editing's ranges) */
     else xml_skip(&x);
   }
   xml_free(&x);
@@ -3873,6 +4299,34 @@ static void read_theme_part(Ctx *c, ZipReader *z, const char *docrels, size_t rn
   if (docrels) rel_target(docrels, rn, "/keyMapCustomizations", base, path, sizeof path);
   if (path[0] && (xml = part(z, path, &n))) { stylekeys_read(c->d, xml, n); free(xml); }
 }
+/* (parity 2026-12-30) word/fontTable.xml's embedded fonts (core/embfont.h), each part found
+   through the font table's own relationships */
+typedef struct { ZipReader *z; char *rels; size_t rn; char base[200]; } FontCtx;
+static u8 *font_part(const char *relid, size_t *len, void *ctx)
+{
+  FontCtx *f = (FontCtx *)ctx;
+  char path[300] = "";
+  if (!f->rels) return NULL;
+  rel_by_id(f->rels, f->rn, relid, f->base, path, sizeof path);
+  return path[0] ? (u8 *)zip_read(f->z, zip_find(f->z, path), len) : NULL;
+}
+static void read_font_table(Ctx *c, ZipReader *z, const char *docrels, size_t rn, const char *base)
+{
+  char path[300] = "", rp[540], *xml;
+  const char *sl;
+  size_t n;
+  FontCtx f;
+  if (docrels) rel_target(docrels, rn, "/fontTable", base, path, sizeof path);
+  if (!path[0] || !(xml = part(z, path, &n))) return;
+  memset(&f, 0, sizeof f);
+  f.z = z;
+  sl = strrchr(path, '/');
+  snprintf(f.base, sizeof f.base, "%.*s", sl ? (int)(sl - path + 1) : 0, path);
+  snprintf(rp, sizeof rp, "%s_rels/%s.rels", f.base, sl ? sl + 1 : path);
+  f.rels = part(z, rp, &f.rn);
+  embfont_read(c->d, xml, n, font_part, &f);
+  free(f.rels); free(xml);
+}
 /* (WP23) a template's kind, the attached template (settings.xml's relationships) and the building blocks */
 static void read_template_parts(Ctx *c, ZipReader *z, const char *ct, size_t ctn, const char *base)
 {
@@ -3907,6 +4361,7 @@ static void docx_read_parts_ext(Ctx *c, ZipReader *z, const char *docrels, size_
   /* WP11: */
   /* WP13: */
   read_theme_part(c, z, docrels, rn, base);
+  read_font_table(c, z, docrels, rn, base);          /* (parity 2026-12-30) embedded fonts */
   /* WP14a: */
   /* WP15a: */
   /* WP15b: */
@@ -4019,8 +4474,19 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
   if (!path[0]) snprintf(path, sizeof path, "%ssettings.xml", base);
   if ((xml = part(&z, path, &n))) {
     Xml x;
+    Buf kept;
+    int d0 = -1;
+    buf_init(&kept);
     xml_init(&x, xml, n);
     while (xml_next(&x) != XT_EOF) {
+      if (x.type == XT_START && d0 < 0) d0 = x.depth;
+      else if (x.type == XT_START && x.depth == d0 + 1 && setkeep_keeps(x.name)) {
+        /* (parity 2026-12-30) a setting Quill doesn't model, kept as written (core/setkeep.h) */
+        const char *raw;
+        size_t rl = xml_raw(&x, &raw);
+        if (rl > 3 && !strncmp(raw, "<w:", 3) && kept.len + rl < 262144 && setkeep_prefixes_ok(raw, rl)) buf_add(&kept, raw, rl);
+        continue;
+      }
       if (x.type == XT_START && !strcmp(x.name, "compatSetting")) {
         const char *nm = xml_attr(&x, "name");
         i32 v;
@@ -4031,10 +4497,12 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
     }
     xml_free(&x);
     free(xml);
+    free(c.d->setkept); c.d->setkept = NULL;
+    if (kept.len && !kept.oom) { buf_addc(&kept, 0); c.d->setkept = kept.data; } else buf_free(&kept);
   }
   if (!(xml = part(&z, main, &n))) {
     snprintf(err, errcap, "The document's text (%s) is missing or damaged.", main);
-    doc_free(c.d); free(rels); free_raw(&c); free(c.abs); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen); zip_close(&z);
+    doc_free(c.d); free(rels); free_raw(&c); free(c.abs); free(c.alias); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen); zip_close(&z);
     return NULL;
   }
   c.z = &z; c.rels = rels; c.rn = rn; c.base = base;
@@ -4077,7 +4545,7 @@ Doc *docx_load(const u8 *data, size_t len, unsigned *lost, char *err, size_t err
   if ((xml = part(&z, "docProps/core.xml", &n))) { parse_core(c.d, xml, n); free(xml); }
   docx_read_parts_ext(&c, &z, rels, rn, base, main);
   free(rels);
-  free_raw(&c); free(c.abs); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen);
+  free_raw(&c); free(c.abs); free(c.alias); free(c.fnid); free(c.fnidx); free(c.enid); free(c.enidx); free(c.cmid); free(c.cmidx); free(c.cmopen);
   zip_close(&z);
   doc_clear_undo(c.d);
   c.d->dirty = 0;
@@ -4310,6 +4778,50 @@ static void wp5_ppr_change(Buf *pp, Doc *d, const Para *p)
     const Style *os = &d->styles[fr->opf.style < d->nstyles ? fr->opf.style : 0];
     buf_adds(pp, "<w:pPr>");
     w_ppr_body(pp, d, &fr->opf, &os->pf, 0);
+    buf_adds(pp, "</w:pPr>");
+  }
+  buf_adds(pp, "</w:pPrChange>");
+}
+/* (parity 2026-12-30) a style's tracked changes (StyleX.crev, prev) in its w:rPr and w:pPr: the old
+   w:rPr/w:pPr as read, or what it set itself then written against what it is based on (base) */
+static void w_style_rchange(Buf *b, Doc *d, const Style *s, const CharFmt *base)
+{
+  const FmtRev *fr = rv_fmt(d, s->x.crev);
+  Buf c;
+  if (!fr) return;
+  buf_init(&c);
+  buf_adds(&c, "<w:rPrChange");
+  w5_change_attrs(&c, d, fr->rid);
+  buf_adds(&c, ">");
+  if (fr->raw) buf_add(&c, fr->raw, fr->rawlen);
+  else {
+    CharFmt oe = *base;
+    Buf r;
+    buf_init(&r);
+    cf_apply(&oe, fr->omask & CM_LOOK, &fr->ocf);
+    w_rpr(&r, d, &oe, base, 0);
+    if (r.len) buf_add(&c, r.data, r.len); else buf_adds(&c, "<w:rPr/>");
+    buf_free(&r);
+  }
+  buf_adds(&c, "</w:rPrChange>");
+  if (b->len >= 8 && !memcmp(b->data + b->len - 8, "</w:rPr>", 8)) { b->len -= 8; buf_add(b, c.data, c.len); buf_adds(b, "</w:rPr>"); }
+  else { buf_adds(b, "<w:rPr>"); buf_add(b, c.data, c.len); buf_adds(b, "</w:rPr>"); }
+  buf_free(&c);
+}
+static void w_style_pchange(Buf *pp, Doc *d, const Style *s, const ParaFmt *base)
+{
+  const FmtRev *fr = rv_fmt(d, s->x.prev);
+  if (!fr) return;
+  buf_adds(pp, "<w:pPrChange");
+  w5_change_attrs(pp, d, fr->rid);
+  buf_adds(pp, ">");
+  if (fr->raw) buf_add(pp, fr->raw, fr->rawlen);
+  else {
+    ParaFmt oe = *base;
+    pf_apply(&oe, fr->omask & PM_STYLED, &fr->opf);
+    oe.style = 0;
+    buf_adds(pp, "<w:pPr>");
+    w_ppr_body(pp, d, &oe, base, 0);
     buf_adds(pp, "</w:pPr>");
   }
   buf_adds(pp, "</w:pPrChange>");
@@ -4913,18 +5425,34 @@ static void w_table_close(Buf *o, Doc *d, u32 i)
   if (nc && i + 1 >= d->np) buf_adds(o, "<w:p/>");  /* a document ends with a paragraph */
 }
 static void w_para_ex(Buf *o, Doc *d, Para *p, const char *lead, const char *tail);
+static int w_inhf;                     /* (parity 2026-12-30) a header or footer is being written */
 static Doc *w_odoc;                    /* (WP13) the document whose objects are being written (for their theme colours) */
 /* an object's outline (a:ln), or none */
 static void w_outline(Buf *o, const Image *im)
 {
   if (im->lstyle == PB_NONE || !im->lwidth) { buf_adds(o, "<a:ln><a:noFill/></a:ln>"); return; }
-  buf_printf(o, "<a:ln w=\"%ld\"><a:solidFill>", (long)im->lwidth * 1587);
+  buf_printf(o, "<a:ln w=\"%ld\"", (long)im->lwidth * 1587);
+  if (im->fx.cap >= 1 && im->fx.cap <= 3) buf_printf(o, " cap=\"%s\"", im->fx.cap == 1 ? "rnd" : im->fx.cap == 2 ? "sq" : "flat");   /* (parity 2026-12-30) */
+  buf_adds(o, "><a:solidFill>");
   if (w_odoc && theme_ref_ok(w_odoc, im->thline, im->lcolor)) thr_dml(o, im->thline);       /* (WP13) */
   else buf_printf(o, "<a:srgbClr val=\"%06lX\"/>", (unsigned long)(im->lcolor & 0xFFFFFF));
   buf_adds(o, "</a:solidFill>");
   if (im->lstyle == PB_DOTTED) buf_adds(o, "<a:prstDash val=\"sysDot\"/>");
   else if (im->lstyle == PB_DASHED) buf_adds(o, "<a:prstDash val=\"dash\"/>");
-  if (im->kind != OBJ_PICTURE && im->shape == SH_ARROW) buf_adds(o, "<a:tailEnd type=\"triangle\"/>");
+  if (im->kind != OBJ_PICTURE && (im->shape == SH_ARROW || im->shape == SH_LINE || im->shape == SH_FREEFORM)) {
+    /* (parity 2026-12-30) the line's ends, each kind and size */
+    static const char *const kinds[AE_N] = { "", "none", "triangle", "stealth", "diamond", "oval", "arrow" }, *const sz[3] = { "sm", "med", "lg" };
+    int e;
+    for (e = 0; e < 2; e++) {
+      int kind = e ? im->fx.tail : im->fx.head, sw = e ? im->fx.tailw : im->fx.headw, sl = e ? im->fx.taill : im->fx.headl;
+      if (kind == AE_DEFAULT) { if (!(e && im->shape == SH_ARROW)) continue; kind = AE_TRIANGLE; sw = sl = 1; }
+      if (kind == AE_NONE || kind >= AE_N) continue;
+      buf_printf(o, "<a:%sEnd type=\"%s\"", e ? "tail" : "head", kinds[kind]);
+      if (sw != 1) buf_printf(o, " w=\"%s\"", sz[sw > 2 ? 1 : sw]);
+      if (sl != 1) buf_printf(o, " len=\"%s\"", sz[sl > 2 ? 1 : sl]);
+      buf_adds(o, "/>");
+    }
+  }
   buf_adds(o, "</a:ln>");
 }
 /* an object's a:xfrm: turned and flipped, at off (EMU; 0 for one in the text), its size; a group's child space too */
@@ -5011,6 +5539,23 @@ static void w_picture(Buf *o, Doc *d, const char *rpr, size_t rl, int k)
   u32 id = ++save_drawing;
   int fl = im->wrap != WRAP_INLINE, i;
   if (im->sig) { sig_write_vml(o, im, rpr, rl, media_find(im), id); return; }     /* (WP19) a signature line, as Word writes it */
+  if (im->ole) {
+    /* (parity 2026-12-30) an OLE object: its picture as VML and its o:OLEObject (the file a kept part) */
+    buf_adds(o, "<w:r>"); buf_add(o, rpr, rl);
+    buf_printf(o, "<w:object w:dxaOrig=\"%ld\" w:dyaOrig=\"%ld\">", (long)im->cx, (long)im->cy);
+    {
+      /* the shape's id: the one the element names (ShapeID), else a new one */
+      char sid[48];
+      if (!raw_attr(im->ole, im->ole + strlen(im->ole), "ShapeID", sid, sizeof sid) || !sid[0] || strchr(sid, '"') || strchr(sid, '&') || strchr(sid, '<'))
+        snprintf(sid, sizeof sid, "_x0000_i%lu", (unsigned long)(1024 + id));
+      buf_printf(o, "<v:shape id=\"%s\" style=\"width:%ld.%02ldpt;height:%ld.%02ldpt\" o:ole=\"\">", sid,
+                 (long)im->cx / 20, (long)(im->cx % 20) * 5, (long)im->cy / 20, (long)(im->cy % 20) * 5);
+    }
+    buf_printf(o, "<v:imagedata r:id=\"rIdImg%d\" o:title=\"\"/></v:shape>", media_find(im));
+    buf_adds(o, im->ole);
+    buf_adds(o, "</w:object></w:r>");
+    return;
+  }
   buf_adds(o, "<w:r>"); buf_add(o, rpr, rl);
   if (pack_save_isex(im)) buf_adds(o, "<mc:AlternateContent xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><mc:Choice xmlns:cx1=\"http://schemas.microsoft.com/office/drawing/2015/9/8/chartex\" Requires=\"cx1\">");   /* (WP15a) */
   buf_printf(o, "<w:drawing><wp:%s distT=\"%ld\" distB=\"%ld\" distL=\"%ld\" distR=\"%ld\"", fl ? "anchor" : "inline",
@@ -5339,7 +5884,18 @@ static void w_para_ex(Buf *o, Doc *d, Para *p, const char *lead, const char *tai
   }
   buf_init(&pp);
   w_ppr_body(&pp, d, &p->pf, &st->pf, 0);
-  if (!p->len) w_rpr(&pp, d, &p->r[0].f, &st->cf, 0);       /* an empty paragraph's mark keeps its formatting */
+  if (p->pf.mrev) {
+    /* (parity 2026-12-30) the mark inserted or deleted while tracking: w:ins or w:del, the mark's w:rPr's first child */
+    Buf mr;
+    buf_init(&mr);
+    if (!p->len) w_rpr(&mr, d, &p->r[0].f, &st->cf, 0);
+    buf_adds(&pp, p->pf.mrev == REV_INS ? "<w:rPr><w:ins" : "<w:rPr><w:del");
+    w5_change_attrs(&pp, d, p->pf.mrid);
+    buf_adds(&pp, "/>");
+    if (mr.len > 17 && !memcmp(mr.data, "<w:rPr>", 7)) buf_add(&pp, mr.data + 7, mr.len - 7);
+    else buf_adds(&pp, "</w:rPr>");
+    buf_free(&mr);
+  } else if (!p->len) w_rpr(&pp, d, &p->r[0].f, &st->cf, 0);       /* an empty paragraph's mark keeps its formatting */
   if (w_inbody && p->pf.sect && p->pf.sect <= d->nsects && p != d->p[d->np - 1] && !in_table(&p->pf)) {
     w_sectpr(&pp, d, &d->sects[p->pf.sect - 1], p->pf.sect, 0);    /* a section ends here */
   }
@@ -5356,7 +5912,7 @@ static void w_para_ex(Buf *o, Doc *d, Para *p, const char *lead, const char *tai
       if (w16_is_mark(p->t + start, p->r[k].end - start)) { w_link(o, d, link, 0); link = 0; w16_markrun(o, d, p, start); start = p->r[k].end; continue; }   /* (WP16) */
       { u16 fl = w_fld_nolink() ? 0 : f->link; if (fl != link) { w_link(o, d, link, 0); w_link(o, d, fl, 1); link = fl; } }   /* (WP1: a field's own links) */
       if (w_inbody) w_bmark_to(o, d, f->bmark);
-      if (w_inbody) prot_write_perm(o, d, &w_perm, f->perm);   /* (WP7: Restrict Editing's exceptions) */
+      if (w_inbody || w_inhf) prot_write_perm(o, d, &w_perm, f->perm);   /* (WP7: Restrict Editing's exceptions; (parity 2026-12-30) in headers and footers too) */
       w_runlink = f->link;
       buf_init(&r);
       {
@@ -5447,7 +6003,41 @@ static char *w_story(Doc *d, const Story *st, int footer, int wm, size_t *len)
     Buf w;
     buf_init(&w);
     if (wm) w_watermark(&w, d);
-    for (i = 0; i < st->np; i++) w_para_ex(&o, d, st->p[i], i == 0 && w.len ? w.data : NULL, NULL);
+    u16 bperm = w_perm;
+    w_perm = 0; w_inhf = 1;
+    {
+      /* (parity 2026-12-30) tables in it: the body's table writer, given the story's paragraphs in the body's place */
+      int tables = 0;
+      for (i = 0; i < st->np; i++) if (st->p[i]->pf.cell.table && doc_table(d, &st->p[i]->pf)) tables = 1;
+      if (tables) {
+        Para **bp = d->p;
+        u32 bn = d->np;
+        d->p = st->p; d->np = st->np;
+        for (i = 0; i < st->np; i++) {
+          w_table_open(&o, d, i);
+          w_para_ex(&o, d, st->p[i], i == 0 && w.len && !in_table(&st->p[i]->pf) ? w.data : NULL, NULL);
+          w_table_close(&o, d, i);
+        }
+        d->p = bp; d->np = bn;
+        if (w.len && in_table(&st->p[0]->pf)) { buf_adds(&o, "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr>"); buf_add(&o, w.data, w.len); buf_adds(&o, "</w:p>"); }
+      } else
+        for (i = 0; i < st->np; i++) w_para_ex(&o, d, st->p[i], i == 0 && w.len ? w.data : NULL, NULL);
+    }
+    if (w_perm) {
+      /* a range still open at the story's end: closed inside its last paragraph */
+      size_t q = o.len;
+      while (q >= 6 && memcmp(o.data + q - 6, "</w:p>", 6)) q--;
+      if (q >= 6) {
+        Buf e;
+        buf_init(&e);
+        buf_add(&e, o.data, q - 6);
+        prot_write_perm(&e, d, &w_perm, 0);
+        buf_add(&e, o.data + q - 6, o.len - (q - 6));
+        if (e.oom) { buf_free(&e); o.oom = 1; }
+        else { buf_free(&o); o = e; }
+      }
+    }
+    w_perm = bperm; w_inhf = 0;
     if (!st->np && w.len) { buf_adds(&o, "<w:p><w:pPr><w:pStyle w:val=\"Header\"/></w:pPr>"); buf_add(&o, w.data, w.len); buf_adds(&o, "</w:p>"); }
     else if (!st->np) buf_adds(&o, "<w:p/>");                 /* an empty one (a section's, where the one before has text) */
     if (w.oom) o.oom = 1;
@@ -5739,6 +6329,7 @@ static char *w_styles(Doc *d, size_t *len)
   if (pp.len) { buf_adds(&o, "<w:pPr>"); buf_add(&o, pp.data, pp.len); buf_adds(&o, "</w:pPr>"); }
   buf_free(&pp);
   buf_adds(&o, "</w:pPrDefault></w:docDefaults>");
+  if (d->latent) buf_adds(&o, d->latent);         /* (parity 2026-12-30) */
   /* each style as based on another, with what it sets itself (as far as it differs from its base) */
   for (i = 0; i < d->nstyles; i++) {
     Style *s = &d->styles[i];
@@ -5768,10 +6359,18 @@ static char *w_styles(Doc *d, size_t *len)
       if (s->x.frame.set) w_pframe = &s->x.frame;
       w_ppr_body(&pp, d, &sp, &b0, 0);
       if (w_pframe) { w_style_frame(&pp, w_pframe); w_pframe = NULL; }
+      w_style_pchange(&pp, d, s, &b0);                    /* (parity 2026-12-30: its tracked change) */
       if (pp.len) { buf_adds(&o, "<w:pPr>"); buf_add(&o, pp.data, pp.len); buf_adds(&o, "</w:pPr>"); }
       buf_free(&pp);
     }
-    w_rpr(&o, d, &s->cf, bc, 0);
+    {
+      Buf r;
+      buf_init(&r);
+      w_rpr(&r, d, &s->cf, bc, 0);
+      w_style_rchange(&r, d, s, bc);
+      buf_add(&o, r.data, r.len);
+      buf_free(&r);
+    }
     buf_adds(&o, "</w:style>");
   }
   w_tstyles(&o, d);
@@ -6105,6 +6704,35 @@ static int wp20_write_obj(Buf *o, Doc *d, const Image *im, int child, long offx,
   }
   return 0;
 }
+/* (parity 2026-12-30) the embedded fonts: word/fontTable.xml, its relationships and the .odttf parts */
+typedef struct { DocxOut *o; Buf rels; } FontOut;
+static int font_out(const char *name, const u8 *data, size_t len, const char *relid, void *ctx)
+{
+  FontOut *f = (FontOut *)ctx;
+  char full[60];
+  snprintf(full, sizeof full, "word/%s", name);
+  buf_printf(&f->rels, "<Relationship Id=\"%s\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/font\" Target=\"%s\"/>", relid, name);
+  return docx_out_part(f->o, full, NULL, NULL, NULL, NULL, data, len);
+}
+static void write_font_table(Doc *d, DocxOut *o)
+{
+  FontOut f;
+  Buf x;
+  if (!d->nefonts && !d->fonttable) return;
+  f.o = o;
+  buf_init(&f.rels); buf_init(&x);
+  buf_adds(&f.rels, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
+  if (embfont_write(d, &x, font_out, &f)) {
+    buf_adds(&f.rels, "</Relationships>");
+    if (!f.rels.oom) {
+      docx_out_part(o, "word/fontTable.xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml", "word/document.xml",
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable", "rIdFontTable", x.data, x.len);
+      docx_out_part(o, "word/_rels/fontTable.xml.rels", NULL, NULL, NULL, NULL, f.rels.data, f.rels.len);
+      buf_adds(&o->ct, "<Default Extension=\"odttf\" ContentType=\"application/vnd.openxmlformats-officedocument.obfuscatedFont\"/>");
+    }
+  }
+  buf_free(&f.rels); buf_free(&x);
+}
 /* the kept parts (core/keep.h), then each package's own */
 static void docx_write_parts_ext(Doc *d, DocxOut *o)
 {
@@ -6129,6 +6757,7 @@ static void docx_write_parts_ext(Doc *d, DocxOut *o)
   /* WP11: */
   /* WP13: */
   write_theme_parts(d, o);
+  write_font_table(d, o);                         /* (parity 2026-12-30) embedded fonts */
   /* WP14a: */
   /* WP15a: */
   pack_save_parts(d, o);
@@ -6370,10 +6999,16 @@ u8 *docx_save(Doc *d, size_t *len)
     int k;
     buf_init(&st);
     buf_adds(&st, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
-      "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
+      "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"");
+    if (d->setkept)       /* (the settings kept as read use Word's other prefixes: VML's shape defaults, the schema library) */
+      buf_adds(&st, " xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:v=\"urn:schemas-microsoft-com:vml\""
+        " xmlns:w10=\"urn:schemas-microsoft-com:office:word\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""
+        " xmlns:m=\"http://schemas.openxmlformats.org/officeDocument/2006/math\" xmlns:sl=\"http://schemas.openxmlformats.org/schemaLibrary/2006/main\"");
+    buf_adds(&st, ">");
     docx_write_settings_ext(d, &st, 0);
     if (d->removepi) buf_adds(&st, "<w:removePersonalInformation/>");      /* (after w:zoom, before w:displayBackgroundShape) */
     if (d->pagecolor || d->bgpic) buf_adds(&st, "<w:displayBackgroundShape/>");
+    if (d->nefonts) buf_adds(&st, "<w:embedTrueTypeFonts/>");       /* (parity 2026-12-30: after it in CT_Settings, before w:mirrorMargins) */
     pages_write_settings(d, &st, 10);             /* (WP22a: mirror margins, gutter at top...: first after it, as the schema orders them) */
     docx_write_settings_ext(d, &st, 1);
     buf_adds(&st, "<w:defaultTabStop w:val=\"720\"/>");
@@ -6386,6 +7021,7 @@ u8 *docx_save(Doc *d, size_t *len)
     buf_adds(&st, "<w:compat><w:compatSetting w:name=\"compatibilityMode\" w:uri=\"http://schemas.microsoft.com/office/word\" w:val=\"15\"/></w:compat>");
     docx_write_settings_ext(d, &st, 3);
     buf_adds(&st, "</w:settings>");
+    if (d->setkept && !st.oom) setkeep_merge(&st, d->setkept);      /* (parity 2026-12-30) */
     ok = ok && !st.oom && zip_add(&z, "word/settings.xml", st.data, st.len);
     buf_free(&st);
     for (k = 0; k < (d->nsects + 1) * HF_N * 2 && ok; k++) {

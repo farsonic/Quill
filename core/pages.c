@@ -521,7 +521,7 @@ int pages_next_manual(Layout *L, Pos from, Pos *at, u32 *len, u8 *brk, u32 *sugg
     if (core - lead < 5 || core - lead > 38) continue;
     memset(brk, 0, 40);
     if (!hyph_word(t + lead, core - lead, brk)) continue;
-    if (!(z = lay_face(L, &b->f))) continue;
+    if (!(z = lay_face(L, b->fp))) continue;
     {
       /* the space at the line's end, then as much of the word as fits with a hyphen */
       i32 avail = room - (i32)(fonts_text(z, " ", 1) / QFINE) - (i32)(fonts_text(z, "-", 1) / QFINE);

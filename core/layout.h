@@ -26,7 +26,9 @@ typedef struct {
   u8 kind;                    /* BX_ */
   u8 nspace;                  /* BX_SPACE: how many spaces */
   i32 x, w;                   /* from the line's start (its indent), after alignment */
-  CharFmt f;
+  const CharFmt *fp;          /* its formatting: one copy of each formatting in use (lay_cf), shared by every box
+                                 that has it (performance 2026-12-30: an 80-byte CharFmt in each box was most of a
+                                 long document's layout memory). Never changed through it: make another with lay_cf */
   u8 rvmark;                  /* WP5: a tracked change as shown (a bar beside its line: RVK_ kind + 1), 0 none */
   u8 lvl;                     /* (WP27) its bidirectional embedding level: odd right to left */
   u8 brk;                     /* (WP27) a line may break before it (East Asian text) */
@@ -64,6 +66,7 @@ typedef struct {
   u8 ocut;                    /* (WP11) only its first line shown (OL_FIRST): it has more */
   u8 rtl;                     /* (WP27) its paragraph embedding level: 1 right to left */
   u32 isig;                   /* (WP27) what its layout depended on besides the paragraph (grid, numerals) */
+  u8 floats;                  /* floating objects among its boxes: 0 not looked yet, 1 some, 2 none (place_floats) */
 } ParaLay;
 /* an object's size on the page (turned: the box round it) */
 #define OBJ_W(im) obj_w(im)
@@ -166,19 +169,25 @@ enum { OL_ON = 1, OL_PLAIN = 2, OL_FIRST = 4 };      /* (WP11) Layout.outline: o
 #define OL_GUTTER 400                               /* (WP11) Outline view: room left of the text for the outline symbols, twips */
 #define OL_STEP 360                                 /*        and the indent of each outline level */
 /* WP9: a box of hidden text that takes no room in L */
-#define LAY_HIDDEN(L, b) (((b)->f.fx2 & FX2_HIDDEN) && !(L)->showhidden)
+#define LAY_HIDDEN(L, b) (((b)->fp->fx2 & FX2_HIDDEN) && !(L)->showhidden)
 /* WP21b: whether the caret lay_caret placed last is on turned text (TD_), and then the band's width:
    the caret is drawn across, x to x + lay_caret_w at y */
 extern int lay_caret_turn;
 extern i32 lay_caret_w;
 
 /* a header or footer laid out for one page (its page fields filled in) */
-typedef struct { Para *p; ParaLay pl; i32 y; } FPara;     /* y: the top of its first line from the page top */
+/* (parity 2026-12-30) cell: the first paragraph of a table cell in a header or footer has its cell's
+   box (x from the page's left, y from this paragraph's y; malloc'd, NULL for others) */
+typedef struct { Para *p; ParaLay pl; i32 y; CellBox *cell; } FPara;     /* y: the top of its first line from the page top */
 typedef struct { FPara *f; u32 n; FloatBox *fb; u32 nfb; } Furn;    /* fb: floating objects in a header or footer */
 
 /* a new, empty layout of d measured with fs (neither is copied or freed by it); NULL if out of
    memory. Call lay_update to lay it out, lay_free when done */
 Layout *lay_new(Doc *d, FontSet *fs);
+/* the one shared copy of a character formatting (Box.fp): the same pointer for the same formatting,
+   kept until the program ends (there are few different ones); a fixed plain formatting if out of memory */
+const CharFmt *lay_cf(const CharFmt *f);
+u32 lay_cf_count(void);                       /* how many there are (tests, the log) */
 /* a page's page setup (its section's, or the document's), and its header (footer: footer) */
 const PageSetup *lay_page(Layout *L, u32 page);
 Story *lay_page_story(Layout *L, u32 page, int footer);
@@ -249,8 +258,23 @@ int  lay_textbox(Layout *L, const Image *im, i32 cx, Furn *f);
 /* a shape's (SH_) outline as points: xy pairs in twips from the top left of its w x h (unrotated),
    at most max points; returns the count, *closed 0 for an open line. Curves come as short segments. */
 u32  shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed);
+/* (parity 2026-12-30) the same with an object's adjustments (its preset's a:avLst, ObjFx.adj: the
+   handles' places); shape_points gives Word's defaults */
+u32  shape_points_im(const struct DocImage *im, int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed);
+/* its lines inside (objfx.h's shapex_inner, with the object's adjustments): segments, 4 numbers each */
+#define SHAPE_MAXSEGS 48
+u32  shape_inner_im(const struct DocImage *im, int shape, i32 w, i32 h, i32 *seg, u32 max);
+/* while shape_points_im runs: adjustment k (0: adj or adj1) of the object, or def if it hasn't one */
+long shape_adj(int k, long def);
+/* a box (corners r round) with a speech bubble's wedge to (tx, ty) from the side facing it */
+u32  shape_wedgebox(i32 *xy, u32 max, i32 w, i32 h, i32 r, i32 tx, i32 ty);
 /* SH_ARROW's head at the line's end (w, h): three points, for an outline lw twips wide */
 void shape_arrowhead(i32 w, i32 h, i32 lw, i32 *xy);
+/* (parity 2026-12-30) a line's (SH_LINE, SH_ARROW) ends as filled polygons, the line from (0, 0) to (w, h)
+   lw twips wide: up to two, their points one after another in xy (room for 2 * AE_MAXPTS points),
+   np[k] each one's count; how many there are */
+#define AE_MAXPTS 12
+int shape_ends(const struct DocImage *im, i32 w, i32 h, i32 lw, i32 *xy, int *np);
 #define SHAPE_MAXPTS 128                /* (WP18: 72 before more shapes came) */
 /* an object's outline in its box (twips, turned): its wrap outline, a shape's own, or the box; how many
    points (at most max), 0 if none */
@@ -259,6 +283,13 @@ int  obj_outline(const Image *im, i32 *xy, int max);
    page): im's position changed to put it there (across from the margin; down from its paragraph if
    it was placed from it, else from the margin) */
 void lay_float_moved(Layout *L, const FloatBox *fb, Image *im, i32 nx, i32 ny);
+/* (parity 2026-12-30) alignment guides when moving a floating object: what its box (l, t, r, b,
+   twips on page page) snaps to, the page's edges and centre, its margins and the other floating
+   objects on it (their edges and centres; not img itself), within tol twips: *dx, *dy the move
+   to add, *gx, *gy the guides' places (-1 none). 0 if nothing is near */
+int  lay_snap(Layout *L, u32 page, int img, i32 l, i32 t, i32 r, i32 b, i32 tol, i32 *dx, i32 *dy, i32 *gx, i32 *gy);
+/* one axis of it: the box's lo and hi edges against n targets */
+int  snap_axis(const i32 *tg, int n, i32 lo, i32 hi, i32 tol, i32 *shift, i32 *guide);
 /* AutoFit for paragraph pi's table: the column widths (into grid; returns how many) its text wants
    (no wider than avail, the longest words fitting where they can), or with window, its columns in
    their proportions across avail. 0 if not in a table or out of memory */

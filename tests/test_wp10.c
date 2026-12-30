@@ -88,7 +88,7 @@ static void distributed(void)
   {
     i32 room = d->page.width - d->page.left - d->page.right, w = L->pl[0].lines[0].width;
     Box *last = &L->pl[0].boxes[L->pl[0].nboxes - 1];
-    ok("distributed: even a last line spread to the margin", w >= room - 40 && w <= room + 40 && last->x + last->w >= room - 400 && last->f.spacing > 0);
+    ok("distributed: even a last line spread to the margin", w >= room - 40 && w <= room + 40 && last->x + last->w >= room - 400 && last->fp->spacing > 0);
   }
   lay_free(L);
   xml = wp9_saved_xml(d, "word/document.xml");

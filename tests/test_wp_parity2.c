@@ -5,13 +5,24 @@
 #include <stdlib.h>
 #include "testutil.h"
 #include "../core/docx.h"
+#include "../core/image.h"
+#include "../core/ink.h"
 #include "../core/layout.h"
 #include "../core/charfx.h"
+#include "../core/raster.h"
 #include "../core/zip.h"
 #include "../core/pages.h"
 #include "../core/findx.h"
 #include "../core/fonts.h"
 #include "../core/pdf.h"
+#include "../core/review.h"
+#include "../core/region.h"
+#include "../core/clipfmt.h"
+#include "../core/embfont.h"
+static int count_in(const u8 *d, size_t n, const char *w);
+#include "../core/setkeep.h"
+#include <unistd.h>
+#include <sys/stat.h>
 
 static Doc *reload(Doc *d, const char *path)
 {
@@ -195,6 +206,1012 @@ static void kerning(void)
     doc_free(d);
   }
 }
+/* (parity 2026-12-30) OpenType features: standard ligatures and old-style figures (GSUB), as Word
+   keeps them (w14:ligatures, w14:numForm), in measuring, the PDF and the drawer of page content */
+static void ligatures(void)
+{
+  Face *ca = fonts_face(&fs, "Carlito", 0, 0), *ls = fonts_face(&fs, "Liberation Sans", 0, 0);
+  u16 g = 0;
+  u32 used = 0;
+  /* (values from fontTools: Carlito's fi is glyph 67, ffi 76, ff 64; its old-style 0 is 381) */
+  ok("ligatures: Carlito's fi and ffi", ca && ttf_load(ca) && fonts_lig(ca, "fix", 3, &g, &used) && g == 67 && used == 2 &&
+     fonts_lig(ca, "ffi", 3, &g, &used) && g == 76 && used == 3 && fonts_lig(ca, "ffx", 3, &g, &used) && g == 64 && used == 2);
+  ok("ligatures: none where there is none", ca && !fonts_lig(ca, "fx", 2, &g, &used) && !fonts_lig(ca, "f", 1, &g, &used) && ls && ttf_load(ls) && !fonts_lig(ls, "fi", 2, &g, &used));
+  ok("ligatures: Carlito's old-style figures", ca && fonts_onum(ca, '0') == 381 && fonts_onum(ca, '9') == 390 && !fonts_onum(ca, 'a'));
+  ok("number spacing: Carlito's proportional 1 and 0 (pnum)", ca && fonts_ty_glyph(ca, '1', TYB_PNUM) == 392 && fonts_ty_glyph(ca, '0', TYB_PNUM) == 391 &&
+     !fonts_ty_glyph(ca, 'a', TYB_PNUM) && !fonts_ty_glyph(ca, '1', TYB_TNUM) && fonts_ty_glyph(ca, '1', TYB_ONUM) == 382);
+  ok("stylistic sets: none for letters that have none", ca && !fonts_ty_glyph(ca, 'a', 1 << 8) && fonts_subst(ca, "ss01", 68) == 68);
+  {
+    u16 rx = rx_typography(rx_typography(0, TY_NUM_TABULAR), TY_NUM_OLD), rp = rx_typography(rx, TY_NUM_PROP);
+    ok("number spacing: w14:numSpacing set and read", rx_ty(rx) == (TYB_TNUM | TYB_ONUM) && rx_ty(rp) == (TYB_PNUM | TYB_ONUM));
+  }
+  {
+    Doc *d = docx_of("<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Carlito\" w:hAnsi=\"Carlito\"/><w14:ligatures w14:val=\"standard\"/><w:sz w:val=\"48\"/></w:rPr><w:t>office</w:t></w:r></w:p>"
+                     "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Carlito\" w:hAnsi=\"Carlito\"/><w:sz w:val=\"48\"/></w:rPr><w:t>office</w:t></w:r></w:p>"
+                     "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Carlito\" w:hAnsi=\"Carlito\"/><w14:ligatures w14:val=\"standardContextual\"/><w14:numForm w14:val=\"oldStyle\"/><w:sz w:val=\"48\"/></w:rPr><w:t>2026</w:t></w:r></w:p>", NULL);
+    Layout *L = d ? lay_new(d, &fs) : NULL;
+    i32 w[3] = { 0, 0, 0 };
+    int i;
+    ok("ligatures: w14:ligatures and w14:numForm read", d && d->np == 3 && (CF_TY(&d->p[0]->r[0].f) & TYB_LIGA) && !CF_TY(&d->p[1]->r[0].f) &&
+       CF_TY(&d->p[2]->r[0].f) == (TYB_LIGA | TYB_ONUM));
+    if (L && lay_update(L)) for (i = 0; i < 3; i++) if (L->pl[i].nboxes) w[i] = L->pl[i].boxes[0].w;
+    {
+      FaceSize *z = fonts_size(&fs, "Carlito", 0, 0, 48);
+      long want = z ? (long)((fonts_text(z, "o", 1) + fonts_glyph_fine(z, 76) + fonts_text(z, "ce", 2) + QFINE / 2) / QFINE) : -1;
+      ok("ligatures: office measured with its ffi", w[0] > 0 && w[1] > w[0] && w[0] - want <= 1 && want - w[0] <= 1);
+      ok("ligatures: old-style figures measured", z && w[2] > 0 && (long)w[2] - (long)((fonts_glyph_fine(z, 383) + fonts_glyph_fine(z, 381) + fonts_glyph_fine(z, 383) + fonts_glyph_fine(z, 387) + QFINE / 2) / QFINE) <= 1);
+    }
+    if (d) {
+      size_t n = 0;
+      u8 *x = docx_save(d, &n);
+      Doc *e = NULL;
+      char err[100];
+      unsigned lost;
+      if (x) e = docx_load(x, n, &lost, err, sizeof err);
+      ok("ligatures: kept through a save", e && e->np >= 3 && (CF_TY(&e->p[0]->r[0].f) & TYB_LIGA) && (CF_TY(&e->p[2]->r[0].f) & TYB_ONUM));
+      doc_free(e); free(x);
+    }
+    lay_free(L);
+    doc_free(d);
+  }
+  {
+    /* the page drawer's TJ: a string, then the text moved back by the number (thousandths of the size) */
+    RFont rf;
+    u32 pw, ph, x, y, r0 = 0, r1 = 0;
+    u8 *a, *b;
+    static const char ca1[] = "BT /F0 72 Tf 10 20 Td [<0024> <0024>] TJ ET", ca2[] = "BT /F0 72 Tf 10 20 Td [<0024> 500 <0024>] TJ ET";
+    rf.face = ls; rf.simple = 0;
+    a = ls ? raster_page(ca1, sizeof ca1 - 1, 4000, 1440, 72, &rf, 1, NULL, 0, &pw, &ph) : NULL;
+    b = ls ? raster_page(ca2, sizeof ca2 - 1, 4000, 1440, 72, &rf, 1, NULL, 0, &pw, &ph) : NULL;
+    for (y = 0; a && b && y < ph; y++) for (x = 0; x < pw; x++) {
+      if (a[(y * pw + x) * 3] < 128 && x > r0) r0 = x;
+      if (b[(y * pw + x) * 3] < 128 && x > r1) r1 = x;
+    }
+    ok("raster: TJ moves the text back by its numbers", a && b && r0 > 0 && r0 > r1 && r0 - r1 >= 34 && r0 - r1 <= 38);
+    free(a); free(b);
+  }
+}
+/* (parity 2026-12-30) alignment guides: a moved box's edges and centre caught by the page's edges,
+   centre and margins and by other floating objects, within the tolerance */
+static void guides(void)
+{
+  static const i32 tg[] = { 0, 6000, 12000 };
+  i32 sh, g, dx, dy, gx, gy;
+  ok("guides: a left edge caught", snap_axis(tg, 3, 5990, 7000, 40, &sh, &g) && sh == 10 && g == 6000);
+  ok("guides: a centre caught", snap_axis(tg, 3, 4980, 7000, 40, &sh, &g) && sh == 10 && g == 6000);
+  ok("guides: nothing near", !snap_axis(tg, 3, 6100, 6500, 40, &sh, &g) && sh == 0 && g == -1);
+  {
+    Doc *d = doc_new();
+    Layout *L = d ? lay_new(d, &fs) : NULL;
+    if (L) lay_update(L);
+    /* the left margin (d->page.left), and the page's middle down */
+    ok("guides: the margin and the page's centre", L && lay_snap(L, 0, -1, d->page.left + 25, d->page.height / 2 - 500 + 30, d->page.left + 1025, d->page.height / 2 + 500 + 30, 60, &dx, &dy, &gx, &gy) &&
+       dx == -25 && gx == d->page.left && dy == -30 && gy == d->page.height / 2);
+    lay_free(L);
+    doc_free(d);
+  }
+}
+/* (parity 2026-12-30) a style's definition changed while formatting is tracked: its old formatting kept
+   as a change (w:rPrChange/w:pPrChange in w:style), listed, rejected back, accepted, read and written */
+static void style_changes(void)
+{
+  Doc *d = doc_new(), *e;
+  int h, n;
+  Style ns;
+  RvChange ch[8];
+  char t[200];
+  if (!d) { ok("style changes: a document", 0); return; }
+  h = doc_style(d, "Heading1");
+  ok("style changes: Heading 1 there", h > 0 && !(d->styles[h].cf.flags & CF_ITALIC));
+  d->rvtrack = (u16)(doc_add_rev(d, "Ana", "2026-12-30T10:00:00Z") + 1);
+  ns = d->styles[h];
+  ns.cmask |= CM_ITALIC; ns.ocf.flags |= CF_ITALIC;
+  ns.pmask |= PM_ALIGN; ns.opf.align = AL_CENTER;
+  doc_set_style(d, h, &ns);
+  ok("style changes: italic now, the change kept", (d->styles[h].cf.flags & CF_ITALIC) && d->styles[h].x.crev && d->styles[h].x.prev);
+  n = rv_changes(d, ch, 8);
+  ok("style changes: listed", n == 1 && ch[0].kind == RVC_STYLE && ch[0].frev == h && !strcmp(rv_change_author(d, &ch[0]), "Ana"));
+  rv_change_text(d, &ch[0], t, sizeof t, NULL);
+  ok("style changes: its text", !strcmp(t, "Formatted style: Heading 1"));
+  /* a second change keeps the first's record (the style as it was before anyone changed it) */
+  ns = d->styles[h]; ns.cmask |= CM_SIZE; ns.ocf.size = 40;
+  doc_set_style(d, h, &ns);
+  ok("style changes: one record", rv_changes(d, ch, 8) == 1);
+  /* written and read back */
+  e = reload(d, "/tmp/quill_stylechg.docx");
+  {
+    int he = e ? doc_style(e, "Heading1") : -1;
+    ok("style changes: kept in the file", he > 0 && e->styles[he].x.crev && e->styles[he].x.prev && (e->styles[he].cf.flags & CF_ITALIC) && rv_changes(e, ch, 8) == 1);
+    ok("style changes: rejected after reading", he > 0 && rv_resolve_styles(e, he, 0) && !(e->styles[he].cf.flags & CF_ITALIC) && e->styles[he].pf.align != AL_CENTER &&
+       e->styles[he].cf.size != 40 && !e->styles[he].x.crev && rv_changes(e, ch, 8) == 0);
+  }
+  doc_free(e);
+  /* rejected: back as it was; Undo brings the change back */
+  d->rvtrack = 0;
+  ok("style changes: rejected", rv_resolve_styles(d, h, 0) && !(d->styles[h].cf.flags & CF_ITALIC) && d->styles[h].cf.size != 40 && d->styles[h].pf.align != AL_CENTER && !d->styles[h].x.crev);
+  { Pos c; doc_undo(d, &c); }
+  ok("style changes: undone", (d->styles[h].cf.flags & CF_ITALIC) && d->styles[h].x.crev);
+  /* accepted with the whole document (Accept All) */
+  {
+    Pos a, b;
+    a.para = 0; a.off = 0;
+    b.para = d->np - 1; b.off = d->p[d->np - 1]->len;
+    ok("style changes: Accept All", rv_resolve(d, a, b, 1, 0) && (d->styles[h].cf.flags & CF_ITALIC) && !d->styles[h].x.crev && !d->styles[h].x.prev && rv_changes(d, ch, 8) == 0);
+  }
+  /* not tracking: no record */
+  ns = d->styles[h]; ns.ocf.flags &= (u8)~CF_ITALIC;
+  doc_set_style(d, h, &ns);
+  ok("style changes: untracked", !d->styles[h].x.crev);
+  doc_free(d);
+  /* a foreign file's: the old w:rPr exactly as written */
+  d = docx_of("<w:p><w:r><w:t>x</w:t></w:r></w:p>",
+              "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style>"
+              "<w:style w:type=\"character\" w:styleId=\"Strong\"><w:name w:val=\"Strong\"/><w:rPr><w:b/>"
+              "<w:rPrChange w:id=\"7\" w:author=\"Bo\" w:date=\"2026-12-01T00:00:00Z\"><w:rPr><w:i/></w:rPr></w:rPrChange></w:rPr></w:style>");
+  h = d ? doc_style(d, "Strong") : -1;
+  ok("style changes: read from a file", h > 0 && d->styles[h].x.crev && rv_changes(d, ch, 8) == 1 && !strcmp(rv_change_author(d, &ch[0]), "Bo"));
+  ok("style changes: a character style rejected", h > 0 && rv_resolve_styles(d, -1, 0) && (d->styles[h].cf.flags & CF_ITALIC) && !(d->styles[h].cf.flags & CF_BOLD));
+  doc_free(d);
+}
+/* (parity 2026-12-30) Word 6.0/95 .doc files (tests/data/word6.doc, made by tests/mkword6.py and
+   checked in LibreOffice): text, Latin-1 and the euro, styles, run and paragraph formatting, fonts,
+   a table, page margins */
+extern const DocFormat fmt_doc;            /* core/docbin.c */
+static char *ptext(Doc *d, u32 pi)
+{
+  Pos a, b;
+  u32 n;
+  a.para = b.para = pi; a.off = 0; b.off = d->p[pi]->len;
+  return doc_text(d, a, b, &n);
+}
+static void word6(void)
+{
+  char err[120] = "", t[200];
+  unsigned lost = 0;
+  Doc *d = doc_load_file("tests/data/word6.doc", &lost, err, sizeof err);
+  int i, h;
+  u32 k;
+  if (!d) { printf("  (%s)\n", err); ok("word6: opened", 0); return; }
+  ok("word6: opened", d->np >= 8);
+  for (i = 0, k = 0; k < d->p[0]->len && i < 190; k++) t[i++] = (char)d->p[0]->t[k];
+  t[i] = 0;
+  ok("word6: the heading's text", !strcmp(t, "Heading one"));
+  h = d->p[0]->pf.style;
+  ok("word6: in its style", h > 0 && !strcmp(d->styles[h].name, "heading 1") && (d->styles[h].cf.flags & CF_BOLD) && d->styles[h].cf.size == 32);
+  {
+    Para *p = d->p[1];
+    char *u = ptext(d, 1);
+    ok("word6: Latin-1 and the euro", u && strstr(u, "caf\xc3\xa9 \xe2\x82\xac" "5."));
+    free(u);
+    ok("word6: bold", para_fmt_at(p, 7)->flags & CF_BOLD);
+    ok("word6: italic", (para_fmt_at(p, 12)->flags & CF_ITALIC) && !(para_fmt_at(p, 12)->flags & CF_BOLD));
+    ok("word6: underline", para_fmt_at(p, 19)->flags & CF_UNDERLINE);
+    ok("word6: a font", !strcmp(d->fonts[para_fmt_at(p, 25)->font], "Arial") && !strcmp(d->fonts[para_fmt_at(p, 2)->font], "Times New Roman"));
+    ok("word6: Normal's size", para_fmt_at(p, 2)->size == 24);
+  }
+  ok("word6: centred", d->p[2]->pf.align == AL_CENTER);
+  ok("word6: indented, space before", d->p[3]->pf.left == 1440 && d->p[3]->pf.before == 240);
+  ok("word6: a table of two rows", d->p[4]->pf.cell.table && d->p[4]->pf.cell.table == d->p[7]->pf.cell.table && d->p[5]->pf.cell.col == 1 && d->p[6]->pf.cell.row == 1);
+  {
+    Para *p = d->p[d->np - 1];
+    char *u = ptext(d, d->np - 1);
+    ok("word6: after the table", u && !strcmp(u, "After the table big.") && para_fmt_at(p, 17)->size == 40 && p->pf.after == 120);
+    free(u);
+  }
+  ok("word6: page", d->page.width == 12240 && d->page.height == 15840 && d->page.left == 1080 && d->page.top == 1440);
+  doc_free(d);
+  {
+    /* damaged copies (a few bytes changed past the header, 300 times): read or refused, never past the end */
+    size_t n;
+    u8 *b = file_read("tests/data/word6.doc", &n), *m = b ? (u8 *)malloc(n) : NULL;
+    u32 seed = 12345;
+    int it, j;
+    for (it = 0; m && n > 1024 && it < 300; it++) {
+      memcpy(m, b, n);
+      for (j = 0; j < 1 + it % 6; j++) { seed = seed * 1103515245u + 12345u; m[512 + (seed >> 8) % (n - 512)] = (u8)(seed >> 3); }
+      d = fmt_doc.load(m, n, &lost, err, sizeof err);
+      doc_free(d);
+    }
+    ok("word6: damaged copies", m != NULL);
+    free(m); free(b);
+  }
+}
+/* (parity 2026-12-30) in-line pictures in Word 97-2003 files: tests/data/lo-pictures.doc is
+   LibreOffice's .doc of tests/data/pictures.docx (tools/lo_doc.sh) */
+/* (parity 2026-12-30) .doc comments' dates (ATRDPost10; tests/data/doc-dates.doc made by tests/mkdocdates.py) */
+static void doc_comment_dates(void)
+{
+  unsigned lost = 0;
+  char err[200];
+  Doc *d = doc_load_file("tests/data/doc-dates.doc", &lost, err, sizeof err);
+  ok("doc-dates.doc read", d != NULL && d->ncomments == 2);
+  if (!d) return;
+  ok(".doc comments' dates", d->ncomments == 2 && !strcmp(d->comments[0].date, "2026-03-04T10:30:00Z") && !strcmp(d->comments[1].date, "2025-11-20T08:05:00Z")
+     && !strcmp(d->comments[0].author, "Ann Brown"));
+  doc_free(d);
+  d = doc_load_file("tests/data/doc-marks.doc", &lost, err, sizeof err);
+  ok(".doc comments without dates", d && d->ncomments == 2 && !d->comments[0].date[0]);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) .doc pictures' cropping and lines (tests/data/lo-crop.doc: LibreOffice's .doc of
+   pictures.docx with its first picture cropped and outlined in red, its second floating, cropped and outlined in blue) */
+static void doc_picture_crop(void)
+{
+  unsigned lost = 0;
+  char err[200];
+  Doc *d = doc_load_file("tests/data/lo-crop.doc", &lost, err, sizeof err);
+  const Image *a = d && d->nimages >= 2 ? &d->images[0] : NULL, *b = a ? &d->images[1] : NULL;
+  ok("lo-crop.doc read", a != NULL);
+  ok(".doc in-line picture cropped (PICF)", a && labs((long)a->crop[0] - 10000) < 200 && labs((long)a->crop[1] - 20000) < 200 && labs((long)a->crop[2] - 5000) < 200 && a->crop[3] == 0);
+  ok(".doc in-line picture's line (FOPT)", a && a->lstyle == PB_SINGLE && a->lwidth == 12 && a->lcolor == 0xFF0000);
+  ok(".doc floating picture cropped and outlined (FOPT)", b && b->wrap == WRAP_SQUARE && labs((long)b->crop[3] - 25000) < 200 && b->crop[0] == 0
+     && b->lstyle == PB_SINGLE && b->lwidth == 8 && b->lcolor == 0x0000FF);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) .doc drawn shapes and text boxes (tests/data/doc-shapes.doc: LibreOffice's .doc of
+   tests/mkdocshapes.c's document, its ellipse and diamond given Word's shape types by tests/mkdocshapes.py) */
+static void doc_drawn_shapes(void)
+{
+  unsigned lost = 0;
+  char err[200];
+  Doc *d = doc_load_file("tests/data/doc-shapes.doc", &lost, err, sizeof err);
+  int i, rect = 0, ell = 0, line = 0, dia = 0, box = 0, ff = 0;
+  ok("doc-shapes.doc read", d != NULL);
+  if (!d) return;
+  for (i = 0; i < d->nimages; i++) {
+    const Image *im = &d->images[i];
+    if (im->kind == OBJ_SHAPE && im->shape == SH_RECT && im->fill == 0xFF8000 && im->lcolor == 0x008000 && im->lwidth == 16 && im->cx == 2000 && im->cy == 1000
+        && im->wrap == WRAP_FRONT && im->x == 0 && im->y == 400) rect++;
+    if (im->kind == OBJ_SHAPE && im->shape == SH_ELLIPSE && im->cx == 1500 && im->x == 3000) ell++;
+    if (im->kind == OBJ_SHAPE && im->shape == SH_LINE && im->cx == 2000 && im->cy == 500) line++;
+    if (im->kind == OBJ_SHAPE && im->shape == SH_DIAMOND && im->cx == 1200) dia++;
+    if (im->kind == OBJ_TEXTBOX && im->text && im->text->np == 1 && im->text->p[0]->len == 15 && !memcmp(im->text->p[0]->t, "Text in the box", 15)) box++;
+    if (im->kind == OBJ_SHAPE && im->shape == SH_FREEFORM && im->ff && im->ff->np == 1 && im->ff->p[0].n == 4 && im->ff->p[0].closed && im->fill == 0x00C000) {
+      i32 u, v;
+      ff_point(im->ff, im->cx, im->cy, 0, 1, &u, &v);
+      if (labs((long)u - 750) < 20 && v == 0) ff++;
+    }
+  }
+  ok(".doc rectangle: fill, line, size, place", rect == 1);
+  ok(".doc ellipse, line and diamond", ell == 1 && line == 1 && dia == 1);
+  ok(".doc text box and its text", box == 1);
+  ok(".doc freeform (pVertices, pSegmentInfo)", ff == 1);
+  ok(".doc shapes: nothing reported lost", !(lost & LOST_PICTURES));
+  doc_free(d);
+}
+/* (parity 2026-12-30) w:nums on one abstract numbering are one list; w:lvlOverride starts a list of its own */
+static void num_overrides(void)
+{
+  static const char *num =
+    "<?xml version=\"1.0\"?><w:numbering xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+    "<w:abstractNum w:abstractNumId=\"0\"><w:lvl w:ilvl=\"0\"><w:start w:val=\"1\"/><w:numFmt w:val=\"decimal\"/><w:lvlText w:val=\"%1.\"/></w:lvl>"
+    "<w:lvl w:ilvl=\"1\"><w:start w:val=\"1\"/><w:numFmt w:val=\"lowerLetter\"/><w:lvlText w:val=\"%2)\"/></w:lvl></w:abstractNum>"
+    "<w:num w:numId=\"1\"><w:abstractNumId w:val=\"0\"/></w:num>"
+    "<w:num w:numId=\"2\"><w:abstractNumId w:val=\"0\"/></w:num>"
+    "<w:num w:numId=\"3\"><w:abstractNumId w:val=\"0\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"5\"/></w:lvlOverride></w:num>"
+    "<w:num w:numId=\"4\"><w:abstractNumId w:val=\"0\"/><w:lvlOverride w:ilvl=\"1\"><w:lvl w:ilvl=\"1\"><w:start w:val=\"3\"/><w:numFmt w:val=\"upperRoman\"/><w:lvlText w:val=\"%2.\"/></w:lvl></w:lvlOverride></w:num>"
+    "</w:numbering>";
+  const char *body =
+    "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>"
+    "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"1\"/></w:numPr></w:pPr><w:r><w:t>A</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"2\"/></w:numPr></w:pPr><w:r><w:t>B</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"3\"/></w:numPr></w:pPr><w:r><w:t>C</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"4\"/></w:numPr></w:pPr><w:r><w:t>D</w:t></w:r></w:p>"
+    "</w:body></w:document>";
+  ZipWriter z;
+  Doc *d = NULL, *e;
+  char err[100];
+  unsigned lost;
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", body, strlen(body));
+  zip_add(&z, "word/numbering.xml", num, strlen(num));
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z);
+  ok("numbering overrides read", d && d->np >= 4 && d->p[0]->pf.list && d->p[2]->pf.list && d->p[3]->pf.list);
+  if (!d || d->np < 4) { doc_free(d); return; }
+  ok("two w:nums on one abstract numbering: one list", d->p[0]->pf.list == d->p[1]->pf.list);
+  ok("w:startOverride: a list of its own, starting at 5", d->p[2]->pf.list != d->p[0]->pf.list && d->lists[d->p[2]->pf.list - 1].lvl[0].start == 5
+     && d->lists[d->p[0]->pf.list - 1].lvl[0].start == 1);
+  ok("w:lvlOverride's w:lvl: the level replaced", d->p[3]->pf.list != d->p[0]->pf.list && d->lists[d->p[3]->pf.list - 1].lvl[1].start == 3
+     && d->lists[d->p[3]->pf.list - 1].lvl[1].fmt == NF_UPPER_ROMAN && d->lists[d->p[3]->pf.list - 1].lvl[0].fmt == NF_DECIMAL);
+  e = reload(d, "/tmp/quill_numover.docx");
+  ok("numbering overrides saved and read back", e && e->np >= 4 && e->p[0]->pf.list == e->p[1]->pf.list && e->p[2]->pf.list != e->p[0]->pf.list
+     && e->lists[e->p[2]->pf.list - 1].lvl[0].start == 5);
+  doc_free(e);
+  doc_free(d);
+}
+/* (parity 2026-12-30) .doc list overrides (LFOLVL) and LFOs sharing a list (tests/data/doc-lfo.doc, made by
+   tests/mkdoclfo.py; LibreOffice shows it 1. 2. 5. 5. too) */
+static void doc_lfolvl(void)
+{
+  unsigned lost = 0;
+  char err[200];
+  Doc *d = doc_load_file("tests/data/doc-lfo.doc", &lost, err, sizeof err);
+  ok("doc-lfo.doc read", d && d->np >= 4 && d->p[0]->pf.list && d->p[2]->pf.list);
+  if (!d || d->np < 4 || !d->p[0]->pf.list || !d->p[2]->pf.list) { doc_free(d); return; }
+  ok(".doc LFOs of one list numbered as one", d->p[0]->pf.list == d->p[1]->pf.list);
+  ok(".doc LFOLVL: a list of its own starting at 5", d->p[2]->pf.list != d->p[0]->pf.list && d->lists[d->p[2]->pf.list - 1].lvl[0].start == 5
+     && d->lists[d->p[0]->pf.list - 1].lvl[0].start == 1);
+  doc_free(d);
+}
+static void doc_pictures(void)
+{
+  unsigned lost = 0, lost2 = 0;
+  char err[200];
+  Doc *d = doc_load_file("tests/data/lo-pictures.doc", &lost, err, sizeof err);
+  Doc *x = doc_load_file("tests/data/pictures.docx", &lost2, err, sizeof err);
+  int i, j, n = 0, same = 0;
+  ok("pictures.doc read", d != NULL && x != NULL);
+  if (!d || !x) { if (d) doc_free(d); if (x) doc_free(x); return; }
+  for (i = 0; i < d->nimages; i++) {
+    const Image *im = &d->images[i];
+    if (im->kind != OBJ_PICTURE || !im->data) continue;
+    n++;
+    for (j = 0; j < x->nimages; j++)
+      if (x->images[j].pw == im->pw && x->images[j].ph == im->ph && im->cx > 0 && labs((long)(x->images[j].cx - im->cx)) < 30) { same++; break; }
+  }
+  ok("pictures.doc: its in-line pictures, the sizes the .docx has", n >= 2 && same == n);
+  {
+    /* each picture's reference is in the text */
+    u32 p, k, refs = 0;
+    for (p = 0; p < d->np; p++) for (k = 0; k + 4 <= d->p[p]->len; k++) if (IS_PIC(d->p[p]->t + k)) refs++;
+    ok("pictures.doc: the references in the text (the header's picture is in the header)", refs == 2 && n >= 3);
+  }
+  doc_free(d); doc_free(x);
+  {
+    /* a floating picture (tests/data/lo-float.doc: pictures.docx with its JPEG made a square-wrapped
+       float 1 inch across and half an inch down, saved by Quill, made a .doc by LibreOffice): the
+       PlcfSpaMom's FSPA, the drawing's pib, the BStore's blip in the WordDocument stream */
+    Doc *f = doc_load_file("tests/data/lo-float.doc", &lost, err, sizeof err);
+    const Image *im = f && f->nimages > 1 ? &f->images[1] : NULL;
+    ok("a floating picture in a .doc", im && im->data && im->type == IMG_JPEG && im->pw == 400 && im->ph == 300 && im->wrap == WRAP_SQUARE
+       && im->x == 1440 && im->y == 720 && im->hrel == POS_COLUMN && im->vrel == POS_PARA && labs((long)im->cx - 1134) < 10 && !(lost & LOST_PICTURES));
+    if (f) doc_free(f);
+  }
+  {
+    /* damaged copies: changed bytes in the pictures read safely */
+    int pass;
+    static const char *const files[6] = { "tests/data/lo-pictures.doc", "tests/data/lo-float.doc", "tests/data/lo-crop.doc", "tests/data/doc-dates.doc", "tests/data/doc-shapes.doc", "tests/data/doc-lfo.doc" };
+    for (pass = 0; pass < 6; pass++) {
+    size_t len;
+    u8 *b = file_read(files[pass], &len), *m = b ? (u8 *)malloc(len) : NULL;
+    unsigned seed = 12345;
+    int t, alive = 0;
+    for (t = 0; m && t < 150; t++) {
+      Doc *e;
+      int q;
+      memcpy(m, b, len);
+      for (q = 0; q < 12; q++) { seed = seed * 1103515245u + 12345u; m[(seed >> 8) % len] = (u8)(seed >> 3); }
+      if ((e = docx_load(m, len, &lost, err, sizeof err))) { doc_free(e); alive++; }
+    }
+    ok("pictures.doc: 150 damaged copies read safely", m != NULL && alive >= 0);
+    free(m); free(b);
+    }
+  }
+}
+/* (parity 2026-12-30) a table in a header: read as a table, laid out in its cells (each cell's box with
+   its first paragraph), drawn in the PDF, written back */
+static void header_tables(void)
+{
+  static const char W[] = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+  static const char cell[] = "<w:tc><w:tcPr><w:tcW w:w=\"%d\" w:type=\"dxa\"/><w:tcBorders><w:top w:val=\"single\" w:sz=\"8\" w:color=\"FF0000\"/><w:bottom w:val=\"single\" w:sz=\"8\" w:color=\"FF0000\"/></w:tcBorders>%s</w:tcPr><w:p><w:r><w:t>%s</w:t></w:r></w:p>%s</w:tc>";
+  Buf h, b;
+  ZipWriter z;
+  Doc *d = NULL, *e = NULL;
+  char err[100], c1[600], c2[600];
+  unsigned lost = 0;
+  buf_init(&h); buf_init(&b);
+  snprintf(c1, sizeof c1, cell, 3000, "", "Example Ltd", "<w:p><w:r><w:t>Second line</w:t></w:r></w:p>");
+  snprintf(c2, sizeof c2, cell, 6360, "<w:shd w:val=\"clear\" w:fill=\"DDEEFF\"/><w:vAlign w:val=\"bottom\"/>", "Report", "");
+  buf_printf(&h, "<?xml version=\"1.0\"?><w:hdr %s><w:tbl><w:tblPr><w:tblW w:w=\"9360\" w:type=\"dxa\"/></w:tblPr><w:tblGrid><w:gridCol w:w=\"3000\"/><w:gridCol w:w=\"6360\"/></w:tblGrid>"
+                 "<w:tr>%s%s</w:tr></w:tbl><w:p><w:r><w:t>under</w:t></w:r></w:p></w:hdr>", W, c1, c2);
+  buf_printf(&b, "<?xml version=\"1.0\"?><w:document %s><w:body><w:p><w:r><w:t>Body</w:t></w:r></w:p><w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdH\"/>"
+                 "<w:pgSz w:w=\"12240\" w:h=\"15840\"/><w:pgMar w:top=\"1440\" w:right=\"1440\" w:bottom=\"1440\" w:left=\"1440\" w:header=\"720\" w:footer=\"720\" w:gutter=\"0\"/></w:sectPr></w:body></w:document>", W);
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", b.data, b.len);
+  zip_add(&z, "word/header1.xml", h.data, h.len);
+  {
+    static const char rels[] = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+      "<Relationship Id=\"rIdH\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/></Relationships>";
+    zip_add(&z, "word/_rels/document.xml.rels", rels, strlen(rels));
+  }
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&h); buf_free(&b);
+  {
+    Story *st = d ? &d->hdr[HF_DEFAULT] : NULL;
+    ok("a header's table read as a table", st && st->np == 4 && st->p[0]->pf.cell.table && st->p[1]->pf.cell.col == 0 && st->p[2]->pf.cell.col == 1
+       && !st->p[3]->pf.cell.table && !(lost & LOST_TABLES) && st->p[2]->pf.cell.shade == 0xDDEEFF);
+  }
+  if (d) {
+    Layout *L = lay_new(d, &fs);
+    Furn f;
+    if (L && lay_update(L) && lay_furniture(L, 0, 0, &f)) {
+      i32 h0 = 0;
+      u32 l;
+      for (l = 0; l < f.f[0].pl.nlines; l++) h0 += f.f[0].pl.lines[l].height;
+      ok("header table: four paragraphs, the cells' boxes with their first", f.n == 4 && f.f[0].cell && !f.f[1].cell && f.f[2].cell && !f.f[3].cell);
+      ok("header table: the second cell's text at its left edge", f.n == 4 && f.f[2].pl.nlines && f.f[0].cell && f.f[2].pl.lines[0].left >= f.f[0].cell->x - 1440 + 3000 && f.f[0].pl.lines[0].left < 3000);
+      ok("header table: the first cell's second line under its first, the second cell beside them", f.n == 4 && f.f[1].y >= f.f[0].y + h0 && f.f[2].y > f.f[0].y);
+      ok("header table: bottom aligned, its box as tall as the row", f.n == 4 && f.f[2].cell && f.f[0].cell && f.f[2].cell->h == f.f[0].cell->h
+         && f.f[2].y + f.f[2].cell->y == f.f[0].y + f.f[0].cell->y && f.f[2].cell->shade == 0xDDEEFF && f.f[2].cell->x == f.f[0].cell->x + 3000);
+      ok("header table: the paragraph after it below the table", f.n == 4 && f.f[0].cell && f.f[3].y >= f.f[0].y + f.f[0].cell->y + f.f[0].cell->h);
+      lay_furniture_free(&f);
+    } else ok("header table laid out", 0);
+    if (L) {
+      size_t pn = 0;
+      u8 *pdf = pdf_export(L, &pn);
+      u8 *buf = (u8 *)malloc(1 << 20);
+      size_t q;
+      int fill = 0;
+      for (q = 0; pdf && buf && q + 20 < pn; q++)
+        if (!memcmp(pdf + q, "stream\n", 7) && q >= 3 && pdf[q - 1] != 'd') {
+          long m = zinflate(pdf + q + 9, pn - q - 9, buf, 1 << 20);
+          if (m > 0) fill += count_in(buf, (size_t)m, "0.866 0.933 1.000 rg");
+        }
+      ok("header table: its fill in the PDF", fill >= 1);
+      free(buf);
+      free(pdf);
+    }
+    lay_free(L);
+    e = docx_again(d, &lost);
+    ok("header table written back", e && e->hdr[HF_DEFAULT].np == 4 && e->hdr[HF_DEFAULT].p[2]->pf.cell.col == 1 && e->hdr[HF_DEFAULT].p[0]->pf.cell.table
+       && !strcmp(e->hdr[HF_DEFAULT].p[3]->t, "under") && e->hdr[HF_DEFAULT].p[2]->pf.cell.shade == 0xDDEEFF);
+  }
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) Restrict Editing's ranges in headers and between a table's rows and cells */
+static Doc *hdr_docx(const char *hdr, const char *body, u8 **saved, size_t *slen)
+{
+  static const char W[] = "xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"";
+  static const char rels[] = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+      "<Relationship Id=\"rIdH\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/></Relationships>";
+  Buf h, b;
+  ZipWriter z;
+  Doc *d = NULL;
+  char err[100];
+  unsigned lost;
+  buf_init(&h); buf_init(&b);
+  buf_printf(&h, "<?xml version=\"1.0\"?><w:hdr %s>%s</w:hdr>", W, hdr);
+  buf_printf(&b, "<?xml version=\"1.0\"?><w:document %s><w:body>%s<w:sectPr><w:headerReference w:type=\"default\" r:id=\"rIdH\"/></w:sectPr></w:body></w:document>", W, body);
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", b.data, b.len);
+  zip_add(&z, "word/header1.xml", h.data, h.len);
+  zip_add(&z, "word/_rels/document.xml.rels", rels, strlen(rels));
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&h); buf_free(&b);
+  if (d && saved) *saved = docx_save(d, slen);
+  return d;
+}
+static char *zip_text(const u8 *data, size_t n, const char *name)
+{
+  ZipReader r;
+  char *t = NULL;
+  if (data && zip_open(&r, data, n)) {
+    int k = zip_find(&r, name);
+    size_t sl = 0;
+    char *raw = k >= 0 ? (char *)zip_read(&r, k, &sl) : NULL;
+    if (raw && (t = (char *)malloc(sl + 1))) { memcpy(t, raw, sl); t[sl] = 0; }
+    free(raw);
+    zip_close(&r);
+  }
+  return t;
+}
+static void perm_ranges(void)
+{
+  static const char hdr[] = "<w:p><w:r><w:t>locked</w:t></w:r></w:p><w:permStart w:id=\"7\" w:edGrp=\"everyone\"/><w:p><w:r><w:t>free</w:t></w:r></w:p><w:permEnd w:id=\"7\"/>";
+  static const char body[] = "<w:tbl><w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>"
+    "<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr>"
+    "<w:permStart w:id=\"3\" w:ed=\"someone\" w:colFirst=\"0\" w:colLast=\"1\"/>"
+    "<w:tr><w:tc><w:p><w:r><w:t>c</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>d</w:t></w:r></w:p></w:tc></w:tr>"
+    "<w:permEnd w:id=\"3\"/></w:tbl><w:p><w:r><w:t>after</w:t></w:r></w:p>";
+  u8 *sv = NULL;
+  size_t sn = 0;
+  Doc *d = hdr_docx(hdr, body, &sv, &sn), *e = NULL;
+  Story *st = d ? &d->hdr[HF_DEFAULT] : NULL;
+  char *hx = zip_text(sv, sn, "word/header1.xml"), perr[100];
+  unsigned lost;
+  ok("permission ranges: in a header, read", st && st->np == 2 && !st->p[0]->r[0].f.perm && st->p[1]->r[0].f.perm);
+  ok("permission ranges: a table's rows, read", d && d->np >= 5 && !d->p[0]->r[0].f.perm && !d->p[1]->r[0].f.perm && d->p[2]->r[0].f.perm && d->p[3]->r[0].f.perm && !d->p[4]->r[0].f.perm);
+  ok("permission ranges: a header's written", hx && strstr(hx, "<w:permStart") && strstr(hx, "w:edGrp=\"everyone\"") && strstr(hx, "<w:permEnd"));
+  e = sv ? docx_load(sv, sn, &lost, perr, sizeof perr) : NULL;
+  ok("permission ranges: back again", e && e->hdr[HF_DEFAULT].np == 2 && e->hdr[HF_DEFAULT].p[1]->r[0].f.perm && !e->hdr[HF_DEFAULT].p[0]->r[0].f.perm
+     && e->np >= 5 && e->p[2]->r[0].f.perm && e->p[3]->r[0].f.perm && !e->p[1]->r[0].f.perm);
+  free(hx); free(sv);
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
+static Doc *body_docx(const char *body);
+/* (parity 2026-12-30) paragraph marks inserted and deleted while tracking */
+static void mark_revisions(void)
+{
+  static const char body[] =
+    "<w:p><w:pPr><w:rPr><w:del w:id=\"1\" w:author=\"Ann\" w:date=\"2026-12-01T10:00:00Z\"/><w:b/></w:rPr></w:pPr><w:r><w:t>one</w:t></w:r></w:p>"
+    "<w:p><w:r><w:t>two</w:t></w:r></w:p>"
+    "<w:p><w:pPr><w:rPr><w:ins w:id=\"2\" w:author=\"Bob\" w:date=\"2026-12-02T10:00:00Z\"/></w:rPr></w:pPr><w:r><w:t>three</w:t></w:r></w:p>"
+    "<w:p><w:r><w:t>four</w:t></w:r></w:p>";
+  Doc *d = body_docx(body), *e, *g;
+  unsigned lost;
+  Pos a, b;
+  RvChange ch[8];
+  int n;
+  ok("mark revisions read", d && d->np == 4 && d->p[0]->pf.mrev == REV_DEL && d->p[2]->pf.mrev == REV_INS && !d->p[1]->pf.mrev
+     && !strcmp(d->revs[d->p[0]->pf.mrid].author, "Ann") && !strcmp(d->revs[d->p[2]->pf.mrid].author, "Bob"));
+  n = d ? rv_changes(d, ch, 8) : 0;
+  ok("mark revisions listed", n == 2 && ch[0].kind == RVC_DEL && ch[0].a.para == 0 && ch[0].a.off == 3 && ch[1].kind == RVC_INS && ch[1].a.para == 2);
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("mark revisions written back", e && e->np == 4 && e->p[0]->pf.mrev == REV_DEL && e->p[2]->pf.mrev == REV_INS && !strcmp(e->revs[e->p[2]->pf.mrid].author, "Bob"));
+  g = e ? docx_again(e, &lost) : NULL;
+  a.para = 0; a.off = 0; b.para = 3; b.off = 4;
+  ok("accepting: the deleted mark joins, the inserted one stays", d && doc_resolve(d, a, b, 1) && d->np == 3 && d->p[0]->len == 6 && !memcmp(d->p[0]->t, "onetwo", 6)
+     && !d->p[0]->pf.mrev && !d->p[1]->pf.mrev);
+  ok("accepting: one undo step", d && doc_undo(d, &a) && d->np == 4 && d->p[0]->pf.mrev == REV_DEL);
+  b.para = 3; b.off = 4; a.para = 0; a.off = 0;
+  ok("rejecting: the inserted mark joins, the deleted one stays", e && doc_resolve(e, a, b, 0) && e->np == 3 && !memcmp(e->p[2]->t, "threefour", 9) && !e->p[0]->pf.mrev);
+  {
+    Pos c;
+    c.para = 1; c.off = 1;
+    ok("the next change finds a mark", g && doc_next_change(g, c, 1, &a, &b) && a.para == 2 && a.off == 5 && b.off == 5);
+    ok("the change at the caret: its mark", g && doc_resolve(g, a, b, 1) && g->np == 4 && !g->p[2]->pf.mrev && g->p[0]->pf.mrev == REV_DEL);
+  }
+  {
+    /* Enter typed while tracking: the mark is an insertion */
+    Doc *t = doc_new();
+    Pos at;
+    CharFmt f;
+    at.para = 0; at.off = 0;
+    doc_insert(t, &at, "ab", 2, NULL);
+    f = t->p[0]->r[0].f; f.rev = REV_INS; f.rid = (u16)doc_add_rev(t, "Cy", "2026-12-30T00:00:00Z");
+    at.off = 1;
+    ok("Enter while tracking: an inserted mark", doc_insert(t, &at, "\n", 1, &f) && t->np == 2 && t->p[0]->pf.mrev == REV_INS && !t->p[1]->pf.mrev);
+    doc_free(t);
+  }
+  if (g) doc_free(g);
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) settings Quill doesn't model kept, in the schema's order among its own */
+static void settings_kept(void)
+{
+  static const char doc[] = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>";
+  static const char set[] = "<?xml version=\"1.0\"?><w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">"
+    "<w:zoom w:percent=\"120\"/><w:proofState w:spelling=\"clean\" w:grammar=\"clean\"/><w:defaultTabStop w:val=\"720\"/><w:autoHyphenation/>"
+    "<w:evenAndOddHeaders/><w:drawingGridHorizontalSpacing w:val=\"110\"/><w:characterSpacingControl w:val=\"doNotCompress\"/>"
+    "<w:docVars><w:docVar w:name=\"Client\" w:val=\"Example Ltd\"/></w:docVars><w:rsids><w:rsidRoot w:val=\"00A1B2C3\"/><w:rsid w:val=\"00A1B2C3\"/></w:rsids><w:attachedSchema w:val=\"x\"/>"
+    "<w:themeFontLang w:val=\"en-GB\"/><w:shapeDefaults><o:shapedefaults xmlns:o=\"urn:schemas-microsoft-com:office:office\" v:ext=\"edit\" spidmax=\"1027\"/></w:shapeDefaults>"
+    "<w:decimalSymbol w:val=\",\"/><w:listSeparator w:val=\";\"/><w:docVars><x15:odd xmlns:y=\"urn:y\"/></w:docVars></w:settings>";
+  ZipWriter z;
+  Doc *d = NULL;
+  char err[100];
+  unsigned lost;
+  size_t n = 0;
+  u8 *data;
+  ZipReader r;
+  char *st = NULL;
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", doc, strlen(doc));
+  zip_add(&z, "word/settings.xml", set, strlen(set));
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z);
+  ok("settings kept: one using a prefix that isn't declared left out", d && d->setkept && strstr(d->setkept, "spidmax") && !strstr(d->setkept, "x15:odd"));
+  {
+    static const char a[] = "<w:a o:b=\"c:d\"><v:x/></w:a>", b[] = "<w:a><w15:x/></w:a>", c[] = "<w:a xmlns:q=\"u\"><q:x/></w:a>";
+    ok("settings kept: the prefixes it uses", setkeep_prefixes_ok(a, strlen(a)) && !setkeep_prefixes_ok(b, strlen(b)) && setkeep_prefixes_ok(c, strlen(c)));
+  }
+  ok("settings kept: read", d && d->setkept && strstr(d->setkept, "<w:proofState") && strstr(d->setkept, "Example Ltd") && !strstr(d->setkept, "evenAndOdd")
+     && !strstr(d->setkept, "defaultTabStop") && d->evenodd && d->hyphenate);
+  data = d ? docx_save(d, &n) : NULL;
+  if (data && zip_open(&r, data, n)) {
+    int k = zip_find(&r, "word/settings.xml");
+    size_t sl = 0;
+    char *raw = k >= 0 ? (char *)zip_read(&r, k, &sl) : NULL;
+    if (raw && (st = (char *)malloc(sl + 1))) { memcpy(st, raw, sl); st[sl] = 0; }
+    free(raw);
+    zip_close(&r);
+  }
+  {
+    /* every top-level element in CT_Settings's order */
+    int good = st != NULL, last = -1, seen = 0;
+    const char *p = st ? strstr(st, "<w:settings") : NULL;
+    if (p) p = strchr(p, '>');
+    while (good && p && (p = strstr(p + 1, "<w:"))) {
+      char nm[48];
+      int o, k = 0;
+      const char *q = p + 3;
+      while (*q && *q != ' ' && *q != '/' && *q != '>' && k < 47) nm[k++] = *q++;
+      nm[k] = 0;
+      o = setkeep_order(nm);
+      if (o >= 0) { if (o < last) good = 0; last = o; seen++; }
+      /* past this element: to its end (self-closing, or its closing tag) */
+      {
+        const char *e = strchr(p, '>');
+        if (e && e[-1] != '/') { char close[60]; snprintf(close, sizeof close, "</w:%s>", nm); e = strstr(p, close); if (e) e += strlen(close) - 1; }
+        p = e;
+      }
+    }
+    ok("settings kept: written in the schema's order", good && seen >= 10);
+  }
+  ok("settings kept: all of them", st && strstr(st, "<w:zoom w:percent=\"120\"/>") && strstr(st, "<w:proofState") && strstr(st, "<w:docVar w:name=\"Client\" w:val=\"Example Ltd\"/>")
+     && strstr(st, "<w:rsidRoot") && strstr(st, "<w:themeFontLang w:val=\"en-GB\"/>") && strstr(st, "<w:listSeparator w:val=\";\"/>")
+     && strstr(st, "<w:drawingGridHorizontalSpacing") && strstr(st, "<w:evenAndOddHeaders/>") && strstr(st, "<w:characterSpacingControl"));
+  ok("settings kept: the prefixes declared", st && strstr(st, "<o:shapedefaults") && strstr(st, "xmlns:o=") && strstr(st, "xmlns:v="));
+  free(st); free(data);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) styles.xml's latent styles kept through a save */
+static void latent_styles(void)
+{
+  static const char lat[] = "<w:latentStyles w:defLockedState=\"0\" w:defUIPriority=\"99\" w:defSemiHidden=\"0\" w:defUnhideWhenUsed=\"0\" w:defQFormat=\"0\" w:count=\"376\">"
+                            "<w:lsdException w:name=\"Normal\" w:uiPriority=\"0\" w:qFormat=\"1\"/><w:lsdException w:name=\"heading 1\" w:uiPriority=\"9\" w:qFormat=\"1\"/></w:latentStyles>";
+  ZipWriter z;
+  Buf st;
+  Doc *d = NULL, *e;
+  char err[100];
+  unsigned lost;
+  static const char doc[] = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>x</w:t></w:r></w:p></w:body></w:document>";
+  buf_init(&st);
+  buf_adds(&st, "<?xml version=\"1.0\"?><w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:docDefaults/>");
+  buf_adds(&st, lat);
+  buf_adds(&st, "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/></w:style></w:styles>");
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", doc, strlen(doc));
+  zip_add(&z, "word/styles.xml", st.data, st.len);
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&st);
+  ok("latent styles read", d && d->latent && !strcmp(d->latent, lat));
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("latent styles written back", e && e->latent && !strcmp(e->latent, lat));
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) fonts embedded in a .docx: read (the obfuscation undone), written back, installed */
+static void embedded_fonts(void)
+{
+  static const char guid[] = "{0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9}";
+  u8 key[16], *ttf, *ob;
+  size_t tl = 0;
+  FILE *fp = fopen("fonts/Carlito-Regular.ttf", "rb");
+  ZipWriter z;
+  Buf doc, rels, ft, ct;
+  Doc *d = NULL, *e = NULL;
+  char err[100];
+  unsigned lost = 0;
+  ok("embfont: the key", embfont_key(guid, key) && key[0] == 0xF9 && key[1] == 0xE8 && key[15] == 0x0A && !embfont_key("{nonsense}", key));
+  embfont_key(guid, key);
+  if (!fp) { ok("embfont: test font", 0); return; }
+  fseek(fp, 0, SEEK_END); tl = (size_t)ftell(fp); fseek(fp, 0, SEEK_SET);
+  ttf = (u8 *)malloc(tl); ob = (u8 *)malloc(tl);
+  if (!ttf || !ob || fread(ttf, 1, tl, fp) != tl) { fclose(fp); free(ttf); free(ob); ok("embfont: test font", 0); return; }
+  fclose(fp);
+  memcpy(ob, ttf, tl);
+  embfont_xor(ob, tl, key);
+  ok("embfont: obfuscated", memcmp(ob, ttf, 32) && !memcmp(ob + 32, ttf + 32, tl - 32));
+  buf_init(&doc); buf_init(&rels); buf_init(&ft); buf_init(&ct);
+  buf_adds(&doc, "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:rPr><w:rFonts w:ascii=\"Embedded Test Sans\" w:hAnsi=\"Embedded Test Sans\"/></w:rPr>"
+                 "<w:t>Embedded</w:t></w:r></w:p></w:body></w:document>");
+  buf_adds(&rels, "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+                  "<Relationship Id=\"rId9\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable\" Target=\"fontTable.xml\"/></Relationships>");
+  buf_printf(&ft, "<?xml version=\"1.0\"?><w:fonts xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">"
+                  "<w:font w:name=\"Calibri\"><w:panose1 w:val=\"020F0502020204030204\"/></w:font>"
+                  "<w:font w:name=\"Embedded Test Sans\"><w:embedRegular r:id=\"rId1\" w:fontKey=\"%s\"/><w:embedBold r:id=\"rId7\" w:fontKey=\"%s\"/></w:font></w:fonts>", guid, guid);
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", doc.data, doc.len);
+  zip_add(&z, "word/_rels/document.xml.rels", rels.data, rels.len);
+  zip_add(&z, "word/fontTable.xml", ft.data, ft.len);
+  buf_adds(&ct, "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">"
+          "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/font\" Target=\"fonts/font1.odttf\"/></Relationships>");
+  zip_add(&z, "word/_rels/fontTable.xml.rels", ct.data, ct.len);
+  zip_add(&z, "word/fonts/font1.odttf", ob, tl);
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z);
+  ok("embfont: read, the obfuscation undone", d && d->nefonts == 1 && !strcmp(d->efonts[0].family, "Embedded Test Sans") && !d->efonts[0].bold
+     && d->efonts[0].len == tl && !memcmp(d->efonts[0].data, ttf, tl));
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("embfont: written back and read again", e && e->nefonts == 1 && e->efonts[0].len == tl && !memcmp(e->efonts[0].data, ttf, tl));
+  {
+    size_t n = 0;
+    u8 *data = d ? docx_save(d, &n) : NULL;
+    ZipReader r;
+    if (data && zip_open(&r, data, n)) {
+      int k = zip_find(&r, "word/settings.xml"), f = zip_find(&r, "word/fonts/font1.odttf");
+      size_t sl = 0, fl = 0;
+      char *st = k >= 0 ? (char *)zip_read(&r, k, &sl) : NULL;
+      u8 *fo = f >= 0 ? zip_read(&r, f, &fl) : NULL;
+      int t = zip_find(&r, "word/fontTable.xml");
+      size_t tn = 0;
+      char *tx = t >= 0 ? (char *)zip_read(&r, t, &tn) : NULL, *tz = tx ? (char *)malloc(tn + 1) : NULL;
+      ok("embfont: saved obfuscated, with w:embedTrueTypeFonts", st && strstr(st, "<w:embedTrueTypeFonts/>") && fo && fl == tl && memcmp(fo, ttf, 32) && !memcmp(fo + 32, ttf + 32, 64));
+      if (tz) { memcpy(tz, tx, tn); tz[tn] = 0; }
+      ok("embfont: the font table's other fonts kept", tz && strstr(tz, "w:name=\"Calibri\"><w:panose1 w:val=\"020F0502020204030204\"/></w:font>") && strstr(tz, "<w:embedRegular r:id=\"rIdFont1\"")
+         && !strstr(tz, "rId7"));
+      free(st); free(fo); free(tx); free(tz);
+      zip_close(&r);
+    }
+    free(data);
+  }
+  {
+    FontSet set;
+    FaceSize *fz;
+    char dir[64];
+    int before;
+    snprintf(dir, sizeof dir, "/tmp/quill_embfont_%d", (int)getpid());
+    mkdir(dir, 0700);
+    fonts_init(&set, "fonts");
+    before = set.nfaces;
+    ok("embfont: installed for layout", d && embfont_install(&set, d, dir) == 1 && set.nfaces == before + 1 && embfont_install(&set, d, dir) == 0);
+    fz = fonts_size(&set, "Embedded Test Sans", 0, 0, 22);
+    ok("embfont: measured with its own widths", fz && fz->face && !strcmp(fz->face->family, "Embedded Test Sans") && fz->fine['E'] > 0);
+    fonts_free(&set);
+    {
+      char p[200];
+      snprintf(p, sizeof p, "%s/QuillFont%08lX.ttf", dir, (unsigned long)crc32_update(0, ttf, tl));
+      remove(p); rmdir(dir);
+    }
+  }
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+  buf_free(&doc); buf_free(&rels); buf_free(&ft); buf_free(&ct);
+  free(ttf); free(ob);
+}
+/* (parity 2026-12-30) VML shapes and text boxes (w:pict without a picture) */
+static const Image *nth_obj(Doc *d, int n)
+{
+  u32 i, k;
+  for (i = 0; i < d->np; i++) for (k = 0; k + 4 <= d->p[i]->len; k++) if (IS_PIC(d->p[i]->t + k) && !n--) return &d->images[pic_index(d->p[i]->t + k)];
+  return NULL;
+}
+static void vml_shapes(void)
+{
+  static const char body[] =
+    "<w:p><w:r><w:pict><v:rect style=\"width:72pt;height:36pt\" fillcolor=\"#FF0000\" strokecolor=\"blue\" strokeweight=\"2pt\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:oval style=\"position:absolute;margin-left:36pt;margin-top:-18pt;width:1in;height:0.5in;z-index:-3;mso-position-horizontal-relative:page\" filled=\"f\">"
+    "<v:stroke dashstyle=\"dash\"/><w10:wrap type=\"square\"/></v:oval></w:pict></w:r>"
+    "<w:r><w:pict><v:shapetype id=\"_x0000_t202\" coordsize=\"21600,21600\" o:spt=\"202\" path=\"m,l,21600r21600,l21600,xe\"/>"
+    "<v:shape id=\"Text Box 2\" type=\"#_x0000_t202\" style=\"width:144pt;height:50pt\" stroked=\"f\"><v:textbox><w:txbxContent>"
+    "<w:p><w:r><w:t>In a VML box</w:t></w:r></w:p><w:p><w:r><w:t>Line two</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
+    "<w:r><w:pict><v:line from=\"0,0\" to=\"72pt,36pt\" strokecolor=\"#0f0\"><v:stroke endarrow=\"block\"/></v:line></w:pict></w:r>"
+    "<w:r><w:pict><v:polyline points=\"10pt,10pt,46pt,10pt,46pt,28pt\" strokecolor=\"red\"/></w:pict></w:r></w:p>";
+  Doc *d = body_docx(body), *e;
+  const Image *r = d ? nth_obj(d, 0) : NULL, *o = d ? nth_obj(d, 1) : NULL, *t = d ? nth_obj(d, 2) : NULL, *l = d ? nth_obj(d, 3) : NULL;
+  unsigned lost = 0;
+  ok("vml: rectangle", r && r->kind == OBJ_SHAPE && r->shape == SH_RECT && r->cx == 1440 && r->cy == 720 && r->fill == 0xFF0000 && r->lcolor == 0x0000FF && r->lwidth == 16 && r->wrap == WRAP_INLINE);
+  ok("vml: floating oval", o && o->shape == SH_ELLIPSE && o->cx == 1440 && o->cy == 720 && o->fill == COLOR_AUTO && o->lstyle == PB_DASHED && o->wrap == WRAP_SQUARE
+     && o->x == 720 && o->y == -360 && o->hrel == POS_PAGE && o->vrel == POS_PARA);
+  ok("vml: text box and its text", t && t->kind == OBJ_TEXTBOX && t->cx == 2880 && t->cy == 1000 && t->lstyle == PB_NONE && t->text && t->text->np == 2
+     && t->text->p[0]->len == 12 && !memcmp(t->text->p[0]->t, "In a VML box", 12));
+  ok("vml: line with an arrow", l && l->shape == SH_ARROW && l->cx == 1440 && l->cy == 720 && l->lcolor == 0x00FF00 && !l->flip);
+  l = d ? nth_obj(d, 4) : NULL;
+  ok("vml: polyline as a freeform", l && l->shape == SH_FREEFORM && l->ff && l->ff->np == 1 && l->ff->p[0].n == 3 && l->cx == 720 && l->cy == 360
+     && l->ff->p[0].xy[2] == 720 && l->ff->p[0].xy[3] == 0 && l->ff->p[0].xy[5] == 360 && l->fill == COLOR_AUTO && l->lcolor == 0xFF0000);
+  e = d ? docx_again(d, &lost) : NULL;
+  t = e ? nth_obj(e, 2) : NULL;
+  ok("vml: saved as DrawingML and read back", e && nth_obj(e, 0) && nth_obj(e, 0)->fill == 0xFF0000 && t && t->kind == OBJ_TEXTBOX && t->text && t->text->np == 2);
+  if (e) doc_free(e);
+  doc_free(d);
+}
+/* (optimisation 2026-12-30) the interface's translations as amiga/lang.c is built with them: the
+   hashes sorted and different, each language inflating to one string a row, the words found by hash */
+#include "../amiga/lang_pack.h"
+static unsigned long pk_hash(const char *s)
+{
+  unsigned long h = 0x811C9DC5UL;
+  for (; *s; s++) h = ((h ^ (unsigned char)*s) * 0x01000193UL) & 0xFFFFFFFFUL;
+  return h;
+}
+static const char *pk_find(const char *w, int nrows, const char *en)
+{
+  unsigned long h = pk_hash(en);
+  int i, k;
+  const char *p = w;
+  for (i = 0; i < nrows && lang_hashes[i] != h; i++) ;
+  if (i == nrows) return NULL;
+  for (k = 0; k < i; k++) p += strlen(p) + 1;
+  return p;
+}
+static void lang_packed(void)
+{
+  int i, k, sorted = 1, all = 1;
+  char *w[5] = { 0 };
+  for (i = 1; i < LANG_NROWS; i++) if (lang_hashes[i] <= lang_hashes[i - 1]) sorted = 0;
+  ok("lang pack: hashes sorted, none twice", sorted && LANG_NROWS > 4000);
+  for (k = 1; k < 5; k++) {
+    long n;
+    int rows = 0;
+    unsigned long o;
+    w[k] = (char *)malloc(lang_rawlen[k] + 1);
+    n = w[k] ? zinflate(lang_z[k], lang_zlen[k], (u8 *)w[k], lang_rawlen[k]) : -1;
+    if (n != (long)lang_rawlen[k]) { all = 0; continue; }
+    for (o = 0; o < lang_rawlen[k]; o++) if (!w[k][o]) rows++;
+    if (rows != LANG_NROWS) all = 0;
+  }
+  ok("lang pack: every language inflates to a string a row", all);
+  ok("lang pack: German", w[1] && pk_find(w[1], LANG_NROWS, "File") && !strcmp(pk_find(w[1], LANG_NROWS, "File"), "Datei")
+     && !strcmp(pk_find(w[1], LANG_NROWS, "Insert"), "Einf\374gen"));
+  ok("lang pack: French, Spanish, Italian", w[2] && w[3] && w[4] && !strcmp(pk_find(w[2], LANG_NROWS, "Copy"), "Copier")
+     && !strcmp(pk_find(w[3], LANG_NROWS, "Copy"), "Copiar") && !strcmp(pk_find(w[4], LANG_NROWS, "Copy"), "Copia"));
+  ok("lang pack: a string that isn't there", !pk_find(w[1], LANG_NROWS, "no such words in Quill at all 12345"));
+  for (k = 1; k < 5; k++) free(w[k]);
+}
+/* (parity 2026-12-30) a table row's exceptions (w:tblPrEx): its own lines and fill */
+static Doc *body_docx(const char *body)
+{
+  ZipWriter z;
+  Buf b;
+  Doc *d = NULL;
+  char err[100];
+  unsigned lost;
+  buf_init(&b);
+  buf_adds(&b, "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>");
+  buf_adds(&b, body);
+  buf_adds(&b, "</w:body></w:document>");
+  zip_begin(&z);
+  zip_add(&z, "word/document.xml", b.data, b.len);
+  if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  zip_free(&z); buf_free(&b);
+  return d;
+}
+static void row_exceptions(void)
+{
+  static const char body[] =
+    "<w:tbl><w:tblPr><w:tblBorders><w:top w:val=\"single\" w:sz=\"4\"/><w:left w:val=\"single\" w:sz=\"4\"/><w:bottom w:val=\"single\" w:sz=\"4\"/>"
+    "<w:right w:val=\"single\" w:sz=\"4\"/><w:insideH w:val=\"single\" w:sz=\"4\"/><w:insideV w:val=\"single\" w:sz=\"4\"/></w:tblBorders></w:tblPr>"
+    "<w:tblGrid><w:gridCol w:w=\"2000\"/><w:gridCol w:w=\"2000\"/></w:tblGrid>"
+    "<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>b</w:t></w:r></w:p></w:tc></w:tr>"
+    "<w:tr><w:tblPrEx><w:tblBorders><w:insideH w:val=\"double\" w:sz=\"12\" w:color=\"FF0000\"/><w:insideV w:val=\"nil\"/></w:tblBorders>"
+    "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"FFFF00\"/></w:tblPrEx>"
+    "<w:tc><w:p><w:r><w:t>c</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:shd w:val=\"clear\" w:fill=\"00FF00\"/></w:tcPr><w:p><w:r><w:t>d</w:t></w:r></w:p></w:tc></w:tr>"
+    "</w:tbl><w:p/>";
+  Doc *d = body_docx(body);
+  const Cell *a = d && d->np >= 4 ? cell_in(&d->p[0]->pf, d->p[0]->pf.cell.table) : NULL;
+  const Cell *c = d && d->np >= 4 ? cell_in(&d->p[2]->pf, d->p[2]->pf.cell.table) : NULL;
+  const Cell *dd = d && d->np >= 4 ? cell_in(&d->p[3]->pf, d->p[3]->pf.cell.table) : NULL;
+  ok("row exceptions: read", a && c && dd && c->row == 1);
+  ok("row exceptions: the first row as the table says", a && a->shade == COLOR_AUTO && (a->borders & BD_RIGHT));
+  ok("row exceptions: the row's own line between rows", c && (c->borders & BD_TOP) && c->bstyle[E_TOP] == PB_DOUBLE && c->bcolor[E_TOP] == 0xFF0000);
+  ok("row exceptions: its inside lines taken away", c && !(c->borders & BD_RIGHT) && dd && !(dd->borders & BD_LEFT));
+  ok("row exceptions: its fill where a cell has none", c && c->shade == 0xFFFF00 && dd && dd->shade == 0x00FF00);
+  doc_free(d);
+}
+/* (parity 2026-12-30) tagged PDF: the structure tree of headings, paragraphs and tables, each line's
+   marked content and the parent tree pointing back; untagged when the option is off */
+static int count_in(const u8 *d, size_t n, const char *w)
+{
+  size_t i, l = strlen(w);
+  int c = 0;
+  for (i = 0; i + l <= n; i++) if (!memcmp(d + i, w, l)) c++;
+  return c;
+}
+static void tagged_pdf(void)
+{
+  unsigned lost = 0;
+  char err[100];
+  Doc *d = doc_load_file("tests/data/tables.docx", &lost, err, sizeof err);
+  Layout *L = d ? lay_new(d, &fs) : NULL;
+  PdfOpts o = pdf_options;
+  u8 *pdf, *buf = (u8 *)malloc(1 << 20);
+  size_t n = 0, i;
+  int bdc = 0, art = 0, refs = 0;
+  ok("tagged: on by default", pdf_options.tags == 1);
+  pdf = L ? pdf_export_opts(L, &o, &n) : NULL;
+  ok("tagged: made", pdf && n > 1000);
+  ok("tagged: the catalog says so", pdf && count_in(pdf, n, "/MarkInfo <</Marked true>> /StructTreeRoot ") == 1);
+  ok("tagged: a heading, paragraphs, a table of rows and cells", pdf && count_in(pdf, n, "/S /H1 ") >= 1 && count_in(pdf, n, "/S /P ") >= 3
+     && count_in(pdf, n, "/S /Table ") == 2 && count_in(pdf, n, "/S /TR ") >= 2 && count_in(pdf, n, "/S /TD ") >= 4 && count_in(pdf, n, "/S /Document ") == 1);
+  /* the pages' content: as many marked-content sequences as the parent tree has entries */
+  for (i = 0; pdf && buf && i + 20 < n; i++) {
+    if (!memcmp(pdf + i, "/Nums [", 7)) {
+      size_t j;
+      for (j = i; j + 1 < n && !(pdf[j] == ']' && pdf[j + 1] == '>'); j++) if (pdf[j] == 'R' && pdf[j - 1] == ' ') refs++;
+    }
+    if (!memcmp(pdf + i, "stream\n", 7) && i >= 3 && pdf[i - 1] != 'd') {
+      long m = zinflate(pdf + i + 9, n - i - 9, buf, 1 << 20);
+      if (m > 0) { bdc += count_in(buf, (size_t)m, "BDC\n"); art += count_in(buf, (size_t)m, "/Artifact BMC"); }
+    }
+  }
+  ok("tagged: each line marked, each in the parent tree", bdc > 10 && bdc == refs);
+  ok("tagged: what is behind the text an artifact", art >= 2);
+  ok("tagged: qpdf-clean structure numbers", pdf && count_in(pdf, n, "/StructParents 0") == 1 && count_in(pdf, n, "/ParentTreeNextKey 1") == 1);
+  free(pdf);
+  o.tags = 0;
+  pdf = L ? pdf_export_opts(L, &o, &n) : NULL;
+  ok("tagged: off when asked", pdf && !count_in(pdf, n, "/StructTreeRoot") && !count_in(pdf, n, "/StructParents"));
+  free(pdf); free(buf);
+  lay_free(L); doc_free(d);
+}
+/* (parity 2026-12-30) the clipboard: RTF and HTML from other programs pasted with their formatting, pictures */
+static void clipboard(void)
+{
+  static const char rtf[] = "{\\rtf1\\ansi{\\fonttbl{\\f0 Arial;}}\\f0\\fs24 plain {\\b bold} {\\i caf\\'e9}\\par}";
+  static const char cfhtml[] = "Version:0.9\r\nStartHTML:00000097\r\nEndHTML:00000170\r\nStartFragment:00000131\r\nEndFragment:00000137\r\n"
+                               "<html><body><!--StartFragment--><p>one <b>two</b></p><p>three</p><!--EndFragment--></body></html>";
+  static const char html[] = "<p>an <i>em</i> word</p>";
+  Fragment *f;
+  Doc *d = doc_new();
+  Pos at;
+  u32 n;
+  const char *t;
+  ok("clip: kinds", clip_kind(rtf, (long)strlen(rtf)) == 1 && clip_kind(cfhtml, (long)strlen(cfhtml)) == 2
+     && clip_kind(html, (long)strlen(html)) == 2 && !clip_kind("plain text", 10) && !clip_kind("<b> is bold", 11)
+     && !clip_kind("{\\rt", 4) && !clip_kind(NULL, 0));
+  f = clip_formatted(rtf, (long)strlen(rtf));
+  t = f ? fragment_text(f, &n) : NULL;
+  ok("clip: RTF read", t && n == 16 && !memcmp(t, "plain bold caf\xc3\xa9", 16));
+  at.para = 0; at.off = 0;
+  ok("clip: RTF pasted", f && d && doc_paste(d, &at, f, PASTE_KEEP) && d->np == 1 && d->p[0]->len == 16);
+  {
+    const CharFmt *cf = d ? para_fmt_at(d->p[0], 7) : NULL;
+    ok("clip: RTF bold kept", cf && (cf->flags & CF_BOLD));
+    cf = d ? para_fmt_at(d->p[0], 12) : NULL;
+    ok("clip: RTF italic kept", cf && (cf->flags & CF_ITALIC));
+  }
+  fragment_free(f);
+  doc_undo(d, &at);
+  ok("clip: undone", d->np == 1 && d->p[0]->len == 0);
+  f = clip_formatted(cfhtml, (long)strlen(cfhtml));
+  t = f ? fragment_text(f, &n) : NULL;
+  ok("clip: CF_HTML read", t && n == 13 && !memcmp(t, "one two\nthree", 13));
+  at.para = 0; at.off = 0;
+  ok("clip: CF_HTML pasted", f && doc_paste(d, &at, f, PASTE_KEEP) && d->np == 2);
+  {
+    const CharFmt *cf = para_fmt_at(d->p[0], 5);
+    ok("clip: HTML bold kept", cf && (cf->flags & CF_BOLD));
+  }
+  fragment_free(f);
+  f = clip_formatted(html, (long)strlen(html));
+  t = f ? fragment_text(f, &n) : NULL;
+  ok("clip: an HTML fragment", t && n == 10 && !memcmp(t, "an em word", 10));
+  fragment_free(f);
+  ok("clip: plain text is no fragment", !clip_formatted("just words", 10));
+  {
+    size_t len;
+    u8 *png = file_read("tests/data/disc.png", &len);
+    static const u8 junk[16] = "FORMxxxxFTXTCHRS";
+    ok("clip: a picture", png && clip_picture(png, (u32)len) && !clip_picture(junk, 16) && !clip_picture(NULL, 0));
+    free(png);
+  }
+  doc_free(d);
+}
+/* (parity 2026-12-30) the region: paper, units and decimal mark from a locale tag, as WordCraft's */
+static void region(void)
+{
+  Region r;
+  Doc *d;
+  char t[16];
+  region_from_tag("pl-PL", &r);
+  ok("region: Poland", !r.letter && !r.inches && r.dec == ',' && !strcmp(r.lang, "pl") && !strcmp(r.terr, "PL"));
+  region_from_tag("en-US", &r);
+  ok("region: the United States", r.letter && r.inches && r.dec == '.');
+  region_from_tag("fr-CA", &r);
+  ok("region: Canada in French", r.letter && !r.inches && r.dec == ',');
+  region_from_tag("de_CH.UTF-8@euro", &r);
+  ok("region: Swiss German", !r.letter && r.dec == '.' && !strcmp(r.terr, "CH"));
+  region_from_tag("en-ZA", &r);
+  ok("region: South African English", r.dec == ',' && !r.letter);
+  region_from_tag("es-419", &r);
+  ok("region: Latin American Spanish", r.dec == '.' && !strcmp(r.terr, "419"));
+  region_from_tag("C", &r);
+  ok("region: C is the United States", r.letter && !strcmp(r.lang, "en") && !strcmp(r.terr, "US"));
+  region_from_tag("en-u-ms-metric", &r);
+  ok("region: bare English", !strcmp(r.terr, "US"));
+  region_from_tag("zz-Hans-CN", &r);
+  ok("region: a script before the territory", !strcmp(r.terr, "CN") && r.dec == '.');
+  region_num(&r, 254, 2, t, sizeof t);
+  ok("region: a number", !strcmp(t, "2.54"));
+  region_use("de-DE");
+  region_num(&doc_region, -5, 1, t, sizeof t);
+  ok("region: a number with a comma", !strcmp(t, "-0,5"));
+  d = doc_new();
+  ok("region: A4 in Germany", d && d->page.width == 11906);
+  doc_free(d);
+  region_use("en-US");
+  d = doc_new();
+  ok("region: Letter in the United States", d && d->page.width == 12240 && d->page.height == 15840);
+  doc_free(d);
+  region_use(NULL);
+  d = doc_new();
+  ok("region: none set, A4 as before", d && d->page.width == 11906 && !doc_region_set);
+  doc_free(d);
+}
 /* more than 8 tab stops a paragraph (16 now, ParaFmt.tabs) through .docx, .odt and .rtf */
 static void many_tabs(void)
 {
@@ -296,5 +1313,27 @@ void test_wp_parity2(void)
   background_picture();
   find_stories();
   kerning();
+  ligatures();
+  guides();
+  style_changes();
+  word6();
+  region();
+  clipboard();
+  tagged_pdf();
+  row_exceptions();
+  lang_packed();
+  vml_shapes();
+  embedded_fonts();
+  latent_styles();
+  settings_kept();
+  mark_revisions();
+  doc_pictures();
+  doc_comment_dates();
+  doc_picture_crop();
+  doc_drawn_shapes();
+  num_overrides();
+  doc_lfolvl();
+  header_tables();
+  perm_ranges();
   many_tabs();
 }

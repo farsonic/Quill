@@ -181,7 +181,7 @@ static void drop_caps(void)
   doc_para_format(d, 0, 0, PM_DROP, &pf);
   L = lay_new(d, &fs); lay_update(L);
   pl = &L->pl[0];
-  ok("drop caps: the letter in a big box of its own", pl->nboxes && pl->boxes[0].kind == BX_DROP && pl->boxes[0].len == 1 && pl->boxes[0].f.size > 3 * d->p[0]->r[0].f.size);
+  ok("drop caps: the letter in a big box of its own", pl->nboxes && pl->boxes[0].kind == BX_DROP && pl->boxes[0].len == 1 && pl->boxes[0].fp->size > 3 * d->p[0]->r[0].f.size);
   ok("drop caps: three lines beside it, then the margin again", pl->nlines > 4 && pl->lines[0].left > 0 && pl->lines[2].left == pl->lines[0].left &&
      pl->lines[3].left == 0 && pl->boxes[0].x + pl->lines[0].left >= -2 && pl->boxes[0].x + pl->lines[0].left <= 2 && lay_drop_dy(pl, &pl->boxes[0]) >= 2 * pl->lines[0].height);
   data = docx_save(d, &n);
@@ -2529,7 +2529,7 @@ static void footnotes(const char *file)
   L = lay_new(d, &fs);
   lay_update(L);
   for (b = 0; b < L->pl[p3].nboxes && L->pl[p3].boxes[b].kind != BX_NOTE; b++) ;
-  ok("footnotes: a raised number in the text", b < L->pl[p3].nboxes && lay_note_number(&L->pl[p3], b) == 1 && (L->pl[p3].boxes[b].f.flags & CF_SUPER));
+  ok("footnotes: a raised number in the text", b < L->pl[p3].nboxes && lay_note_number(&L->pl[p3], b) == 1 && (L->pl[p3].boxes[b].fp->flags & CF_SUPER));
   ok("footnotes: note 1 on page 1, 2 and 3 on page 2", L->npn == 3 && L->pn[0].page == 0 && L->pn[1].page == 1 && L->pn[2].page == 1);
   ok("footnotes: at the bottom of page 2, numbered", lay_notes(L, 1, &f, &sepy) && f.n == 2 && !strncmp(f.f[0].p->t, "2 Commodore", 11) &&
      f.f[1].y + f.f[1].pl.lines[0].height <= d->page.height - d->page.bottom && sepy < f.f[0].y);
@@ -2637,7 +2637,7 @@ static void page_numbers_cover(void)
   memset(&b, 0, sizeof b);
   p = para_new(&d->p[0]->pf, &d->p[0]->r[0].f);
   para_append(p, FIELD_PAGE, 3, &d->p[0]->r[0].f);
-  b.off = 0;
+  b.off = 0; b.fp = &p->r[0].f;
   lay_field_text(L, p, &b, 1, num);
   ok("page numbers: lower roman, from 3 (the second page shows iv)", !strcmp(num, "iv"));
   para_free(p);
@@ -2892,7 +2892,7 @@ int main(void)
   test_wp10(); test_wp11(); test_wp12(); test_wp13(); test_wp14a(); test_wp14b(); test_wp15a(); test_wp15b();
   test_wp15c(); test_wp16(); test_wp17(); test_wp18(); test_wp19(); test_wp20(); test_wp21a(); test_wp21b();
   test_wp22a(); test_wp22b(); test_wp23(); test_wp24(); test_wp25(); test_wp26(); test_wp27(); test_wp28a();
-  test_wp28b(); test_wp28c(); test_wp28d(); test_wp28e(); test_wp29(); test_wp30(); test_wp31(); test_wp_bureau(); test_wp_cmds(); test_wp_parity(); test_wp_arexx(); test_wp_mdfix(); test_wp_sync3(); test_wp_parity2();
+  test_wp28b(); test_wp28c(); test_wp28d(); test_wp28e(); test_wp29(); test_wp30(); test_wp31(); test_wp_bureau(); test_wp_cmds(); test_wp_parity(); test_wp_arexx(); test_wp_mdfix(); test_wp_sync3(); test_wp_parity2(); test_wp_perf(); test_wp_mf();
   fonts_free(&fs);
   printf("%d tests, %d failed\n", total, fails);
   return fails != 0;

@@ -11,8 +11,8 @@
  * before, tabs with leaders, borders, shading); lists (\listtable, \listoverridetable, \ls, \ilvl,
  * and Word 6's \pn); tables (\trowd ... \cell ... \row with \cellx, horizontal merges by width or by
  * \clmgf/\clmrg, vertical merges, borders, shading, row heights, heading rows; nested tables are
- * flattened into their cell); pictures (PNG and JPEG; metafiles and bitmaps become a placeholder box
- * of their size); \shppict and shapes' pictures (\shp pib); headers and footers (\header, \headerl,
+ * flattened into their cell); pictures (PNG and JPEG; WMF and EMF drawn by core/metafile.c, DIBs as
+ * BMPs; anything else, and metafiles that draw nothing, a placeholder box of their size); \shppict and shapes' pictures (\shp pib); headers and footers (\header, \headerl,
  * \headerr, \headerf, and footers); footnotes and endnotes; fields (HYPERLINK becomes a link, PAGE,
  * NUMPAGES and PAGEREF Quill's own fields, others keep their result); bookmarks; tracked changes
  * (\revised, \deleted, \revtbl); sections with page setup, columns, line numbers, vertical alignment;
@@ -31,6 +31,7 @@
 #include "fmtio.h"
 #include "codepage.h"
 #include "image.h"
+#include "metafile.h"
 #include "notes.h"
 
 /* ================================================================== */
@@ -758,6 +759,23 @@ static void pict_done(R *r)
   if (r->ptype == 1 || r->ptype == 2) {
     u8 *data = (u8 *)malloc(r->pict.len ? r->pict.len : 1);
     if (data) { memcpy(data, r->pict.data, r->pict.len); k = doc_add_image(d, data, (u32)r->pict.len, cx, cy); }
+  } else if (r->ptype == 3 && r->pict.len) {
+    /* (parity 2026-12-30) a WMF or EMF drawn as a picture (core/metafile.c); its size from \picw and \pich (0.01 mm) */
+    u8 *data = (u8 *)malloc(r->pict.len);
+    u32 len = (u32)r->pict.len;
+    if (!cx && r->picw > 0) cx = (i32)((long)r->picw * 1440 / 2540);
+    if (!cy && r->pich > 0) cy = (i32)((long)r->pich * 1440 / 2540);
+    if (data) {
+      memcpy(data, r->pict.data, len);
+      data = mf_convert(data, &len, &cx, &cy);
+      if (mf_kind(data, len)) free(data);           /* (not drawn: the box below) */
+      else k = doc_add_image(d, data, len, cx, cy);
+    }
+  } else if (r->ptype == 4 && r->pict.len) {
+    /* a DIB (\dibitmap) as a BMP */
+    u32 len;
+    u8 *data = mf_dib_bmp((const u8 *)r->pict.data, (u32)r->pict.len, &len);
+    if (data) k = doc_add_image(d, data, len, cx, cy);
   }
   if (k < 0) {
     /* a metafile or a bitmap Quill can't show: a box of its size in its place */

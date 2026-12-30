@@ -249,6 +249,7 @@ Commands that open a window open it and return at once; the window is then the u
 | `RESETDEFAULT` | 331 | Reset Default Formatting... |
 | `PASTENEST` | 332 | Paste as Nested Table |
 | `DELCOMMENTDD` | 333 | Delete |
+| `SAVEEMBED` | 334 | Save Embedded File As... |
 | `FLD_INSERT` | 4000 | Field |
 | `FLD_DOCPROP` | 4004 | Document Property |
 | `FLD_PROPWIN` | 4005 | Document Property... |

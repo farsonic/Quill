@@ -68,7 +68,7 @@ static struct RastPort *span_rp;
 static void span(void *ctx, int y, int x0, int x1) { (void)ctx; RectFill(span_rp, x0, y, x1, y); }
 void wp14a_draw(struct RastPort *rp, Layout *L, const Box *b, const char *t, LONG x, LONG base, LONG zoom, LONG (*pen)(ULONG rgb))
 {
-  const MLay *ml = math_layout(L->fs, L->d, math_index(t + b->off), &b->f);
+  const MLay *ml = math_layout(L->fs, L->d, math_index(t + b->off), b->fp);
   struct Rectangle clip;
   u32 i;
   int j;
@@ -81,7 +81,7 @@ void wp14a_draw(struct RastPort *rp, Layout *L, const Box *b, const char *t, LON
   SetDrMd(rp, JAM1);
   for (i = 0; i < ml->n; i++) {
     const MItem *it = &ml->it[i];
-    LONG p = pen(it->color == COLOR_AUTO ? b->f.color : it->color);
+    LONG p = pen(it->color == COLOR_AUTO ? b->fp->color : it->color);
     if (p != lastpen) { SetAPen(rp, p); lastpen = p; }
     if (it->kind == MI_RECT) {
       LONG x0 = x + it->x * zoom / 2000, y0 = base + it->y * zoom / 2000, x1 = x + (it->x + it->w) * zoom / 2000 - 1, y1 = base + (it->y + it->h) * zoom / 2000 - 1;

@@ -31,6 +31,7 @@
 /* ---- the lists */
 static const char *const effects[C_EF_N] = { "Outline", "Shadow", "Emboss", "Engrave", "Hidden", "Character Shading", "Underline Colour...",
                                              "Enclose Characters...", "Standard Ligatures", "No Ligatures", "Old-style Numbers", "Lining Numbers",
+                                             "Tabular Numbers", "Proportional Numbers",
                                              "Clear Text Effects" };
 const RibbonList wp9_effects_list = { effects, C_EF_N, PL_TEXT, NULL };
 static const char *const ulcolors[] = { "Automatic", "Black", "Dark Red", "Red", "Orange", "Gold", "Green", "Teal", "Blue", "Dark Blue", "Purple", "Grey" };
@@ -253,6 +254,8 @@ int wp9_command(ULONG id, LONG value)
     case C_EF_LIGNONE: typography(TY_LIG_NONE); break;
     case C_EF_OLDSTYLE: typography(TY_NUM_OLD); break;
     case C_EF_LINING: typography(TY_NUM_LINING); break;
+    case C_EF_TABULAR: typography(TY_NUM_TABULAR); break;
+    case C_EF_PROPNUM: typography(TY_NUM_PROP); break;
     case C_EF_CLEAR:
       /* the relief effects and the kept text effects off (hidden and enclosures stay) */
       v.fx2 = 0; v.fx2mask = FX2_RELIEF; v.rx = 0;

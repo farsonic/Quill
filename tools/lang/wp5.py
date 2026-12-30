@@ -82,6 +82,7 @@ W = [
 # ---- balloons and the Reviewing pane (core/review.c, through tr)
 ("Deleted:", "Gelöscht:", "Supprimé :", "Eliminado:", "Eliminato:"),
 ("Formatted:", "Formatiert:", "Mis en forme :", "Con formato:", "Formattato:"),
+("Formatted style:", "Formatierte Formatvorlage:", "Style mis en forme :", "Estilo con formato:", "Stile formattato:"),
 ("Inserted:", "Eingefügt:", "Inséré :", "Insertado:", "Inserito:"),
 ("Moved (insertion):", "Verschoben (Einfügung):", "Déplacé (insertion) :", "Movido (inserción):", "Spostato (inserimento):"),
 ("Moved (deletion):", "Verschoben (Löschung):", "Déplacé (suppression) :", "Movido (eliminación):", "Spostato (eliminazione):"),

@@ -1,5 +1,6 @@
 /* clip.c - the clipboard: plain text as an IFF FTXT form with one CHRS chunk (Latin-1) */
 #include <stdlib.h>
+#include <string.h>
 #include <exec/memory.h>
 #include <devices/clipboard.h>
 #include <proto/exec.h>
@@ -72,6 +73,34 @@ char *clip_read(long *len)
         }
       }
       /* read to the end, so the clipboard is free again */
+      { UBYTE junk[64]; do { io->io_Command = CMD_READ; io->io_Data = (STRPTR)junk; io->io_Length = 64; DoIO((struct IORequest *)io); } while (io->io_Actual); }
+      CloseDevice((struct IORequest *)io);
+    }
+    DeleteIORequest((struct IORequest *)io);
+  }
+  DeleteMsgPort(mp);
+  return out;
+}
+/* (parity 2026-12-30) the whole clip on unit 0 when it is a picture: an IFF FORM that isn't FTXT (an
+   ILBM, as paint programs copy), its bytes malloc()ed as a file would hold them, *len its length; NULL
+   if the clip is text, empty or over 8 MB. A paint program's clip is the ILBM file itself */
+unsigned char *clip_read_form(long *len)
+{
+  struct MsgPort *mp;
+  struct IOClipReq *io;
+  unsigned char *out = NULL;
+  ULONG hdr[3];
+  *len = 0;
+  if (!(mp = CreateMsgPort())) return NULL;
+  if ((io = (struct IOClipReq *)CreateIORequest(mp, sizeof(struct IOClipReq)))) {
+    if (!OpenDevice((STRPTR)"clipboard.device", 0, (struct IORequest *)io, 0)) {
+      io->io_Offset = 0; io->io_Error = 0; io->io_ClipID = 0;
+      if (clip_io(io, CMD_READ, hdr, 12) && io->io_Actual == 12 && hdr[0] == 0x464F524DUL && hdr[2] != 0x46545854UL
+          && hdr[1] >= 4 && hdr[1] < 8UL * 1024 * 1024 && (out = (unsigned char *)malloc(hdr[1] + 8))) {
+        memcpy(out, hdr, 12);
+        clip_io(io, CMD_READ, out + 12, hdr[1] - 4);
+        *len = 12 + (long)io->io_Actual;
+      }
       { UBYTE junk[64]; do { io->io_Command = CMD_READ; io->io_Data = (STRPTR)junk; io->io_Length = 64; DoIO((struct IORequest *)io); } while (io->io_Actual); }
       CloseDevice((struct IORequest *)io);
     }

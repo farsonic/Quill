@@ -83,6 +83,10 @@ extern struct WBStartup *_WBenchMsg;
 #include "wp_find.h"                  /* WP12: its ids, for Find's, Select's and Go To's entries */
 #include "wp_windows.h"               /* WP25: New Window, the window list */
 #include "rexxnames.h"                /* the menus' and ribbon's commands by name, for ARexx (tools/mkrexx.py) */
+#include "../core/metafile.h"         /* (parity 2026-12-30) mf_fonts */
+#include "../core/region.h"
+#include "../core/embfont.h"          /* (parity 2026-12-30) fonts embedded in documents */
+#include "../core/oleobj.h"           /* (parity 2026-12-30) Save Embedded File As */
 #include "../core/protect.h"          /* (WP7) Restrict Editing: tracking can't be turned off */
 void wp12_note(ULONG id, LONG v);       /* WP12 (wp_find.c): each command as it starts, for Repeat */
 void wp_prefs_keep(const char *line);   /* WP26 (wp_options.c): Quill.prefs lines main.c doesn't read, kept */
@@ -117,6 +121,7 @@ static struct NewMenu menus[] = {
   { NM_SUB, (STRPTR)"Merge Formatting", 0, 0, 0, (APTR)ID_PASTEMERGE },
   { NM_SUB, (STRPTR)"Keep Text Only", 0, 0, 0, (APTR)ID_PASTETEXT },
   { NM_SUB, (STRPTR)"Paste as Nested Table", 0, 0, 0, (APTR)ID_PASTENEST },
+  { NM_ITEM, (STRPTR)"Save Embedded File As...", 0, 0, 0, (APTR)ID_SAVEEMBED },
   { NM_ITEM, (STRPTR)"Select All", (STRPTR)"L", 0, 0, (APTR)ID_SELALL },
   { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 },
   { NM_ITEM, (STRPTR)"Find and Replace...", (STRPTR)"F", 0, 0, (APTR)ID_FIND },
@@ -675,6 +680,9 @@ static void open_path(const char *path)
   t1 = ticks();
   set(app, MUIA_Application_Sleep, FALSE);
   if (!d) { char e2[400]; utf8_to_latin1(err, strlen(err), e2, sizeof e2); ask("OK", "%s", e2); return; }
+  /* (parity 2026-12-30) fonts the file carries: written to T: (else RAM:) and measured and drawn with
+     where Quill has none of that name */
+  if (d->nefonts && !embfont_install(&fonts, d, "T:")) embfont_install(&fonts, d, "RAM:");
   {
     /* (WP23) a template opens as a new, untitled document based on it; a document attached to one
        whose styles it follows gets them */
@@ -1063,13 +1071,38 @@ static void headfoot_option(int opt)
 }
 /* pictures: one from a file, and the size of one */
 static char picpath[512];
+/* (parity 2026-12-30) Save Embedded File As: the selected OLE object's file (core/oleobj.c), under
+   its own name in the drawer used last */
+static void save_embedded(void)
+{
+  static char epath[512];
+  LONG k = -1;
+  char name[200], lname[108];
+  size_t n;
+  u8 *data;
+  FILE *f;
+  get(view, MUIA_Quill_Object, &k);
+  if (k < 0 || k >= doc->nimages || !doc->images[k].ole) { ask("OK", "Select an embedded object first: a picture that holds another program's file.", NULL); return; }
+  if (!(data = ole_file(doc, &doc->images[k], name, sizeof name, &n))) { ask("OK", "The object's file isn't in the document.", NULL); return; }
+  utf8_to_latin1(name, strlen(name), lname, sizeof lname);
+  if (!epath[0]) { strncpy(epath, picpath, sizeof epath - 1); epath[sizeof epath - 1] = 0; }
+  *PathPart((STRPTR)epath) = 0;
+  AddPart((STRPTR)epath, (STRPTR)lname, sizeof epath);
+  if (file_request(1, "Save Embedded File As", epath, sizeof epath, 0)) {
+    set(app, MUIA_Application_Sleep, TRUE);
+    f = fopen(epath, "wb");
+    if (!f || fwrite(data, 1, n, f) != n) { if (f) fclose(f); f = NULL; set(app, MUIA_Application_Sleep, FALSE); ask("OK", "%s\ncouldn't be written.", epath); }
+    else { fclose(f); set(app, MUIA_Application_Sleep, FALSE); }
+  }
+  free(data);
+}
 /* Insert > Picture: a PNG or JPEG file chosen (picpath remembers the drawer) and put in at the caret */
 static void insert_picture(void)
 {
   size_t n;
   u8 *data;
   int k;
-  if (!file_request(0, "Insert a picture (PNG or JPEG)", picpath, sizeof picpath, 0)) return;
+  if (!file_request(0, "Insert a picture (PNG or JPEG)", picpath, sizeof picpath, 0)) return;     /* (also GIF, BMP, ILBM, WebP, WMF and EMF) */
   set(app, MUIA_Application_Sleep, TRUE);
   data = file_read(picpath, &n);
   k = data ? doc_add_image(doc, data, (u32)n, 0, 0) : -1;       /* takes the data */
@@ -1081,17 +1114,18 @@ static void insert_picture(void)
 static Object *tabwin, *tablist, *tabpos, *tabkind, *tablead;
 static struct QTabs curtabs;
 /* centimetres (1) or inches (0): the option, or with none set, inches for US Letter paper */
-static int units_metric(void) { return tb.units >= 0 ? tb.units : doc->page.width != 12240; }
+static int units_metric(void) { return tb.units >= 0 ? tb.units : doc_region_set ? !doc_region.inches : doc->page.width != 12240; }   /* (the region's, parity 2026-12-30) */
 /* a length in twips as the user reads it: "2.54 cm" or "1.00\"" (out: 24 bytes is plenty). Used for
    every length field in the dialogs, and parse_len reads it back */
 static void tab_text(i32 tw, char *out)
 {
   long st = wp_pref_num("units.style", 0);     /* (parity, Options > Advanced: millimetres, points or picas) */
-  if (st == 1) { sprintf(out, "%ld.%ld mm", (long)(tw * 254L / 14400L), (long)(tw * 254L / 1440L % 10)); return; }
-  if (st == 2) { sprintf(out, "%ld.%ld pt", (long)(tw / 20), (long)(tw % 20 / 2)); return; }
-  if (st == 3) { sprintf(out, "%ld.%02ld pi", (long)(tw / 240), (long)(tw % 240 * 100 / 240)); return; }
-  if (units_metric()) sprintf(out, "%ld.%02ld cm", (long)(tw * 254L / 144000L), (long)(tw * 254L / 1440L % 100));
-  else sprintf(out, "%ld.%02ld\"", (long)(tw / 1440), (long)(tw % 1440 * 100 / 1440));
+  if (st == 1) { sprintf(out, "%ld%c%ld mm", (long)(tw * 254L / 14400L), doc_region.dec, (long)(tw * 254L / 1440L % 10)); return; }
+  if (st == 2) { sprintf(out, "%ld%c%ld pt", (long)(tw / 20), doc_region.dec, (long)(tw % 20 / 2)); return; }
+  if (st == 3) { sprintf(out, "%ld%c%02ld pi", (long)(tw / 240), doc_region.dec, (long)(tw % 240 * 100 / 240)); return; }
+  /* (the region's decimal mark: "2,54 cm" in Germany) */
+  if (units_metric()) sprintf(out, "%ld%c%02ld cm", (long)(tw * 254L / 144000L), doc_region.dec, (long)(tw * 254L / 1440L % 100));
+  else sprintf(out, "%ld%c%02ld\"", (long)(tw / 1440), doc_region.dec, (long)(tw % 1440 * 100 / 1440));
 }
 /* "2.5", "2,5 cm", "1in", "1\"": twips (0 if not a length) */
 static i32 parse_len(const char *s)
@@ -3341,6 +3375,7 @@ static void command(ULONG id)
     break; }
   case ID_PAGESETUPDLG: open_pagesetup(); break;
   case ID_PICTURE: insert_picture(); break;
+  case ID_SAVEEMBED: save_embedded(); break;
   case ID_NOTE: note_end = 0; open_note(); break;
   case ID_ENDNOTE: note_end = 1; open_note(); break;
   case ID_PICSIZE: open_picsize(); break;
@@ -5482,17 +5517,27 @@ static int rh_command(void *u, unsigned long id, long v, int hasv)
 static struct Layout *rh_layout(void *u) { Layout *L = NULL; get(view, MUIA_Quill_Layout, &L); return L; }
 static struct FontSet *rh_fonts(void *u) { return &fonts; }
 static const void *rh_spell(void *u) { return &spell; }
+/* rexxsyslib.library 45's own SetRexxVarFromMsg (AmigaOS 3.1.4 and 3.2): amiga.lib's SetRexxVar
+   refused every variable on 3.1.4 with MUI 3.8 (the first Copperline run of TestAll.rexx), so it is
+   used where the library has it, amiga.lib's otherwise */
+LONG rx_setvarmsg(__reg("a6") void *, __reg("a0") CONST_STRPTR var, __reg("a2") struct RexxMsg *m, __reg("a1") CONST_STRPTR value) = "\tjsr\t-498(a6)";
 static int rh_setvar(void *u, const char *name, const char *value)
 {
   char n[160], *v;
   size_t k, len = strlen(value);
   int r;
-  if (!RexxSysBase || !rexx_msg || !CheckRexxMsg(rexx_msg)) return 0;
+  if (!RexxSysBase || !rexx_msg) return 0;
+  if (RexxSysBase->lib_Version < 45 && !CheckRexxMsg(rexx_msg)) { if (qlog) fprintf(qlog, "rexx: CheckRexxMsg refused the message\n"); return 0; }
   for (k = 0; name[k] && k < sizeof n - 1; k++) n[k] = (char)(name[k] >= 'a' && name[k] <= 'z' ? name[k] - 32 : name[k]);
   n[k] = 0;
-  if (!(v = (char *)malloc(len + 1))) return 0;
-  len = utf8_to_latin1(value, len, v, len + 1 > 4 ? len + 1 : 4);
-  r = SetRexxVar(rexx_msg, (CONST_STRPTR)n, (CONST_STRPTR)v, (LONG)len) == 0;
+  if (!(v = (char *)malloc(len * 3 + 4))) return 0;
+  len = utf8_to_latin1(value, len, v, len * 3 + 4);   /* (it keeps 3 bytes spare: a cap of len + 1 lost the last two letters) */
+  {
+    LONG e = RexxSysBase->lib_Version >= 45 ? rx_setvarmsg(RexxSysBase, (CONST_STRPTR)n, rexx_msg, (CONST_STRPTR)v)
+                                             : SetRexxVar(rexx_msg, (CONST_STRPTR)n, (CONST_STRPTR)v, (LONG)len);
+    r = e == 0;                                  /* (both answer 0, else an ARexx error number) */
+    if (!r && qlog) fprintf(qlog, "rexx: %s couldn't be set: error %ld (rexxsyslib %u)\n", n, (long)e, (unsigned)RexxSysBase->lib_Version);
+  }
   free(v);
   return r;
 }
@@ -5577,6 +5622,7 @@ int main(int argc, char **argv)
   memset(&tb, 0, sizeof tb);
   tb.uibits = uibits;
   load_prefs();
+  wp_options_early();                    /* (parity 2026-12-30: the region and the alignment guides' setting, before the first document) */
   docx_utc_offset = lang_utc_offset();             /* (tracked changes' w16du:dateUtc) */
   doc_paste_spacing = wp_pref_num("pastespace", 1) != 0;   /* (Options > Advanced; the row reads it again when the window is made) */
   /* the screen: PUBSCREEN= from the Shell or the icon, else the one chosen in Options; the default
@@ -5597,6 +5643,7 @@ int main(int argc, char **argv)
   add_fonts();
   splash_step(4, tr("Reading the TrueType fonts (for measuring text)"));
   if (!fonts_init(&fonts, dir_truetype)) printf("Quill: no fonts in %s (fonts.list); text will be measured roughly.\n", dir_truetype);
+  mf_fonts = &fonts;                       /* (parity 2026-12-30: metafiles' text drawn with them) */
   splash_step(5, tr("Looking for installed fonts"));
   sysfonts_scan(&fonts, scan_step);
   splash_step(6, tr("Preparing"));

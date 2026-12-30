@@ -42,6 +42,10 @@ void ff_ref(Freeform *f);                  /* NULL is fine */
 void ff_unref(Freeform *f);                /* freed with the last reference; NULL is fine */
 int  ff_add_path(Freeform *f, const i32 *xy, u32 n, int closed);   /* copied; 0 if out of memory */
 Freeform *ff_copy(const Freeform *f);      /* a new one (refs 1) with the same paths and settings */
+/* (parity 2026-12-30) an elbow (curved 0) or curved connector's path in a w x h box, from its top left
+   to its bottom right, turning at adj (100000ths of the width; Word's bentConnector3/curvedConnector3);
+   refs 1, NULL if out of memory */
+Freeform *ff_connector(int curved, i32 w, i32 h, long adj);
 /* path k's point i in the object's own cx x cy (twips) */
 void ff_point(const Freeform *f, i32 cx, i32 cy, u32 k, u32 i, i32 *u, i32 *v);
 int  ff_is_ink(const Image *im);           /* a stroke of ink (not a freeform shape) */

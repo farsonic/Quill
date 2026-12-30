@@ -245,5 +245,6 @@ void backstage_class_free(void);
    (the caller frees it), its length in *len; NULL if there is none */
 int   clip_write(const char *s, long len);
 char *clip_read(long *len);
+unsigned char *clip_read_form(long *len);   /* (parity 2026-12-30) a picture clip (an ILBM FORM), malloc()ed; NULL if none */
 
 #endif

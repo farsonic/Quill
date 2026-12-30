@@ -33,6 +33,7 @@ typedef struct {
   int sub[512]; u8 closed[512]; int nsub;
   i64 curx, cury;                      /* the current point, user units */
   int clip_next;                       /* W seen: the next painting clips */
+  int evenodd;                         /* f* or B*: this fill by the even-odd rule (metafiles' alternate mode) */
   Edge *e; int ne, ecap;
   u16 *acc;
   i32 *xs; int *xd; int xcap;
@@ -149,6 +150,7 @@ static void fill_edges(R *r, const u8 *c)
       for (k = 0; k < n; k++) {
         int was = wind;
         wind += r->xd[k];
+        if (r->evenodd) wind &= 1;
         if (!was && wind) start = r->xs[k];
         else if (was && !wind) {
           i32 a = start, b = r->xs[k], pa, pb, q;
@@ -520,17 +522,20 @@ static void run(R *r, const char *s, size_t len)
   int nn = 0, nameint = -1, arrn = 0, inarr = 0, strn = 0, hex = 0;
   i64 arr[8];
   u8 str[1024];
+  /* (parity 2026-12-30) a TJ array: its strings one after another in str, each with the adjustment after it */
+  int segoff[64], seglen[64], nseg = 0;
+  i64 segadj[64];
   while (s < end) {
     int c = (u8)*s;
     if (c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f') { s++; continue; }
     if (c == '%') { while (s < end && *s != '\n') s++; continue; }
     if ((c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.') {
       i64 v = parse_num(s, end, &s);
-      if (inarr) { if (arrn < 8) arr[arrn++] = v; }
+      if (inarr) { if (arrn < 8) arr[arrn++] = v; if (nseg) segadj[nseg - 1] += v; }
       else if (nn < 16) num[nn++] = v;
       continue;
     }
-    if (c == '[') { inarr = 1; arrn = 0; s++; continue; }
+    if (c == '[') { inarr = 1; arrn = 0; nseg = 0; strn = 0; s++; continue; }
     if (c == ']') { inarr = 0; s++; continue; }
     if (c == '/') {
       const char *a = ++s;
@@ -539,8 +544,9 @@ static void run(R *r, const char *s, size_t len)
       continue;
     }
     if (c == '(') {
-      int depth = 1;
-      s++; strn = 0; hex = 0;
+      int depth = 1, at;
+      s++; if (!inarr) strn = 0;
+      hex = 0; at = strn;
       while (s < end && depth) {
         int ch = (u8)*s++;
         if (ch == '\\' && s < end) {
@@ -551,17 +557,20 @@ static void run(R *r, const char *s, size_t len)
         else if (ch == ')' && !--depth) break;
         if (strn < (int)sizeof str) str[strn++] = (u8)ch;
       }
+      if (inarr && nseg < 64) { segoff[nseg] = at; seglen[nseg] = strn - at; segadj[nseg] = 0; nseg++; }
       continue;
     }
     if (c == '<') {
-      int hi = -1;
-      s++; strn = 0; hex = 1;
+      int hi = -1, at;
+      s++; if (!inarr) strn = 0;
+      hex = 1; at = strn;
       while (s < end && *s != '>') {
         int ch = (u8)*s++, v = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : -1;
         if (v < 0) continue;
         if (hi < 0) hi = v; else { if (strn < (int)sizeof str) str[strn++] = (u8)(hi << 4 | v); hi = -1; }
       }
       if (s < end) s++;
+      if (inarr && nseg < 64) { segoff[nseg] = at; seglen[nseg] = strn - at; segadj[nseg] = 0; nseg++; }
       continue;
     }
     {
@@ -589,8 +598,10 @@ static void run(R *r, const char *s, size_t len)
         if (r->nsub) r->closed[r->nsub - 1] = 1;
       }
       else if (!strcmp(op, "W")) r->clip_next = 1;
-      else if (!strcmp(op, "f") || !strcmp(op, "S") || !strcmp(op, "B") || !strcmp(op, "n")) {
+      else if (!strcmp(op, "f") || !strcmp(op, "S") || !strcmp(op, "B") || !strcmp(op, "n") || !strcmp(op, "f*") || !strcmp(op, "B*")) {
+        r->evenodd = op[1] == '*';
         if (op[0] == 'f' || op[0] == 'B') fill_path(r);
+        r->evenodd = 0;
         if (op[0] == 'S' || op[0] == 'B') stroke_path(r);
         if (r->clip_next) clip_path(r);
         r->clip_next = 0; r->np = 0; r->nsub = 0; r->ne = 0;
@@ -606,6 +617,17 @@ static void run(R *r, const char *s, size_t len)
       }
       else if (!strcmp(op, "Tm") && nn >= 6) { r->tm.a = num[0]; r->tm.b = num[1]; r->tm.c = num[2]; r->tm.d = num[3]; r->tm.e = num[4]; r->tm.f = num[5]; r->tlm = r->tm; }
       else if (!strcmp(op, "Tj")) show_text(r, str, strn, hex);
+      else if (!strcmp(op, "TJ")) {
+        /* each string, then the text moved back by its number (thousandths of the size) */
+        int q;
+        for (q = 0; q < nseg; q++) {
+          i64 tx;
+          show_text(r, str + segoff[q], seglen[q], hex);
+          tx = mulfx(-mulfx(segadj[q], g->fs) / 1000, g->th);
+          r->tm.e += mulfx(tx, r->tm.a); r->tm.f += mulfx(tx, r->tm.b);
+        }
+        nseg = 0;
+      }
       else if (!strcmp(op, "Do")) { if (nameint >= 0 && nameint < r->nimgs) picture(r, r->imgs[nameint]); }
       nn = 0; arrn = 0;
     }

@@ -15,11 +15,70 @@
 #include "math.h"     /* WP14a: equations */
 #include "mathedit.h" /* WP14b: numbered equations */
 #include "review.h"
+#include "ink.h"
 
 #define DEFAULT_TAB 720                 /* half an inch, as Word */
 
 /* a new, empty layout of d measured with fs (both still the caller's); NULL if out of memory.
    Nothing is laid out until lay_update */
+/* ---- shared formattings (Box.fp). Hashed and compared field by field (a CharFmt's padding bytes
+   aren't always zero), kept in blocks that never move. A new CharFmt field must be added to cf_canon */
+static void cf_canon(CharFmt *o, const CharFmt *f)
+{
+  memset(o, 0, sizeof *o);
+  o->flags = f->flags; o->font = f->font; o->size = f->size; o->color = f->color; o->hl = f->hl; o->rev = f->rev; o->rid = f->rid;
+  o->cstyle = f->cstyle; o->fx = f->fx; o->ul = f->ul; o->spacing = f->spacing; o->scale = f->scale; o->position = f->position;
+  o->link = f->link; o->bmark = f->bmark; o->thfont = f->thfont; o->thcolor = f->thcolor; o->fx2 = f->fx2; o->fx2mask = f->fx2mask;
+  o->ulcolor = f->ulcolor; o->shade = f->shade; o->rx = f->rx; o->lang = f->lang; o->langea = f->langea; o->langbidi = f->langbidi;
+  o->noproof = f->noproof; o->frev = f->frev; o->move = f->move; o->rtl = f->rtl; o->cs = f->cs; o->fontcs = f->fontcs;
+  o->fontea = f->fontea; o->sizecs = f->sizecs; o->em = f->em; o->eal = f->eal; o->ealid = f->ealid; o->ruby = f->ruby;
+  o->hint = f->hint; o->intl_mask = f->intl_mask; o->perm = f->perm;
+}
+#define CF_BLOCK 256
+typedef struct CfBlock { struct CfBlock *next; u32 n; CharFmt f[CF_BLOCK]; } CfBlock;
+static CfBlock *cf_blocks;
+static const CharFmt **cf_tab;
+static u32 cf_cap, cf_n;
+static CharFmt last_in;                        /* the last formatting asked for, as given, and its answer */
+static const CharFmt *last_out;
+static u32 cf_hash(const CharFmt *c)
+{
+  const u8 *b = (const u8 *)c;
+  u32 h = 2166136261UL, i;
+  for (i = 0; i < sizeof *c; i++) h = (h ^ b[i]) * 16777619UL;
+  return h;
+}
+u32 lay_cf_count(void) { return cf_n; }
+const CharFmt *lay_cf(const CharFmt *f)
+{
+  static CharFmt plain;
+  CharFmt c;
+  u32 h, k;
+  if (!plain.size) { plain.size = 24; plain.color = COLOR_AUTO; }
+  if (last_out && !memcmp(f, &last_in, sizeof last_in)) return last_out;     /* (the same as last time: most calls) */
+  cf_canon(&c, f);
+  if (cf_n * 2 >= cf_cap) {                    /* the table grown (and filled again) at half full */
+    u32 nc = cf_cap ? cf_cap * 2 : 512, i;
+    const CharFmt **nt = (const CharFmt **)calloc(nc, sizeof *nt);
+    if (!nt) { if (cf_n + 1 >= cf_cap) return &plain; }
+    else {
+      for (i = 0; i < cf_cap; i++) if (cf_tab[i]) { u32 j = cf_hash(cf_tab[i]) & (nc - 1); while (nt[j]) j = (j + 1) & (nc - 1); nt[j] = cf_tab[i]; }
+      free(cf_tab); cf_tab = nt; cf_cap = nc;
+    }
+  }
+  h = cf_hash(&c);
+  for (k = h & (cf_cap - 1); cf_tab[k]; k = (k + 1) & (cf_cap - 1)) if (!memcmp(cf_tab[k], &c, sizeof c)) { last_in = *f; last_out = cf_tab[k]; return cf_tab[k]; }
+  if (!cf_blocks || cf_blocks->n == CF_BLOCK) {
+    CfBlock *b = (CfBlock *)malloc(sizeof(CfBlock));
+    if (!b) return &plain;
+    b->next = cf_blocks; b->n = 0; cf_blocks = b;
+  }
+  cf_blocks->f[cf_blocks->n] = c;
+  cf_tab[k] = &cf_blocks->f[cf_blocks->n++];
+  cf_n++;
+  last_in = *f; last_out = cf_tab[k];
+  return cf_tab[k];
+}
 Layout *lay_new(Doc *d, FontSet *fs)
 {
   Layout *L = (Layout *)calloc(1, sizeof(Layout));
@@ -31,7 +90,7 @@ Layout *lay_new(Doc *d, FontSet *fs)
 static void pl_free(ParaLay *pl)
 {
   free(pl->lines); free(pl->boxes);
-  pl->lines = NULL; pl->boxes = NULL; pl->nlines = pl->nboxes = 0;
+  pl->lines = NULL; pl->boxes = NULL; pl->nlines = pl->nboxes = 0; pl->floats = 0;
 }
 /* free L and all it holds, but not its Doc or FontSet; NULL is fine */
 void lay_free(Layout *L)
@@ -106,7 +165,7 @@ static u32 measure(Layout *L, FaceSize *z, const char *s, u32 n, const CharFmt *
       i += (u32)used; chars++;
     }
   } else {
-    w = (long)(f && f->rx && cf_kerned(f) ? fonts_text_kern(z, s, n) : fonts_text(z, s, n));   /* (parity 2026-12-30: Kerning for fonts) */
+    w = (long)(f && f->rx ? fonts_text_ty(z, s, n, CF_TY(f), cf_kerned(f)) : fonts_text(z, s, n));   /* (parity 2026-12-30: Kerning for fonts, ligatures, old-style figures) */
     if (f && f->spacing) for (i = 0; i < n; i++) if (((u8)s[i] & 0xC0) != 0x80) chars++;
   }
   if (f && f->scale && f->scale != 100) w = w * f->scale / 100;
@@ -151,21 +210,22 @@ static int make_boxes(Layout *L, Para *p, Work *w, u32 note, u32 enote)
     CharFmt rvf = p->r[r].f;
     u8 rvm = 0;
     int rvh;
-    const CharFmt *f = &rvf;
+    const CharFmt *f = &rvf, *rfp;
     FaceSize *z;
     if (L->ocur & OL_PLAIN) cf_apply(&rvf, CM_LOOK, &L->oplain);     /* (WP11) Show Text Formatting off */
     rvh = (rvf.rev || rvf.frev) && rv_show_run(L->d, &rvf, &rvm);   /* (WP5: how a tracked change shows) */
     z = lay_face(L, f);
+    rfp = lay_cf(f);                    /* (the run's shared formatting, looked up once for its boxes) */
     while (i < end) {
       Box b;
       u32 j = i;
       memset(&b, 0, sizeof b);
-      b.off = i; b.f = *f;
+      b.off = i; b.fp = rfp;
       b.rvmark = rvm;
       if (rvh && !(i + 4 <= end && IS_MARK(p->t + i))) {
         /* (WP5) text the change hides as shown: no width, up to the next comment mark */
         while (j < end && !(j + 4 <= end && IS_MARK(p->t + j)) && j - i < 60000) j = (u32)utf8_next(p->t, end, j);
-        b.kind = BX_REVHIDE; b.len = (u16)(j - i); b.f.hl = 0;
+        b.kind = BX_REVHIDE; b.len = (u16)(j - i); { CharFmt t = *b.fp; t.hl = 0; b.fp = lay_cf(&t); }
         if (!add_box(w, &b)) return 0;
         i = j;
         continue;
@@ -218,8 +278,8 @@ static int make_boxes(Layout *L, Para *p, Work *w, u32 note, u32 enote)
         /* the note's number, raised */
         char num[24];
         FaceSize *nz;
-        b.f.flags = (u8)((b.f.flags & ~CF_SUB) | CF_SUPER);
-        nz = lay_face(L, &b.f);
+        { CharFmt t = *b.fp; t.flags = (u8)((t.flags & ~CF_SUB) | CF_SUPER); b.fp = lay_cf(&t); }
+        nz = lay_face(L, b.fp);
         note_text(L, b.kind == BX_ENOTE, note_index(p->t + i), b.kind == BX_NOTE ? ++note : ++enote, num);   /* (WP22b) */
         b.w = nz ? (i32)fonts_text(nz, num, (u32)strlen(num)) : 0;
       } else if (b.kind == BX_FIELD) {
@@ -264,8 +324,8 @@ static i32 tab_segment(Layout *L, Para *p, Work *w, u32 from, int decimal)
     if (decimal && b->kind == BX_TEXT) {
       const char *dot = memchr(p->t + b->off, '.', b->len);
       if (dot) {
-        FaceSize *z = lay_face(L, &b->f);
-        return sw + (z ? (i32)measure(L, z, p->t + b->off, (u32)(dot - (p->t + b->off)), &b->f) : 0);
+        FaceSize *z = lay_face(L, b->fp);
+        return sw + (z ? (i32)measure(L, z, p->t + b->off, (u32)(dot - (p->t + b->off)), b->fp) : 0);
       }
     }
     sw += b->w;
@@ -276,10 +336,10 @@ static i32 tab_segment(Layout *L, Para *p, Work *w, u32 from, int decimal)
 static int split_box(Layout *L, Para *p, Work *w, u32 bi, u32 room)
 {
   Box *b = &w->b[bi], nb;
-  FaceSize *z = lay_face(L, &b->f);
+  FaceSize *z = lay_face(L, b->fp);
   u32 o = b->off, end = b->off + b->len, acc = 0;
   while (o < end) {
-    u32 nx = (u32)utf8_next(p->t, end, o), cw = measure(L, z, p->t + o, nx - o, &b->f);
+    u32 nx = (u32)utf8_next(p->t, end, o), cw = measure(L, z, p->t + o, nx - o, b->fp);
     if (acc + cw > room && o > b->off) break;
     acc += cw; o = nx;
   }
@@ -296,8 +356,8 @@ static int split_box(Layout *L, Para *p, Work *w, u32 bi, u32 room)
 static int split_at(Layout *L, Para *p, Work *w, u32 bi, u32 off)
 {
   Box *b = &w->b[bi], nb;
-  FaceSize *z = lay_face(L, &b->f);
-  u32 end = b->off + b->len, a = z ? measure(L, z, p->t + b->off, off - b->off, &b->f) : 0;
+  FaceSize *z = lay_face(L, b->fp);
+  u32 end = b->off + b->len, a = z ? measure(L, z, p->t + b->off, off - b->off, b->fp) : 0;
   nb = *b;
   nb.off = off; nb.len = (u16)(end - off); nb.w = b->w - (i32)a;
   b->len = (u16)(off - b->off); b->w = (i32)a;
@@ -313,7 +373,7 @@ static int split_at(Layout *L, Para *p, Work *w, u32 bi, u32 off)
 static int hyphenate(Layout *L, Para *p, Work *w, u32 bi, u32 x, u32 room)
 {
   Box *b = &w->b[bi];
-  FaceSize *z = lay_face(L, &b->f);
+  FaceSize *z = lay_face(L, b->fp);
   const char *t = p->t + b->off;
   u32 lead = 0, core, k, hw;
   u8 brk[72];
@@ -322,12 +382,12 @@ static int hyphenate(Layout *L, Para *p, Work *w, u32 bi, u32 x, u32 room)
   for (core = lead; core < b->len && (((t[core] | 32) >= 'a' && (t[core] | 32) <= 'z') || t[core] == '\'' || (u8)t[core] >= 0x80); core++) ;   /* (WP31: letters past ASCII too) */
   /* the rest may only be punctuation */
   for (k = core; k < b->len; k++) if (!strchr(".,;:!?\")'", t[k])) return 0;
-  if (core - lead < 5 || core - lead > 62 || !hyph_word_lang(b->f.lang, t + lead, core - lead, brk)) return 0;   /* (WP31: the run's language) */
+  if (core - lead < 5 || core - lead > 62 || !hyph_word_lang(b->fp->lang, t + lead, core - lead, brk)) return 0;   /* (WP31: the run's language) */
   if (!pages_hyph_allowed(L->d, t + lead, core - lead, w->l, w->nl, w->b)) return 0;      /* (WP22a: capitals, consecutive) */
   hw = measure(L, z, "-", 1, NULL);
   for (k = core - lead; k-- > 1; ) {
     if (!brk[k]) continue;
-    if (x + measure(L, z, t, lead + k, &b->f) + hw <= room) {
+    if (x + measure(L, z, t, lead + k, b->fp) + hw <= room) {
       if (!split_at(L, p, w, bi, b->off + lead + k)) return 0;
       b = &w->b[bi];
       b->nspace = 1; b->w += (i32)hw;
@@ -342,7 +402,7 @@ static int hyphenate(Layout *L, Para *p, Work *w, u32 bi, u32 x, u32 room)
 static int hyphen_break(Layout *L, Para *p, Work *w, u32 bi, u32 x, u32 room)
 {
   Box *b = &w->b[bi];
-  FaceSize *z = lay_face(L, &b->f);
+  FaceSize *z = lay_face(L, b->fp);
   const char *t = p->t + b->off;
   u32 k, hw;
   if (!z || b->kind != BX_TEXT || b->len < 2) return 0;
@@ -350,7 +410,7 @@ static int hyphen_break(Layout *L, Para *p, Work *w, u32 bi, u32 x, u32 room)
   for (k = b->len - 1; k > 0; k--) {
     int soft = k + 1 < b->len && (u8)t[k] == 0xC2 && (u8)t[k + 1] == 0xAD, hard = t[k] == '-' && k + 1 < b->len;
     if (!soft && !hard) continue;
-    if (soft ? x + measure(L, z, t, k, &b->f) + hw <= room : x + measure(L, z, t, k + 1, &b->f) <= room) {
+    if (soft ? x + measure(L, z, t, k, b->fp) + hw <= room : x + measure(L, z, t, k + 1, b->fp) <= room) {
       if (!split_at(L, p, w, bi, b->off + k + (soft ? 2 : 1))) return 0;
       b = &w->b[bi];
       if (soft) { b->nspace = 1; b->w += (i32)hw; }      /* shown as a hyphen, as automatic hyphenation's */
@@ -378,15 +438,15 @@ static void line_metrics(Layout *L, Para *p, Work *w, Line *ln)
     }
     if (w->b[k].kind == BX_FLOAT || LAY_HIDDEN(L, &w->b[k])) continue;    /* (hidden text: WP9) */
     if (w->b[k].kind == BX_MATH) {                  /* WP14a: an equation's height and depth */
-      const MLay *ml = math_layout(L->fs, L->d, math_index(p->t + w->b[k].off), &w->b[k].f);
+      const MLay *ml = math_layout(L->fs, L->d, math_index(p->t + w->b[k].off), w->b[k].fp);
       if (ml && ml->asc > masc) masc = ml->asc;
       if (ml && ml->desc > mdesc) mdesc = ml->desc;
       continue;
     }
-    z = lay_face(L, &w->b[k].f);
+    z = lay_face(L, w->b[k].fp);
     if (z) {
       /* raised text: the line's top above it; lowered: room below */
-      i32 up = w->b[k].f.position * 10, a = z->ascent + (up > 0 ? up : 0), hh = z->height + (up > 0 ? up : -up);
+      i32 up = w->b[k].fp->position * 10, a = z->ascent + (up > 0 ? up : 0), hh = z->height + (up > 0 ? up : -up);
       if (hh > h) h = hh;
       if (a > asc) asc = a;
     }
@@ -471,7 +531,7 @@ int obj_outline(const Image *im, i32 *xy, int max)
   }
   if (im->kind == OBJ_SHAPE) {
     i32 pts[2 * SHAPE_MAXPTS];
-    u32 m = shape_points(im->shape, im->cx, im->cy, pts, SHAPE_MAXPTS, &closed);
+    u32 m = shape_points_im(im, im->shape, im->cx, im->cy, pts, SHAPE_MAXPTS, &closed);
     for (i = 0; i < (int)m && n < max; i++, n++) obj_point(im, pts[2 * i], pts[2 * i + 1], &xy[2 * n], &xy[2 * n + 1]);
     if (closed || n > 2) return n;
     n = 0;
@@ -576,7 +636,7 @@ static void wp10_distribute(Para *p, Work *w, u32 ls, u32 lend, u32 i, i32 extra
     if (b->kind == BX_TEXT) {
       u32 o, n = 0;
       for (o = b->off; o < b->off + b->len; o = (u32)utf8_next(p->t, b->off + b->len, o)) n++;
-      b->f.spacing = (i16)(b->f.spacing + per);
+      { CharFmt t = *b->fp; t.spacing = (i16)(t.spacing + per); b->fp = lay_cf(&t); }
       if (k == lastt) n--;                          /* (the last character's spacing is past the line's end) */
       b->w += per * (i32)n; add += per * (i32)n;
     } else if (b->kind == BX_SPACE) {
@@ -598,7 +658,7 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
   memset(&w, 0, sizeof w);
   pl_free(pl);
   pl->p = p; pl->ver = p->ver; pl->avail = avail; pl->notebase = notebase; pl->enotebase = enotebase; pl->hyph = L->d->hyphenate;
-  pl->shaped = 0;
+  pl->shaped = 0; pl->floats = 0;
   { u32 r; pl->hidden = 2; for (r = 0; r < p->nr; r++) if (p->r[r].f.fx2 & FX2_HIDDEN) pl->hidden = L->showhidden; }   /* (WP9) */
   pl->lay = L;                      /* (WP22b) */
   strncpy(pl->label, label, sizeof pl->label - 1); pl->label[sizeof pl->label - 1] = 0;
@@ -631,20 +691,19 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
      lines beside it start after it (or it sits in the margin) */
   if (pf->dropcap >= 2 && w.n && w.b[0].kind == BX_TEXT && !in_table(pf)) {
     u32 cl = (u32)utf8_next(p->t, w.b[0].off + w.b[0].len, w.b[0].off) - w.b[0].off;
-    FaceSize *z0 = lay_face(L, &w.b[0].f), *zc;
+    FaceSize *z0 = lay_face(L, w.b[0].fp), *zc;
     i32 h0 = z0 ? z0->height : 276;
     if (pf->linerule == LS_AUTO && pf->line > 0) h0 = h0 * pf->line / 240;
     else if (pf->linerule != LS_AUTO && pf->line > h0) h0 = pf->line;
-    if (cl < w.b[0].len && !split_box(L, p, &w, 0, measure(L, z0, p->t + w.b[0].off, cl, &w.b[0].f))) goto oom;
+    if (cl < w.b[0].len && !split_box(L, p, &w, 0, measure(L, z0, p->t + w.b[0].off, cl, w.b[0].fp))) goto oom;
     {
       /* capitals are about 0.7 of the size: big enough that one spans the lines' baselines and a capital's height */
-      long em = ((long)(pf->dropcap - 1) * h0 * 10 / 7) + (long)w.b[0].f.size * 10;
+      long em = ((long)(pf->dropcap - 1) * h0 * 10 / 7) + (long)w.b[0].fp->size * 10;
       Box *b = &w.b[0];
       b->kind = BX_DROP;
-      b->f.size = (u16)(em / 10 > 2000 ? 2000 : em / 10);
-      b->f.flags &= (u8)~(CF_SUPER | CF_SUB);
-      zc = lay_face(L, &b->f);
-      b->w = zc ? (i32)measure(L, zc, p->t + b->off, b->len, &b->f) : 0;
+      { CharFmt t = *b->fp; t.size = (u16)(em / 10 > 2000 ? 2000 : em / 10); t.flags &= (u8)~(CF_SUPER | CF_SUB); b->fp = lay_cf(&t); }
+      zc = lay_face(L, b->fp);
+      b->w = zc ? (i32)measure(L, zc, p->t + b->off, b->len, b->fp) : 0;
       dropw = (b->w + QFINE / 2) / QFINE + 60;
       droplines = pf->dropcap;
     }
@@ -657,7 +716,7 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
     if (col_on) {
       /* (WP22a) the line as wide as its column */
       i32 est = w.nl ? w.l[w.nl - 1].height : 276;
-      if (!w.nl && ls < w.n) { FaceSize *z = lay_face(L, &w.b[ls].f); if (z) est = z->height; }
+      if (!w.nl && ls < w.n) { FaceSize *z = lay_face(L, w.b[ls].fp); if (z) est = z->height; }
       room = col_room(w.l, w.nl, est) - left - pf->right;
       pl->shaped = 1;
     }
@@ -667,7 +726,7 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
       u32 q;
       for (q = 0; q < w.nl; q++) y += w.l[q].height;
       est = w.nl ? w.l[w.nl - 1].height : 276;
-      if (!w.nl && ls < w.n) { FaceSize *z = lay_face(L, &w.b[ls].f); if (z) est = z->height; }
+      if (!w.nl && ls < w.n) { FaceSize *z = lay_face(L, w.b[ls].fp); if (z) est = z->height; }
       shape_line(y, est, left, avail - pf->right, &st, &rm, &gap);
       if (st != left || rm != room || gap) pl->shaped = 1;
       left = st; room = rm;
@@ -692,7 +751,7 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
       if (b->kind == BX_SPACE) { b->x = (i32)x; x += b->w; word = i + 1; continue; }
       if (b->kind == BX_BREAK) { b->x = (i32)x; i++; brk = 2; break; }     /* a line break ends the line */
       if (b->kind == BX_MATH) {                 /* WP14a: an equation, as a picture; a display one has a line of its own */
-        if (b->nspace) b->w = math_fit(L->fs, L->d, math_index(p->t + b->off), &b->f, room) * QFINE;   /* WP14b: a numbered one spans its line */
+        if (b->nspace) b->w = math_fit(L->fs, L->d, math_index(p->t + b->off), b->fp, room) * QFINE;   /* WP14b: a numbered one spans its line */
         if (i > ls && (b->nspace || x + b->w > (u32)room * QFINE)) { brk = 1; break; }
         b->x = (i32)x; x += b->w; word = i + 1;
         if (b->nspace) { i++; brk = 2; break; }
@@ -795,6 +854,10 @@ static int layout_para(Layout *L, ParaLay *pl, Para *p, i32 avail, const char *l
   }
   if (droplines && w.nl && w.nl < droplines) w.l[w.nl - 1].height += (i32)(droplines - w.nl) * w.l[0].height;   /* room for the cap below */
   if ((L->ocur & OL_FIRST) && !p->pf.outlvl && w.nl > 1) { w.nl = 1; pl->ocut = 1; }    /* (WP11) body text's first line only */
+  /* (performance 2026-12-30) the arrays cut to what they hold: they grew by doubling, and a long
+     document's boxes are most of its layout's memory (a quarter of them was room never used) */
+  if (w.n && w.n < w.cap) { Box *nb = (Box *)realloc(w.b, w.n * sizeof(Box)); if (nb) w.b = nb; }
+  if (w.nl && w.nl < w.lcap) { Line *nl = (Line *)realloc(w.l, w.nl * sizeof(Line)); if (nl) w.l = nl; }
   pl->boxes = w.b; pl->nboxes = w.n;
   pl->lines = w.l; pl->nlines = w.nl;
   return 1;
@@ -1655,7 +1718,7 @@ static Para *fill_fields(Layout *L, Para *src, u32 page, u32 pages)
 void lay_furniture_free(Furn *f)
 {
   u32 i;
-  for (i = 0; i < f->n; i++) { pl_free(&f->f[i].pl); para_free(f->f[i].p); }
+  for (i = 0; i < f->n; i++) { pl_free(&f->f[i].pl); para_free(f->f[i].p); free(f->f[i].cell); }
   free(f->f); free(f->fb);
   f->f = NULL; f->n = 0; f->fb = NULL; f->nfb = 0;
 }
@@ -1663,6 +1726,74 @@ static void float_rect(const PageSetup *pg, const Image *im, i32 py, i32 colx, i
 /* a story (a header or footer) laid out for page of pages (for its page fields), the page's text
    width wide: each paragraph's y from the story's top, *total its height. 0 if it's empty or nothing
    could be laid out; the caller frees f either way */
+static void cell_geom(Doc *d, const ParaFmt *pf, i32 avail, i32 *x, i32 *w);
+static i32 cmar(const Table *t, const Cell *c, int e);
+/* (parity 2026-12-30) a table in a header or footer: its rows from paragraph *i on (st->p[*i] the
+   first of the table), each cell's paragraphs laid out in the cell, its box with the first; *total
+   grows by the table's height, *i is the paragraph after it. 0 if out of memory */
+static int lay_story_table(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, u32 *i, i32 *total)
+{
+  i32 body = pg->width - pg->left - pg->right;
+  u16 tid = st->p[*i]->pf.cell.table;
+  const Table *t = doc_table(L->d, &st->p[*i]->pf);
+  u32 j = *i;
+  while (j < st->np && st->p[j]->pf.cell.table == tid) {
+    u16 row = st->p[j]->pf.cell.row;
+    u32 rs = j, re = j, a, first = f->n;
+    i32 top = *total, rowh = 0;
+    while (re < st->np && st->p[re]->pf.cell.table == tid && st->p[re]->pf.cell.row == row) re++;
+    /* each cell: its paragraphs one under another, inside its margins */
+    for (a = rs; a < re; ) {
+      const Cell *c = &st->p[a]->pf.cell;
+      u32 b = a, k, c0 = f->n;
+      i32 cx, cw, ml = cmar(t, c, E_LEFT), mr = cmar(t, c, E_RIGHT), y = top + cmar(t, c, E_TOP), in;
+      while (b < re && st->p[b]->pf.cell.col == c->col) b++;
+      cell_geom(L->d, &st->p[a]->pf, body, &cx, &cw);
+      in = cw - ml - mr < 240 ? 240 : cw - ml - mr;
+      for (k = a; k < b; k++) {
+        FPara *fp = &f->f[f->n];
+        u32 l;
+        if (!(fp->p = fill_fields(L, st->p[k], page, pages))) return 0;
+        f->n++;
+        if (!layout_para(L, &fp->pl, fp->p, in, "", 0, 0)) return 0;
+        for (l = 0; l < fp->pl.nlines; l++) fp->pl.lines[l].left += cx + ml;
+        y += fp->p->pf.before;
+        fp->y = y;
+        for (l = 0; l < fp->pl.nlines; l++) y += fp->pl.lines[l].height;
+        y += fp->p->pf.after;
+      }
+      y += cmar(t, c, E_BOTTOM);
+      if (y - top > rowh) rowh = y - top;
+      if (f->n > c0 && (f->f[c0].cell = (CellBox *)calloc(1, sizeof(CellBox)))) {
+        CellBox *cb = f->f[c0].cell;
+        int e;
+        cb->page = page; cb->x = pg->left + cx; cb->y = top; cb->w = cw; cb->h = y - top;   /* (y from the page top for now) */
+        cb->borders = c->borders; cb->shade = c->shade; cb->table = c->table; cb->row = c->row; cb->col = c->col; cb->span = c->span;
+        for (e = 0; e < 4; e++) { cb->bstyle[e] = c->bstyle[e]; cb->bwidth[e] = c->bwidth[e]; cb->bcolor[e] = c->bcolor[e]; }
+      }
+      a = b;
+    }
+    if (st->p[rs]->pf.cell.rowh > 0 && rowh < st->p[rs]->pf.cell.rowh) rowh = st->p[rs]->pf.cell.rowh;
+    if (st->p[rs]->pf.cell.rowh < 0) rowh = -st->p[rs]->pf.cell.rowh;
+    /* the row's cells all as tall as the row, their text placed by each cell's vertical alignment */
+    {
+      u32 k = first;
+      while (k < f->n) {
+        u32 e = k + 1;
+        i32 h = f->f[k].cell ? f->f[k].cell->h : rowh, shift;
+        while (e < f->n && !f->f[e].cell) e++;
+        shift = f->f[k].p->pf.cell.valign == 1 ? (rowh - h) / 2 : f->f[k].p->pf.cell.valign == 2 ? rowh - h : 0;
+        if (shift > 0) { u32 q; for (q = k; q < e; q++) f->f[q].y += shift; }
+        if (f->f[k].cell) { f->f[k].cell->h = rowh; f->f[k].cell->y -= f->f[k].y; }    /* (from the paragraph's y) */
+        k = e;
+      }
+    }
+    *total = top + rowh;
+    j = re;
+  }
+  *i = j;
+  return 1;
+}
 static int lay_story(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pages, Furn *f, i32 *total)
 {
   i32 body = pg->width - pg->left - pg->right;
@@ -1672,6 +1803,12 @@ static int lay_story(Layout *L, const PageSetup *pg, Story *st, u32 page, u32 pa
   if (!(f->f = (FPara *)calloc(st->np, sizeof(FPara)))) return 0;
   for (i = 0; i < st->np; i++) {
     FPara *fp = &f->f[f->n];
+    if (st->p[i]->pf.cell.table && doc_table(L->d, &st->p[i]->pf)) {
+      /* (parity 2026-12-30) a table */
+      if (!lay_story_table(L, pg, st, page, pages, f, &i, total)) break;
+      i--;
+      continue;
+    }
     if (!(fp->p = fill_fields(L, st->p[i], page, pages))) break;
     f->n++;
     if (!layout_para(L, &fp->pl, fp->p, body < 1440 ? 1440 : body, "", 0, 0)) break;
@@ -1779,7 +1916,7 @@ void lay_field_text(Layout *L, const Para *p, const Box *b, u32 page, char *out)
 {
   const Doc *d = L->d;
   if (IS_FSTART(p->t + b->off)) { field_code_display(d, fmark_index(p->t + b->off), out, LAY_FIELD_TEXT); return; }
-  place_text(L, p, b->off, b->f.link, d->edit.kind ? d->edit.fpage : page, d->edit.kind ? d->edit.fpages : L->npages, out);
+  place_text(L, p, b->off, b->fp->link, d->edit.kind ? d->edit.fpage : page, d->edit.kind ? d->edit.fpages : L->npages, out);
 }
 /* ---- footnotes */
 /* the number a note box shows: its paragraph's notebase (enotebase for an endnote) plus the notes of
@@ -2128,6 +2265,11 @@ static int place_floats(Layout *L, u32 pi, Flow *fl)
   u32 b, i;
   int wraps = 0;
   if (L->outline) return 1;              /* (WP11) Outline view shows no floating objects */
+  if (!pl->floats) {                     /* (looked for once per layout of the paragraph, not every pagination) */
+    pl->floats = 2;
+    for (b = 0; b < pl->nboxes; b++) if (pl->boxes[b].kind == BX_FLOAT) { pl->floats = 1; break; }
+  }
+  if (pl->floats == 1)
   for (b = 0; b < pl->nboxes; b++)
     if (pl->boxes[b].kind == BX_FLOAT) {
       int n = pic_index(pl->p->t + pl->boxes[b].off);
@@ -2743,6 +2885,35 @@ static void number_notes(Layout *L, u32 i, u32 *fc, u32 *ec)
    most 64 ahead, as edits are local) and kept if the version, width, label, note numbers and
    hyphenation are the same and they didn't go round floating objects. Notes are numbered here too.
    Then pagination, up to twice more while floats placed from the page or margin move */
+/* (performance 2026-12-30) the old layouts' paragraphs by address, sorted, made the first time one
+   isn't found close by (when many paragraphs went, as a long cut or Undo of a paste does): without it
+   every paragraph after such an edit was laid out again */
+typedef struct { const Para *p; u32 k; } OldEnt;
+typedef struct { OldEnt *e; u32 n; int tried; } OldIx;
+static int oldent_cmp(const void *a, const void *b)
+{
+  const OldEnt *x = (const OldEnt *)a, *y = (const OldEnt *)b;
+  unsigned long a1 = (unsigned long)x->p, b1 = (unsigned long)y->p;
+  return a1 < b1 ? -1 : a1 > b1 ? 1 : (x->k < y->k ? -1 : x->k > y->k);
+}
+static u32 old_index(Layout *L, OldIx *ix, const Para *p, u32 j)
+{
+  u32 lo = 0, hi, k;
+  if (!ix->tried) {
+    ix->tried = 1;
+    if ((ix->e = (OldEnt *)malloc((L->npl ? L->npl : 1) * sizeof(OldEnt)))) {
+      for (k = 0; k < L->npl; k++) { ix->e[k].p = L->pl[k].p; ix->e[k].k = k; }
+      ix->n = L->npl;
+      qsort(ix->e, ix->n, sizeof(OldEnt), oldent_cmp);
+    }
+  }
+  if (!ix->e) return L->npl;
+  hi = ix->n;
+  while (lo < hi) { u32 mid = (lo + hi) / 2; if ((unsigned long)ix->e[mid].p < (unsigned long)p) lo = mid + 1; else hi = mid; }
+  for (; lo < ix->n && ix->e[lo].p == p; lo++)
+    if (ix->e[lo].k >= j && L->pl[ix->e[lo].k].p == p) return ix->e[lo].k;     /* (not one already taken) */
+  return L->npl;
+}
 int lay_update_part(Layout *L, u32 budget)
 {
   Doc *d = L->d;
@@ -2752,6 +2923,7 @@ int lay_update_part(Layout *L, u32 budget)
   int stopped = 0, oom = 0;
   u32 notes = 0, enotes = 0, fshown = 0, eshown = 0;
   int ohead = 0, othid = 0;             /* (WP11) Outline view: the last heading's level; a table's first paragraph hidden */
+  OldIx oldix = { NULL, 0, 0 };
   L->laid = 0;
   if (!(npl = (ParaLay *)calloc(d->np ? d->np : 1, sizeof(ParaLay)))) return 0;
   if (d->nlists && !(cnt = (u32 *)calloc((size_t)d->nlists * 9, sizeof(u32)))) { free(npl); return 0; }
@@ -2803,6 +2975,7 @@ int lay_update_part(Layout *L, u32 budget)
       if (lv) ohead = lv;
     }
     for (k = j; k < L->npl && k < j + 64; k++) if (L->pl[k].p == p) { found = k; break; }
+    if (found == L->npl && j + 64 < L->npl) found = old_index(L, &oldix, p, j);      /* (further on: after a long cut) */
     if (found < L->npl && L->pl[found].laid && L->pl[found].ver == p->ver && L->pl[found].avail == avail && !strcmp(L->pl[found].label, label) &&
         L->pl[found].notebase == notebase && L->pl[found].enotebase == enotebase && L->pl[found].hyph == d->hyphenate && !L->pl[found].shaped &&
         (L->pl[found].hidden == 2 || L->pl[found].hidden == L->showhidden) &&   /* (WP9: hidden text shown or not) */
@@ -2832,6 +3005,7 @@ int lay_update_part(Layout *L, u32 budget)
     }
   }
   free(cnt);
+  free(oldix.e);
   for (i = 0; i < L->npl; i++) pl_free(&L->pl[i]);
   free(L->pl);
   L->pl = npl; L->npl = d->np;
@@ -2898,8 +3072,8 @@ i32 lay_text_x(Layout *L, const Box *b, const char *t, u32 off)
   if ((b->lvl & 1) || b->vis) return intl_text_x(L, b, t, off);     /* (WP27) */
   if (off <= b->off) return b->x;
   if (b->kind != BX_TEXT || off >= b->off + b->len) return b->x + b->w;
-  z = lay_face(L, &b->f);
-  return b->x + (i32)((measure(L, z, t + b->off, off - b->off, &b->f) + QFINE / 2) / QFINE);
+  z = lay_face(L, b->fp);
+  return b->x + (i32)((measure(L, z, t + b->off, off - b->off, b->fp) + QFINE / 2) / QFINE);
 }
 /* the line byte off is on; a wrap point belongs to the line after it */
 static u32 line_of(ParaLay *pl, u32 off)
@@ -3172,6 +3346,62 @@ static i32 fsin(int i) { i &= 63; return i <= 16 ? qsin[i] : i <= 32 ? qsin[32 -
 static i32 fcos(int i) { return fsin(i + 16); }
 #define PT(X, Y) do { if (n < max) { xy[2 * n] = (X); xy[2 * n + 1] = (Y); n++; } } while (0)
 /* see layout.h: Word's preset shapes approximated; a shape not known here comes out as its box */
+static const Image *sp_im;           /* (parity 2026-12-30) the object shape_points_im is drawing */
+long shape_adj(int k, long def)
+{
+  if (!sp_im || k < 0 || k > 7 || !(sp_im->fx.adjset & (1 << k))) return def;
+  return sp_im->fx.adj[k];
+}
+u32 shape_points_im(const Image *im, int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
+{
+  u32 n;
+  sp_im = im && im->fx.adjset ? im : NULL;
+  n = shape_points(shape, w, h, xy, max, closed);
+  sp_im = NULL;
+  return n;
+}
+u32 shape_inner_im(const Image *im, int shape, i32 w, i32 h, i32 *seg, u32 max)
+{
+  u32 n;
+  if (shape < SHX_FIRST) return 0;
+  sp_im = im && im->fx.adjset ? im : NULL;
+  n = shapex_inner(shape, w, h, seg, max);
+  sp_im = NULL;
+  return n;
+}
+#define ADJ(k, def, of) ((i32)((long long)(of) * shape_adj(k, def) / 100000))
+u32 shape_wedgebox(i32 *xy, u32 max, i32 w, i32 h, i32 r, i32 tx, i32 ty)
+{
+  u32 n = 0;
+  int edge, c;
+  long dxn = (long long)(tx - w / 2) * h / 1000, dyn = (long long)(ty - h / 2) * w / 1000;
+  /* the side the point is beyond: 0 top, 1 right, 2 bottom, 3 left (-1: inside, no wedge) */
+  edge = tx >= 0 && tx <= w && ty >= 0 && ty <= h ? -1 : labs(dyn) >= labs(dxn) ? (dyn > 0 ? 2 : 0) : (dxn > 0 ? 1 : 3);
+  if (r > w / 2) r = w / 2;
+  if (r > h / 2) r = h / 2;
+  for (c = 0; c < 4; c++) {
+    /* side c, then the corner after it (clockwise from the top left) */
+    i32 len = c & 1 ? h : w;
+    if (edge == c) {
+      /* the wedge's base: a sixth of the side, the third of it nearer the point */
+      long along = c & 1 ? ty : tx;
+      i32 b0 = along < len / 2 ? len / 6 : len * 2 / 3, b1 = along < len / 2 ? len / 3 : len * 5 / 6, p0, p1;
+      p0 = c < 2 ? b0 : len - b1; p1 = c < 2 ? b1 : len - b0;
+      if (c == 0) { PT(p0, 0); PT(tx, ty); PT(p1, 0); }
+      else if (c == 1) { PT(w, p0); PT(tx, ty); PT(w, p1); }
+      else if (c == 2) { PT(w - p0, h); PT(tx, ty); PT(w - p1, h); }
+      else { PT(0, h - p0); PT(tx, ty); PT(0, h - p1); }
+    }
+    {
+      static const int ox[4] = { 1, 1, 0, 0 }, oy[4] = { 0, 1, 1, 0 };
+      i32 cx = ox[c] ? w - r : r, cy = oy[c] ? h - r : r;
+      int i;
+      if (!r) PT(ox[c] ? w : 0, oy[c] ? h : 0);
+      else for (i = 0; i <= 8; i++) { int a = 2700 + c * 900 + i * 900 / 8; PT(cx + (i32)((long)r * icos(a) / TRIG_ONE), cy + (i32)((long)r * isin(a) / TRIG_ONE)); }
+    }
+  }
+  return n;
+}
 u32 shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
 {
   u32 n = 0;
@@ -3180,7 +3410,7 @@ u32 shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
   switch (shape) {
   case SH_ROUNDRECT: {
     /* corners a sixth of the shorter side (Word's default), a quarter circle in 8 steps each */
-    i32 r = (w < h ? w : h) / 6;
+    i32 r = ADJ(0, 16667, w < h ? w : h);        /* ((parity 2026-12-30) adj, of the shorter side) */
     static const int cx[4] = { 1, 1, 0, 0 }, cy[4] = { 0, 1, 1, 0 };
     int c;
     for (c = 0; c < 4; c++) {
@@ -3199,15 +3429,15 @@ u32 shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
     *closed = 0; PT(0, 0); PT(w, h);
     break;
   case SH_TRIANGLE:
-    PT(w / 2, 0); PT(w, h); PT(0, h);
+    PT(ADJ(0, 50000, w), 0); PT(w, h); PT(0, h);
     break;
   case SH_DIAMOND:
     PT(w / 2, 0); PT(w, h / 2); PT(w / 2, h); PT(0, h / 2);
     break;
   case SH_RARROW: {
     /* Word's default: the shaft half the height, the head as long as half the shorter side */
-    i32 hx = w - (w < h ? w : h) / 2;
-    PT(0, h / 4); PT(hx, h / 4); PT(hx, 0); PT(w, h / 2); PT(hx, h); PT(hx, 3 * h / 4); PT(0, 3 * h / 4);
+    i32 hx = w - ADJ(1, 50000, w < h ? w : h), t = ADJ(0, 50000, h) / 2;   /* (adj1 the shaft's height, adj2 the head's length) */
+    PT(0, h / 2 - t); PT(hx, h / 2 - t); PT(hx, 0); PT(w, h / 2); PT(hx, h); PT(hx, h / 2 + t); PT(0, h / 2 + t);
     break;
   }
   case SH_STAR: {
@@ -3244,31 +3474,35 @@ u32 shape_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
     break;
   }
   case SH_HEXAGON:
+    if (shape_adj(0, -1) >= 0) { i32 o = ADJ(0, 25000, w < h ? w : h); PT(o, 0); PT(w - o, 0); PT(w, h / 2); PT(w - o, h); PT(o, h); PT(0, h / 2); break; }
     PT(w / 4, 0); PT(w - w / 4, 0); PT(w, h / 2); PT(w - w / 4, h); PT(w / 4, h); PT(0, h / 2);
     break;
   case SH_OCTAGON: {
-    i32 c = (w < h ? w : h) * 293 / 1000;
+    i32 c = ADJ(0, 29300, w < h ? w : h);
     PT(c, 0); PT(w - c, 0); PT(w, c); PT(w, h - c); PT(w - c, h); PT(c, h); PT(0, h - c); PT(0, c);
     break;
   }
-  case SH_PARALLELOGRAM: { i32 o = (w < h ? w : h) / 4; PT(o, 0); PT(w, 0); PT(w - o, h); PT(0, h); break; }
-  case SH_TRAPEZOID: { i32 o = (w < h ? w : h) / 4; PT(o, 0); PT(w - o, 0); PT(w, h); PT(0, h); break; }
+  case SH_PARALLELOGRAM: { i32 o = ADJ(0, 25000, w < h ? w : h); PT(o, 0); PT(w, 0); PT(w - o, h); PT(0, h); break; }
+  case SH_TRAPEZOID: { i32 o = ADJ(0, 25000, w < h ? w : h); PT(o, 0); PT(w - o, 0); PT(w, h); PT(0, h); break; }
   case SH_RTRIANGLE: PT(0, 0); PT(w, h); PT(0, h); break;
-  case SH_LARROW: { i32 hx = (w < h ? w : h) / 2; PT(w, h / 4); PT(hx, h / 4); PT(hx, 0); PT(0, h / 2); PT(hx, h); PT(hx, 3 * h / 4); PT(w, 3 * h / 4); break; }
-  case SH_UARROW: { i32 hy = (w < h ? w : h) / 2; PT(w / 4, h); PT(w / 4, hy); PT(0, hy); PT(w / 2, 0); PT(w, hy); PT(3 * w / 4, hy); PT(3 * w / 4, h); break; }
-  case SH_DARROW: { i32 hy = h - (w < h ? w : h) / 2; PT(w / 4, 0); PT(3 * w / 4, 0); PT(3 * w / 4, hy); PT(w, hy); PT(w / 2, h); PT(0, hy); PT(w / 4, hy); break; }
+  case SH_LARROW: { i32 hx = ADJ(1, 50000, w < h ? w : h), t = ADJ(0, 50000, h) / 2; PT(w, h / 2 - t); PT(hx, h / 2 - t); PT(hx, 0); PT(0, h / 2); PT(hx, h); PT(hx, h / 2 + t); PT(w, h / 2 + t); break; }
+  case SH_UARROW: { i32 hy = ADJ(1, 50000, w < h ? w : h), t = ADJ(0, 50000, w) / 2; PT(w / 2 - t, h); PT(w / 2 - t, hy); PT(0, hy); PT(w / 2, 0); PT(w, hy); PT(w / 2 + t, hy); PT(w / 2 + t, h); break; }
+  case SH_DARROW: { i32 hy = h - ADJ(1, 50000, w < h ? w : h), t = ADJ(0, 50000, w) / 2; PT(w / 2 - t, 0); PT(w / 2 + t, 0); PT(w / 2 + t, hy); PT(w, hy); PT(w / 2, h); PT(0, hy); PT(w / 2 - t, hy); break; }
   case SH_PLUS: {
-    i32 c = (w < h ? w : h) / 4;
+    i32 c = ADJ(0, 25000, w < h ? w : h);
     PT(c, 0); PT(w - c, 0); PT(w - c, c); PT(w, c); PT(w, h - c); PT(w - c, h - c); PT(w - c, h); PT(c, h); PT(c, h - c); PT(0, h - c); PT(0, c); PT(c, c);
     /* (Word's plus: arms a quarter in from each side) */
     break;
   }
   case SH_CALLOUT:
-    /* a box with a wedge from its bottom edge to a point below it, left of the middle (Word's default) */
+    /* a box with a wedge from its bottom edge to a point below it, left of the middle (Word's default);
+       (parity 2026-12-30) adj1/adj2 move the point (from the middle, of the width and height) */
+    if (shape_adj(0, -999999) != -999999 || shape_adj(1, -999999) != -999999)
+      return shape_wedgebox(xy, max, w, h, 0, w / 2 + ADJ(0, -20833, w), h / 2 + ADJ(1, 62500, h));
     PT(0, 0); PT(w, 0); PT(w, h); PT(w / 3, h); PT(w * 292 / 1000, h + h / 8); PT(w / 6, h); PT(0, h);
     break;
-  case SH_CHEVRON: { i32 o = (w < h ? w : h) / 2; PT(0, 0); PT(w - o, 0); PT(w, h / 2); PT(w - o, h); PT(0, h); PT(o, h / 2); break; }
-  case SH_HOMEPLATE: { i32 o = (w < h ? w : h) / 2; PT(0, 0); PT(w - o, 0); PT(w, h / 2); PT(w - o, h); PT(0, h); break; }
+  case SH_CHEVRON: { i32 o = ADJ(0, 50000, w < h ? w : h); PT(0, 0); PT(w - o, 0); PT(w, h / 2); PT(w - o, h); PT(0, h); PT(o, h / 2); break; }
+  case SH_HOMEPLATE: { i32 o = ADJ(0, 50000, w < h ? w : h); PT(0, 0); PT(w - o, 0); PT(w, h / 2); PT(w - o, h); PT(0, h); break; }
   case SH_STAR4:
     for (i = 0; i < 8; i++) {
       int a = 2700 + i * 450;
@@ -3296,6 +3530,55 @@ void shape_arrowhead(i32 w, i32 h, i32 lw, i32 *xy)
   xy[0] = w; xy[1] = h;
   xy[2] = (i32)(w - (ux * s + uy * s / 2) / 1000); xy[3] = (i32)(h - (uy * s - ux * s / 2) / 1000);
   xy[4] = (i32)(w - (ux * s - uy * s / 2) / 1000); xy[5] = (i32)(h - (uy * s + ux * s / 2) / 1000);
+}
+/* see layout.h */
+int shape_ends(const Image *im, i32 w, i32 h, i32 lw, i32 *xy, int *np)
+{
+  static const int mul[3] = { 2, 3, 5 };
+  int e, n = 0, ff = 0;
+  i32 ex[2][4];                 /* each end: its tip, then a point before it on the line */
+  if (im->kind != OBJ_SHAPE) return 0;
+  if (im->shape == SH_FREEFORM) {
+    /* (an open freeform's ends: a connector read from a document, its first path's first and last points) */
+    const Freeform *f = im->ff;
+    u32 m;
+    if (!f || !f->np || f->p[0].closed || f->p[0].n < 2 || f->tool != INK_NONE || (!im->fx.head && !im->fx.tail)) return 0;
+    m = f->p[0].n;
+    ff_point(f, w, h, 0, 0, &ex[0][0], &ex[0][1]); ff_point(f, w, h, 0, 1, &ex[0][2], &ex[0][3]);
+    ff_point(f, w, h, 0, m - 1, &ex[1][0], &ex[1][1]); ff_point(f, w, h, 0, m - 2, &ex[1][2], &ex[1][3]);
+    ff = 1;
+  } else if (im->shape == SH_LINE || im->shape == SH_ARROW) {
+    ex[0][0] = 0; ex[0][1] = 0; ex[0][2] = w; ex[0][3] = h;
+    ex[1][0] = w; ex[1][1] = h; ex[1][2] = 0; ex[1][3] = 0;
+  } else return 0;
+  for (e = 0; e < 2; e++) {
+    int kind = e ? im->fx.tail : im->fx.head, sw = e ? im->fx.tailw : im->fx.headw, sl = e ? im->fx.taill : im->fx.headl, k, m = 0;
+    long ux, uy, tx = ex[e][0], ty = ex[e][1], dx = ex[e][0] - ex[e][2], dy = ex[e][1] - ex[e][3], W, L, len;
+    i32 *o = xy + n * 2 * AE_MAXPTS;
+    if (kind == AE_DEFAULT) { kind = e && !ff && im->shape == SH_ARROW ? AE_TRIANGLE : AE_NONE; if (kind == AE_TRIANGLE) sw = sl = 1; }
+    if (kind == AE_NONE || kind >= AE_N) continue;
+    /* along the line towards this end, thousandths (its length by Newton's way from a fair guess) */
+    len = labs(dx) + labs(dy);
+    if (len) { int q; for (q = 0; q < 8; q++) len = (len + (dx * dx + dy * dy) / len) / 2; }
+    if (!len) len = 1;
+    ux = dx * 1000 / len; uy = dy * 1000 / len;
+    W = (long)lw * mul[sw > 2 ? 1 : sw]; L = (long)lw * mul[sl > 2 ? 1 : sl];
+    if (W < 80 * mul[sw > 2 ? 1 : sw] / 2) W = 80L * mul[sw > 2 ? 1 : sw] / 2;
+    if (L < 80 * mul[sl > 2 ? 1 : sl] / 2) L = 80L * mul[sl > 2 ? 1 : sl] / 2;
+#define AEP(a, b) do { o[2 * m] = (i32)(tx + (ux * (a) - uy * (b)) / 1000); o[2 * m + 1] = (i32)(ty + (uy * (a) + ux * (b)) / 1000); m++; } while (0)
+    switch (kind) {
+    case AE_TRIANGLE: AEP(0, 0); AEP(-L, W / 2); AEP(-L, -W / 2); break;
+    case AE_STEALTH: AEP(0, 0); AEP(-L, W / 2); AEP(-L * 6 / 10, 0); AEP(-L, -W / 2); break;
+    case AE_ARROW: AEP(0, 0); AEP(-L, W / 2); AEP(-L, W / 2 - lw); AEP(-lw * 2, 0); AEP(-L, -W / 2 + lw); AEP(-L, -W / 2); break;
+    case AE_DIAMOND: AEP(L / 2, 0); AEP(0, W / 2); AEP(-L / 2, 0); AEP(0, -W / 2); break;
+    case AE_OVAL:
+      for (k = 0; k < AE_MAXPTS; k++) AEP((long)icos(k * 300) * (L / 2) / TRIG_ONE, (long)isin(k * 300) * (W / 2) / TRIG_ONE);
+      break;
+    }
+#undef AEP
+    np[n++] = m;
+  }
+  return n;
 }
 /* see layout.h: the new place kept as offsets from the margin across, and from the paragraph's top
    (or the margin) down, alignment cleared so the object stays where it was dropped */
@@ -3380,4 +3663,39 @@ int lay_restack(Layout *L, u32 fi, int how)
   doc_end(d, c);
   free(ord); free(fb);
   return 1;
+}
+
+/* ---- (parity 2026-12-30) alignment guides */
+int snap_axis(const i32 *tg, int n, i32 lo, i32 hi, i32 tol, i32 *shift, i32 *guide)
+{
+  i32 e[3], best = tol + 1;
+  int i, k, found = 0;
+  e[0] = lo; e[1] = lo + (hi - lo) / 2; e[2] = hi;
+  *shift = 0; *guide = -1;
+  for (i = 0; i < n; i++)
+    for (k = 0; k < 3; k++) {
+      i32 dd = tg[i] - e[k], ad = dd < 0 ? -dd : dd;
+      if (ad < best) { best = ad; *shift = dd; *guide = tg[i]; found = 1; }
+    }
+  return found;
+}
+int lay_snap(Layout *L, u32 page, int img, i32 l, i32 t, i32 r, i32 b, i32 tol, i32 *dx, i32 *dy, i32 *gx, i32 *gy)
+{
+  const PageSetup *pg = lay_page(L, page);
+  i32 xs[64], ys[64];
+  int nx = 0, ny = 0, sx, sy;
+  u32 i;
+  *dx = *dy = 0; *gx = *gy = -1;
+  if (!pg) return 0;
+  xs[nx++] = 0; xs[nx++] = pg->width / 2; xs[nx++] = pg->width; xs[nx++] = pg->left; xs[nx++] = pg->width - pg->right;
+  ys[ny++] = 0; ys[ny++] = pg->height / 2; ys[ny++] = pg->height; ys[ny++] = pg->top; ys[ny++] = pg->height - pg->bottom;
+  for (i = 0; i < L->nfloats && nx + 3 <= 64 && ny + 3 <= 64; i++) {
+    const FloatBox *f = &L->floats[i];
+    if (f->page != page || f->img == img || f->wrap == WRAP_INLINE || f->w <= 0 || f->h <= 0) continue;
+    xs[nx++] = f->x; xs[nx++] = f->x + f->w / 2; xs[nx++] = f->x + f->w;
+    ys[ny++] = f->y; ys[ny++] = f->y + f->h / 2; ys[ny++] = f->y + f->h;
+  }
+  sx = snap_axis(xs, nx, l, r, tol, dx, gx);
+  sy = snap_axis(ys, ny, t, b, tol, dy, gy);
+  return sx || sy;
 }

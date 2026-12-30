@@ -118,37 +118,37 @@ static int wp27_draw_box(struct Data *d, Object *obj, struct RastPort *rp, const
   char v[2048];
   u32 n;
   ULONG pen;
-  if (b->kind != BX_TEXT || ENCLOSURE(&b->f)) return 0;
-  if (!(b->f.eal & EAL_COMBINE) && !b->vis && !intl_foreign(t, b->off, b->len)) return 0;
-  pen = (ULONG)pen_for(d, obj, b->f.color);
+  if (b->kind != BX_TEXT || ENCLOSURE(b->fp)) return 0;
+  if (!(b->fp->eal & EAL_COMBINE) && !b->vis && !intl_foreign(t, b->off, b->len)) return 0;
+  pen = (ULONG)pen_for(d, obj, b->fp->color);
   SetAPen(rp, pen); SetDrMd(rp, JAM1);
-  if (b->f.eal & EAL_COMBINE) {
+  if (b->fp->eal & EAL_COMBINE) {
     /* two lines in one: the first half over the second, at half size, in brackets */
     static const char *const br[EB_N][2] = { { "", "" }, { "(", ")" }, { "[", "]" }, { "<", ">" }, { "{", "}" } };
-    CharFmt hf = b->f;
+    CharFmt hf = *b->fp;
     u32 k = 0, cnt = 0, o, mid, end = b->off + b->len;
-    LONG sz = tx(d, b->f.size * 10), bw = 0;
-    int brk = EAL_BRACKETS(&b->f);
+    LONG sz = tx(d, b->fp->size * 10), bw = 0;
+    int brk = EAL_BRACKETS(b->fp);
     for (o = b->off; o < end; o = (u32)utf8_next(t, end, o)) cnt++;
     for (o = b->off; o < end && k < (cnt + 1) / 2; o = (u32)utf8_next(t, end, o)) k++;
     mid = o;
-    hf.size = (u16)((b->f.size + 1) / 2); hf.eal = 0;
+    hf.size = (u16)((b->fp->size + 1) / 2); hf.eal = 0;
     if (brk && brk < EB_N) {
-      FaceSize *z = lay_face(d->lay, &b->f);
+      FaceSize *z = lay_face(d->lay, b->fp);
       bw = z ? tx(d, (i32)(fonts_text(z, br[brk][0], 1) / QFINE)) : 0;
-      intl_text(d, obj, rp, &b->f, br[brk][0], 1, x, base);
-      intl_text(d, obj, rp, &b->f, br[brk][1], 1, x + tx(d, b->w) - bw, base);
+      intl_text(d, obj, rp, b->fp, br[brk][0], 1, x, base);
+      intl_text(d, obj, rp, b->fp, br[brk][1], 1, x + tx(d, b->w) - bw, base);
     }
     intl_text(d, obj, rp, &hf, t + b->off, mid - b->off, x + bw, base - sz * 2 / 5);
     intl_text(d, obj, rp, &hf, t + mid, end - mid, x + bw, base + sz / 10);
     return 1;
   }
-  if (b->vis && (n = lay_visual(d->lay, b, t, v, sizeof v))) intl_text(d, obj, rp, &b->f, v, n, x, base);
-  else intl_text(d, obj, rp, &b->f, t + b->off, b->len, x, base);
-  if (b->f.flags & (CF_UNDERLINE | CF_STRIKE)) {
+  if (b->vis && (n = lay_visual(d->lay, b, t, v, sizeof v))) intl_text(d, obj, rp, b->fp, v, n, x, base);
+  else intl_text(d, obj, rp, b->fp, t + b->off, b->len, x, base);
+  if (b->fp->flags & (CF_UNDERLINE | CF_STRIKE)) {
     LONG w = tx(d, b->w);
-    if (b->f.flags & CF_UNDERLINE) { Move(rp, x, base + 1 + d->zoom / 150); Draw(rp, x + w - 1, base + 1 + d->zoom / 150); }
-    if (b->f.flags & CF_STRIKE) { LONG sy = base - tx(d, b->f.size * 10 / 4); Move(rp, x, sy); Draw(rp, x + w - 1, sy); }
+    if (b->fp->flags & CF_UNDERLINE) { Move(rp, x, base + 1 + d->zoom / 150); Draw(rp, x + w - 1, base + 1 + d->zoom / 150); }
+    if (b->fp->flags & CF_STRIKE) { LONG sy = base - tx(d, b->fp->size * 10 / 4); Move(rp, x, sy); Draw(rp, x + w - 1, sy); }
   }
   return 1;
 }
@@ -159,24 +159,24 @@ static void wp27_draw_marks(struct Data *d, Object *obj, struct RastPort *rp, Pa
   u32 k, e;
   for (k = ln->box0; k < ln->box0 + ln->nbox; k = e) {
     const Box *b = &pl->boxes[k];
-    const Ruby *r = b->f.ruby ? intl_ruby(d->doc, b->f.ruby) : NULL;
+    const Ruby *r = b->fp->ruby ? intl_ruby(d->doc, b->fp->ruby) : NULL;
     i32 x0 = b->x, x1 = b->x + b->w;
     e = k + 1;
-    if (b->f.em && b->kind == BX_TEXT) {
+    if (b->fp->em && b->kind == BX_TEXT) {
       u32 o, end = b->off + b->len;
-      LONG rr = tx(d, b->f.size * 10 / 9) + 1;
-      SetAPen(rp, pen_for(d, obj, b->f.color));
+      LONG rr = tx(d, b->fp->size * 10 / 9) + 1;
+      SetAPen(rp, pen_for(d, obj, b->fp->color));
       for (o = b->off; o < end; o = (u32)utf8_next(pl->p->t, end, o)) {
         u32 nx = (u32)utf8_next(pl->p->t, end, o);
         LONG cx = lx + tx(d, (lay_text_x(d->lay, b, pl->p->t, o) + lay_text_x(d->lay, b, pl->p->t, nx)) / 2);
-        LONG cy = b->f.em == EM_UNDERDOT ? base + tx(d, b->f.size * 10 / 4) : base - tx(d, b->f.size * 10) - rr;
+        LONG cy = b->fp->em == EM_UNDERDOT ? base + tx(d, b->fp->size * 10 / 4) : base - tx(d, b->fp->size * 10) - rr;
         if (pl->p->t[o] == ' ') continue;
-        if (b->f.em == EM_CIRCLE) DrawEllipse(rp, cx, cy, rr, rr);
+        if (b->fp->em == EM_CIRCLE) DrawEllipse(rp, cx, cy, rr, rr);
         else RectFill(rp, cx - rr / 2, cy - rr / 2, cx + rr / 2, cy + rr / 2);
       }
     }
     if (!r) continue;
-    while (e < ln->box0 + ln->nbox && pl->boxes[e].f.ruby == b->f.ruby) {
+    while (e < ln->box0 + ln->nbox && pl->boxes[e].fp->ruby == b->fp->ruby) {
       if (pl->boxes[e].x < x0) x0 = pl->boxes[e].x;
       if (pl->boxes[e].x + pl->boxes[e].w > x1) x1 = pl->boxes[e].x + pl->boxes[e].w;
       e++;
@@ -190,7 +190,7 @@ static void wp27_draw_marks(struct Data *d, Object *obj, struct RastPort *rp, Pa
       if (!(rz = lay_face(d->lay, &rf)) || !len) continue;
       tw = (i32)(fonts_text(rz, r->text, len) / QFINE);
       gx = r->align == RA_LEFT ? x0 : r->align == RA_RIGHT ? x1 - tw : (x0 + x1 - tw) / 2;
-      SetAPen(rp, pen_for(d, obj, b->f.color));
+      SetAPen(rp, pen_for(d, obj, b->fp->color));
       if ((r->align == RA_DLETTER || r->align == RA_DSPACE) && tw < x1 - x0) {
         /* distributed: the guide's characters spread over the base */
         u32 o, nc = 0;
@@ -200,10 +200,10 @@ static void wp27_draw_marks(struct Data *d, Object *obj, struct RastPort *rp, Pa
         at = x0 + (r->align == RA_DSPACE || nc < 2 ? gap / 2 : 0);
         for (o = 0; o < len; ) {
           u32 nx = (u32)utf8_next(r->text, len, o);
-          intl_text(d, obj, rp, &rf, r->text + o, nx - o, lx + tx(d, at), base - tx(d, r->raise ? r->raise * 10 : b->f.size * 10));
+          intl_text(d, obj, rp, &rf, r->text + o, nx - o, lx + tx(d, at), base - tx(d, r->raise ? r->raise * 10 : b->fp->size * 10));
           at += (i32)(fonts_text(rz, r->text + o, nx - o) / QFINE) + gap; o = nx;
         }
-      } else intl_text(d, obj, rp, &rf, r->text, len, lx + tx(d, gx), base - tx(d, r->raise ? r->raise * 10 : b->f.size * 10));
+      } else intl_text(d, obj, rp, &rf, r->text, len, lx + tx(d, gx), base - tx(d, r->raise ? r->raise * 10 : b->fp->size * 10));
     }
   }
 }

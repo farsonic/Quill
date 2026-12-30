@@ -35,7 +35,8 @@
  *            it through wpN_command, or 0 to leave the key alone.
  *  Startup   wpN_init() once after the application and first window exist; wpN_cleanup() at the end.
  *  Words     Every string through tr(), with its row in tools/lang/wp<n>.py (see tools/mklang.py);
- *            run python3 tools/mklang.py (it writes them into your section of amiga/lang_table.h)
+ *            run python3 tools/mklang.py (it writes them into your section of amiga/lang_table.h, and
+ *            amiga/lang_pack.h, the packed form lang.c is built with)
  *            and python3 tools/langcheck.py amiga/wp_<name>.c to find strings without a row.
  *  Language  wpN_package.drop (after menus; leave it out if you have no windows of your own): close and
  *            dispose of your windows (OM_REMMEMBER from wp_app(), then MUI_DisposeObject, pointers NULL),
@@ -173,6 +174,7 @@ typedef struct {
   ULONG id;                         /* OT_BUTTON: the command it runs */
 } WpOption;
 void wp_options_add(const WpOption *rows, int n);
+void wp_options_early(void);            /* (parity 2026-12-30) settings needed before the first document: the region, the alignment guides */
 void wp_options_open(int pane);                      /* the window on a pane (OP_, or 7-9: the customizing panes) */
 /* Quill.prefs lines for the packages ("key=value"; main.c keeps the lines it doesn't read itself) */
 const char *wp_pref(const char *key);                /* NULL: not set */

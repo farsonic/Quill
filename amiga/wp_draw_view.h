@@ -96,6 +96,20 @@ static int dv_leaf(struct Data *d, Object *obj, struct RastPort *rp, const ObjPa
       for (i = 0; i + 1 < n + (p->closed && n == p->n ? 1 : 0); i++) thick_line(rp, xy[2 * i], xy[2 * i + 1], xy[2 * ((i + 1) % n)], xy[2 * ((i + 1) % n) + 1], th);
       if (th > 2 || n == 1)       /* round the joins (and a dot) */
         for (i = 0; i < n; i++) RectFill(rp, (xy[2 * i] >> 4) - (th - 1) / 2, (xy[2 * i + 1] >> 4) - (th - 1) / 2, (xy[2 * i] >> 4) + th / 2, (xy[2 * i + 1] >> 4) + th / 2);
+      if (k == 0) {
+        /* (parity 2026-12-30) an open freeform's line ends (a connector's arrowheads) */
+        i32 ah[4 * AE_MAXPTS];
+        LONG hx[2 * AE_MAXPTS];
+        int np[2], ne = shape_ends(src, t.cx, t.cy, src->lwidth * 5 / 2, ah, np), e, q;
+        for (e = 0; e < ne; e++) {
+          for (q = 0; q < np[e]; q++) {
+            i32 X, Y;
+            obj_point(&t, ah[e * 2 * AE_MAXPTS + 2 * q], ah[e * 2 * AE_MAXPTS + 2 * q + 1], &X, &Y);
+            hx[2 * q] = ox * 16 + (LONG)((long)X * 16 * d->zoom / 2000); hx[2 * q + 1] = oy * 16 + (LONG)((long)Y * 16 * d->zoom / 2000);
+          }
+          fill_poly(rp, hx, np[e]);
+        }
+      }
     }
     free(xy);
   }

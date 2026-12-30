@@ -333,7 +333,7 @@ END
 'LASTERROR';                              CALL chk 'LASTERROR', rc = 0
 
 /* the files it made */
-ADDRESS COMMAND 'Delete >NIL: RAM:QuillRexx#? QUIET'
+ADDRESS COMMAND 'Delete >NIL: RAM:QuillRexx(A|B|C|D|E|Merged|People)#? QUIET'   /* (not the log, still open) */
 CALL note 'TestAll:' pass + fails 'checks,' fails 'failed'
 CALL CLOSE('log')
 SAY 'TestAll:' pass + fails 'checks,' fails 'failed (RAM:QuillRexxTest.log)'

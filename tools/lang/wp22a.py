@@ -140,4 +140,9 @@ W = [
 ("points and above", "Punkt und mehr", "points et plus", "puntos y más", "punti e oltre"),
 # ---- the WordCraft sync of 2026-12
 ("Change the default page setup? New documents based on the Normal template will use it.", "Standardseiteneinrichtung ändern? Neue Dokumente auf Grundlage der Vorlage Normal verwenden sie.", "Modifier la mise en page par défaut ? Les nouveaux documents basés sur le modèle Normal l'utiliseront.", "¿Cambiar la configuración de página predeterminada? La usarán los documentos nuevos basados en la plantilla Normal.", "Modificare l'impostazione pagina predefinita? La useranno i nuovi documenti basati sul modello Normal."),
+("Save Embedded File As...", "Eingebettete Datei speichern unter...", "Enregistrer le fichier incorporé sous...", "Guardar archivo incrustado como...", "Salva file incorporato con nome..."),
+("Save Embedded File As", "Eingebettete Datei speichern unter", "Enregistrer le fichier incorporé sous", "Guardar archivo incrustado como", "Salva file incorporato con nome"),
+("Select an embedded object first: a picture that holds another program's file.", "Wählen Sie zuerst ein eingebettetes Objekt aus: ein Bild, das die Datei eines anderen Programms enthält.", "Sélectionnez d'abord un objet incorporé : une image contenant le fichier d'un autre programme.", "Seleccione primero un objeto incrustado: una imagen que contiene el archivo de otro programa.", "Selezionare prima un oggetto incorporato: un'immagine che contiene il file di un altro programma."),
+("The object's file isn't in the document.", "Die Datei des Objekts ist nicht im Dokument.", "Le fichier de l'objet n'est pas dans le document.", "El archivo del objeto no está en el documento.", "Il file dell'oggetto non è nel documento."),
+("%s\\ncouldn't be written.", "%s\\nkonnte nicht geschrieben werden.", "%s\\nn'a pas pu être écrit.", "%s\\nno se pudo escribir.", "%s\\nnon è stato possibile scriverlo."),
 ]

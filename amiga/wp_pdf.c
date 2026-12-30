@@ -25,7 +25,7 @@
 enum { ID_PDFX_IMAGE = ID_WP29_FIRST, ID_PDFX_OPTIONS, ID_PDFX_OPTOK };
 const char *wp_docpath(void);           /* main.c: the document's file ("" untitled) */
 
-static Object *optwin, *o_range, *o_from, *o_to, *o_dpi, *o_fmt, *o_outline, *o_subject, *o_keywords;
+static Object *optwin, *o_range, *o_from, *o_to, *o_dpi, *o_fmt, *o_outline, *o_tags, *o_subject, *o_keywords;
 static const UWORD dpis[] = { 72, 96, 150, 200, 300 };
 #define NDPI (int)(sizeof dpis / sizeof dpis[0])
 
@@ -56,6 +56,7 @@ static void open_options(void)
       Child, Label1(tr("Picture resolution")), Child, o_dpi = CycleObject, MUIA_Cycle_Entries, (ULONG)dpinames, MUIA_CycleChain, 1, End,
       Child, Label1(tr("Picture format")), Child, o_fmt = CycleObject, MUIA_Cycle_Entries, (ULONG)fmts, MUIA_CycleChain, 1, End,
       Child, Label1(tr("Bookmarks from headings")), Child, HGroup, Child, o_outline = CheckMark(TRUE), Child, HSpace(0), End,
+      Child, Label1(tr("Structure tags for accessibility")), Child, HGroup, Child, o_tags = CheckMark(TRUE), Child, HSpace(0), End,
       Child, Label2(tr("Subject")), Child, o_subject = StringObject, StringFrame, MUIA_String_MaxLen, 120, MUIA_CycleChain, 1, End,
       Child, Label2(tr("Keywords")), Child, o_keywords = StringObject, StringFrame, MUIA_String_MaxLen, 120, MUIA_CycleChain, 1, End,
     End;
@@ -72,6 +73,7 @@ static void open_options(void)
   set(o_dpi, MUIA_Cycle_Active, act);
   set(o_fmt, MUIA_Cycle_Active, pdf_options.format == PIMG_ILBM ? 1 : 0);
   set(o_outline, MUIA_Selected, pdf_options.outline ? TRUE : FALSE);
+  set(o_tags, MUIA_Selected, pdf_options.tags ? TRUE : FALSE);
   to_latin1(pdf_options.subject, lat, sizeof lat); set(o_subject, MUIA_String_Contents, (ULONG)lat);
   to_latin1(pdf_options.keywords, lat, sizeof lat); set(o_keywords, MUIA_String_Contents, (ULONG)lat);
   set(optwin, MUIA_Window_Open, TRUE);
@@ -92,6 +94,7 @@ static void options_done(void)
   get(o_dpi, MUIA_Cycle_Active, &v); pdf_options.dpi = dpis[v < (ULONG)NDPI ? v : 2];
   get(o_fmt, MUIA_Cycle_Active, &v); pdf_options.format = v ? PIMG_ILBM : PIMG_PNG;
   get(o_outline, MUIA_Selected, &v); pdf_options.outline = v != 0;
+  get(o_tags, MUIA_Selected, &v); pdf_options.tags = v != 0;
   get(o_subject, MUIA_String_Contents, &s); from_latin1(s ? (const char *)s : "", pdf_options.subject, sizeof pdf_options.subject);
   s = NULL;
   get(o_keywords, MUIA_String_Contents, &s); from_latin1(s ? (const char *)s : "", pdf_options.keywords, sizeof pdf_options.keywords);

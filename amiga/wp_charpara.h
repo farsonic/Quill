@@ -23,7 +23,7 @@ enum {
 };
 /* the Text Effects list's entries */
 enum { C_EF_OUTLINE, C_EF_SHADOW, C_EF_EMBOSS, C_EF_ENGRAVE, C_EF_HIDDEN, C_EF_SHADE, C_EF_ULCOLOR, C_EF_ENCLOSE, C_EF_LIGSTD, C_EF_LIGNONE,
-       C_EF_OLDSTYLE, C_EF_LINING, C_EF_CLEAR, C_EF_N };
+       C_EF_OLDSTYLE, C_EF_LINING, C_EF_TABULAR, C_EF_PROPNUM, C_EF_CLEAR, C_EF_N };
 
 /* ---- WP10's commands */
 enum {

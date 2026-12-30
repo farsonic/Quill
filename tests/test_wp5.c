@@ -406,7 +406,7 @@ static void display(void)
   {
     u32 k;
     int plain = 0;
-    for (k = 0; k < L->pl[0].nboxes; k++) if (L->pl[0].boxes[k].off == 5 && !L->pl[0].boxes[k].f.rev) plain = 1;
+    for (k = 0; k < L->pl[0].nboxes; k++) if (L->pl[0].boxes[k].off == 5 && !L->pl[0].boxes[k].fp->rev) plain = 1;
     ok("wp5 display: and shows the insertion as plain text", plain);
   }
   rv_set_mode(d, RVM_ORIGINAL);
@@ -418,7 +418,7 @@ static void display(void)
   rv_set_mode(d, RVM_ALL);
   rv_show_person(d, "Bob", 0);
   lay_update(L);
-  ok("wp5 display: Bob's markup hidden: his deletion goes, Ann's insertion shows", hidden_bytes(L, 0) == 3 && box_at(L, 0, 5) && box_at(L, 0, 5)->f.rev == REV_INS);
+  ok("wp5 display: Bob's markup hidden: his deletion goes, Ann's insertion shows", hidden_bytes(L, 0) == 3 && box_at(L, 0, 5) && box_at(L, 0, 5)->fp->rev == REV_INS);
   ok("wp5 display: people shown", rv_person_shown(d, "Ann") && !rv_person_shown(d, "Bob"));
   rv_show_person(d, NULL, 1);
   rv_set_hide(d, RVH_INSDEL);
@@ -446,7 +446,7 @@ static void display(void)
   ok("wp5 balloons: Formatted: Italic", !strcmp(t, "Formatted: Italic"));
   rv_set_mode(d, RVM_ORIGINAL);
   lay_update(L);
-  ok("wp5 display: Original shows the old formatting", !(L->pl[0].boxes[0].f.flags & CF_ITALIC));
+  ok("wp5 display: Original shows the old formatting", !(L->pl[0].boxes[0].fp->flags & CF_ITALIC));
   ok("wp5 display: settings change the layout's key", rv_sig(d) != 0);
   rv_set_mode(d, RVM_ALL);
   /* Accept All Changes Shown: only Ann's when Bob's are hidden */

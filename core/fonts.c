@@ -4,6 +4,7 @@
 #include <string.h>
 #include "fonts.h"
 #include "docx.h"      /* file_read */
+#include "charfx.h"    /* TYB_ */
 
 /* ------------------------------------------------------------------ */
 /* TrueType: big-endian tables; every offset is checked against the file */
@@ -122,6 +123,8 @@ static void face_drop(Face *f)
   free(f->adv); free(f->seg_end); free(f->seg_start); free(f->seg_off); free(f->seg_delta); free(f->glyphs);
   f->adv = NULL; f->seg_end = f->seg_start = f->seg_off = NULL; f->seg_delta = NULL; f->glyphs = NULL;
   free(f->kpair); free(f->kval); f->kpair = NULL; f->kval = NULL; f->nkern = 0; f->kernread = 0;
+  free(f->lig); f->lig = NULL; f->nlig = 0; f->gsubread = 0; memset(f->onum, 0, sizeof f->onum);
+  { int q; for (q = 0; q < f->nsubs; q++) { free(f->subs[q].in); free(f->subs[q].out); } free(f->subs); f->subs = NULL; f->nsubs = 0; }
 }
 /* the format 4 subtable (Windows, Unicode BMP) of a cmap */
 /* the format 4 subtable (Windows, Unicode BMP) of a cmap: Windows Unicode preferred, then a
@@ -770,4 +773,285 @@ u32 fonts_text_kern(FaceSize *z, const char *s, u32 n)
     w += d >= 0 ? (d + f->upm / 2) / f->upm : -((-d + f->upm / 2) / f->upm);
   }
   return w < 0 ? 0 : (u32)w;
+}
+
+/* ------------------------------------------------------------------ */
+/* (parity 2026-12-30) GSUB: standard ligatures and old-style figures, for Latin-1 text. A face's
+   ligatures are a short list (fi, fl, ffi, ffl, ff and the like), read the first time a run asks */
+#define MAXLIG 128
+static void lig_add(Face *f, const u8 *c, int n, u16 g)
+{
+  int i;
+  FLig *nl;
+  if (n < 2 || n > 4 || !g || g >= f->nglyphs || f->nlig >= MAXLIG) return;
+  for (i = 0; i < f->nlig; i++) if (f->lig[i].n == n && !memcmp(f->lig[i].c, c, (size_t)n)) return;     /* (the first lookup's wins) */
+  if (!(nl = (FLig *)realloc(f->lig, (f->nlig + 1) * sizeof *nl))) return;
+  f->lig = nl;
+  memset(&nl[f->nlig], 0, sizeof *nl);
+  memcpy(nl[f->nlig].c, c, (size_t)n); nl[f->nlig].n = (u8)n; nl[f->nlig].g = g;
+  f->nlig++;
+}
+/* one LigatureSubst subtable (format 1) */
+static void gsub_ligs(Face *f, const u8 *t, u32 len)
+{
+  u32 cov, ns, a;
+  if (len < 6 || be16(t) != 1) return;
+  cov = be16(t + 2); ns = be16(t + 4);
+  if (cov >= len) return;
+  for (a = 32; a < 256; a++) {
+    u32 g1 = f->latin_glyph[a], so, nl, i;
+    long ci;
+    if (!g1 || (ci = coverage(t + cov, len - cov, g1)) < 0 || (u32)ci >= ns || 6 + 2 * (u32)ci + 2 > len) continue;
+    so = be16(t + 6 + 2 * ci);
+    if (so + 2 > len) continue;
+    nl = be16(t + so);
+    for (i = 0; i < nl && so + 2 + 2 * i + 2 <= len; i++) {
+      u32 lo = so + be16(t + so + 2 + 2 * i), cc, k;
+      u8 c[4];
+      int ok = 1;
+      if (lo + 4 > len) continue;
+      cc = be16(t + lo + 2);
+      if (cc < 2 || cc > 4 || lo + 4 + 2 * (cc - 1) > len) continue;
+      c[0] = (u8)a;
+      for (k = 1; k < cc && ok; k++) {
+        u32 gk = be16(t + lo + 4 + 2 * (k - 1)), m[4];
+        if (latin_of(f, gk, m) < 1 || m[0] > 255) ok = 0; else c[k] = (u8)m[0];
+      }
+      if (ok) lig_add(f, c, (int)cc, (u16)be16(t + lo));
+    }
+  }
+}
+/* one SingleSubst subtable: the digits' substitutes */
+static void gsub_onum(Face *f, const u8 *t, u32 len)
+{
+  u32 fmt, cov, d;
+  if (len < 6) return;
+  fmt = be16(t); cov = be16(t + 2);
+  if (cov >= len) return;
+  for (d = 0; d < 10; d++) {
+    u32 g = f->latin_glyph['0' + d];
+    long ci;
+    if (!g || f->onum[d] || (ci = coverage(t + cov, len - cov, g)) < 0) continue;
+    if (fmt == 1) f->onum[d] = (u16)((g + (u32)be16(t + 4)) & 0xFFFF);
+    else if (fmt == 2 && (u32)ci < be16(t + 4) && 6 + 2 * (u32)ci + 2 <= len) f->onum[d] = (u16)be16(t + 6 + 2 * ci);
+    if (f->onum[d] >= f->nglyphs) f->onum[d] = 0;
+  }
+}
+/* (gsub_feature's type-1 subtables collected as pairs into this, when set: fonts_subst) */
+static FSub *gsub_into;
+#define MAXSUB 4096
+static void sub_pair(FSub *u, u32 a, u32 b)
+{
+  u32 i;
+  if (u->n >= MAXSUB || a > 65535 || b > 65535) return;
+  for (i = 0; i < u->n; i++) if (u->in[i] == a) return;      /* (the first subtable's wins) */
+  u->in[u->n] = (u16)a; u->out[u->n] = (u16)b; u->n++;
+}
+static void gsub_pairs(FSub *u, const u8 *t, u32 len)
+{
+  u32 fmt, cov, cf, n, i, k = 0;
+  if (len < 6) return;
+  fmt = be16(t); cov = be16(t + 2);
+  if (cov + 4 > len) return;
+  cf = be16(t + cov); n = be16(t + cov + 2);
+  /* each glyph of the coverage in its order: its index k */
+  if (cf == 1) {
+    for (i = 0; i < n && cov + 4 + 2 * i + 2 <= len; i++, k++) {
+      u32 g = be16(t + cov + 4 + 2 * i);
+      if (fmt == 1) sub_pair(u, g, (g + be16(t + 4)) & 0xFFFF);
+      else if (fmt == 2 && k < be16(t + 4) && 6 + 2 * k + 2 <= len) sub_pair(u, g, be16(t + 6 + 2 * k));
+    }
+  } else if (cf == 2) {
+    for (i = 0; i < n && cov + 4 + 6 * i + 6 <= len; i++) {
+      const u8 *r = t + cov + 4 + 6 * i;
+      u32 g, s0 = be16(r), e0 = be16(r + 2), base = be16(r + 4);
+      for (g = s0; g <= e0 && u->n < MAXSUB; g++) {
+        k = base + g - s0;
+        if (fmt == 1) sub_pair(u, g, (g + be16(t + 4)) & 0xFFFF);
+        else if (fmt == 2 && k < be16(t + 4) && 6 + 2 * k + 2 <= len) sub_pair(u, g, be16(t + 6 + 2 * k));
+      }
+    }
+  }
+}
+/* the lookups a feature names (in the first script's lists or any: every feature record of that
+   tag), each subtable given to liga (type 4) or onum (type 1), through extensions (type 7) */
+static void gsub_feature(Face *f, const u8 *g, u32 len, const char *tag, u32 want)
+{
+  u32 fl, ll, nf, i, nl;
+  if (len < 10) return;
+  fl = be16(g + 6); ll = be16(g + 8);
+  if (fl + 2 > len || ll + 2 > len) return;
+  nf = be16(g + fl); nl = be16(g + ll);
+  for (i = 0; i < nf && fl + 2 + 6 * i + 6 <= len; i++) {
+    const u8 *fr = g + fl + 2 + 6 * i;
+    u32 fo = fl + be16(fr + 4), n, j;
+    if (memcmp(fr, tag, 4) || fo + 4 > len) continue;
+    n = be16(g + fo + 2);
+    for (j = 0; j < n && fo + 4 + 2 * j + 2 <= len; j++) {
+      u32 li = be16(g + fo + 4 + 2 * j), lo, type, ns, s;
+      if (li >= nl || ll + 2 + 2 * li + 2 > len) continue;
+      lo = ll + be16(g + ll + 2 + 2 * li);
+      if (lo + 6 > len) continue;
+      type = be16(g + lo); ns = be16(g + lo + 4);
+      for (s = 0; s < ns && lo + 6 + 2 * s + 2 <= len; s++) {
+        u32 so = lo + be16(g + lo + 6 + 2 * s), ty = type;
+        if (so >= len) continue;
+        if (type == 7 && so + 8 <= len && be16(g + so) == 1) {
+          ty = be16(g + so + 2);
+          so += be32(g + so + 4);
+          if (so >= len) continue;
+        }
+        if (ty != want) continue;
+        if (want == 4) gsub_ligs(f, g + so, len - so); else if (gsub_into) gsub_pairs(gsub_into, g + so, len - so); else gsub_onum(f, g + so, len - so);
+      }
+    }
+  }
+}
+static void gsub_read(Face *f)
+{
+  FILE *fp;
+  u8 hdr[12], *dir = NULL, *t = NULL;
+  u32 ntab, len = 0;
+  long fsize;
+  int cff;
+  f->gsubread = 1;
+  if (!f->loaded || !(fp = fopen(f->path, "rb"))) return;
+  fseek(fp, 0, SEEK_END); fsize = ftell(fp); fseek(fp, 0, SEEK_SET);
+  if (sfnt_header(fp, f->index, hdr, &cff, fsize) && (ntab = be16(hdr + 4)) && ntab <= 64 && (dir = (u8 *)malloc(16 * ntab)) &&
+      fread(dir, 16, ntab, fp) == ntab && (t = read_table(fp, dir, (int)ntab, "GSUB", &len, fsize))) {
+    gsub_feature(f, t, len, "liga", 4);
+    gsub_feature(f, t, len, "onum", 1);
+  }
+  free(t); free(dir);
+  fclose(fp);
+}
+int fonts_lig(Face *f, const char *s, u32 n, u16 *g, u32 *used)
+{
+  u8 c[4];
+  u32 k = 0, i = 0, best = 0;
+  int j;
+  if (!f->gsubread) gsub_read(f);
+  if (!f->nlig) return 0;
+  while (k < 4 && i < n) {
+    int u = 1;
+    u32 cp = (u8)s[i];
+    if (cp >= 0x80) cp = utf8_get(s + i, n - i, &u);
+    if (cp > 255) break;
+    c[k++] = (u8)cp; i += (u32)u;
+    if (k >= 2)
+      for (j = 0; j < f->nlig; j++)
+        if (f->lig[j].n == k && !memcmp(f->lig[j].c, c, k)) { *g = f->lig[j].g; best = i; break; }
+  }
+  if (!best) return 0;
+  *used = best;
+  return 1;
+}
+u16 fonts_onum(Face *f, u32 c)
+{
+  if (c < '0' || c > '9') return 0;
+  if (!f->gsubread) gsub_read(f);
+  return f->onum[c - '0'];
+}
+u32 fonts_glyph_fine(FaceSize *z, u16 g)
+{
+  Face *f = z->face;
+  return f->upm && g < f->nglyphs && f->adv ? (f->adv[g] * (u32)z->size * 10UL * QFINE + f->upm / 2) / f->upm : 0;
+}
+u32 fonts_text_ty(FaceSize *z, const char *s, u32 n, int ty, int kern)
+{
+  Face *f = z->face;
+  u32 i = 0, prev = 0x100, w = 0;
+  long k = 0;
+  if (!(ty & TYB_LIGA) && !TYB_SUBST(ty)) return kern ? fonts_text_kern(z, s, n) : fonts_text(z, s, n);
+  if (kern && !f->kernread) kern_read(f);
+  while (i < n) {
+    int used = 1;
+    u16 g;
+    u32 u, c = (u8)s[i];
+    if ((ty & TYB_LIGA) && fonts_lig(f, s + i, n - i, &g, &u)) {
+      w += fonts_glyph_fine(z, g);
+      if (kern && f->nkern && prev < 256) k += fonts_kern(f, prev, c);     /* (into a ligature as into its first letter; none out of it) */
+      i += u; prev = 0x100;
+      continue;
+    }
+    if (c >= 0x80) c = utf8_get(s + i, n - i, &used);
+    if (TYB_SUBST(ty) && (g = fonts_ty_glyph(f, c, ty))) w += fonts_glyph_fine(z, g);
+    else w += fonts_text(z, s + i, (u32)used);
+    if (kern && f->nkern && prev < 256 && c < 256) k += fonts_kern(f, prev, c);
+    prev = c;
+    i += (u32)used;
+  }
+  if (k && f->upm) {
+    long d = k * (long)z->size * 10L * QFINE;
+    long a = d >= 0 ? (d + f->upm / 2) / f->upm : -((-d + f->upm / 2) / f->upm);
+    if (a < 0 && (u32)-a > w) return 0;
+    w = (u32)((long)w + a);
+  }
+  return w;
+}
+
+static int sub_cmp(const void *a, const void *b) { return (int)((const u32 *)a)[0] - (int)((const u32 *)b)[0]; }
+u16 fonts_subst(Face *f, const char *tag, u16 g)
+{
+  FSub *u = NULL;
+  int i;
+  u32 lo, hi;
+  for (i = 0; i < f->nsubs; i++) if (!memcmp(f->subs[i].tag, tag, 4)) { u = &f->subs[i]; break; }
+  if (!u) {
+    FILE *fp;
+    u8 hdr[12], *dir = NULL, *t = NULL;
+    u32 ntab, len = 0;
+    long fsize;
+    int cff;
+    FSub *ns;
+    if (f->nsubs >= 8 || !f->loaded || !(ns = (FSub *)realloc(f->subs, (f->nsubs + 1) * sizeof *ns))) return g;
+    f->subs = ns;
+    u = &ns[f->nsubs++];
+    memset(u, 0, sizeof *u);
+    memcpy(u->tag, tag, 4);
+    if (!(u->in = (u16 *)malloc(MAXSUB * sizeof(u16))) || !(u->out = (u16 *)malloc(MAXSUB * sizeof(u16)))) { free(u->in); u->in = NULL; return g; }
+    if ((fp = fopen(f->path, "rb"))) {
+      fseek(fp, 0, SEEK_END); fsize = ftell(fp); fseek(fp, 0, SEEK_SET);
+      if (sfnt_header(fp, f->index, hdr, &cff, fsize) && (ntab = be16(hdr + 4)) && ntab <= 64 && (dir = (u8 *)malloc(16 * ntab)) &&
+          fread(dir, 16, ntab, fp) == ntab && (t = read_table(fp, dir, (int)ntab, "GSUB", &len, fsize))) {
+        gsub_into = u;
+        gsub_feature(f, t, len, tag, 1);
+        gsub_into = NULL;
+      }
+      free(t); free(dir);
+      fclose(fp);
+    }
+    if (u->n) {
+      /* sorted for searching, the arrays cut down to what they hold */
+      u32 *pr = (u32 *)malloc(u->n * sizeof(u32)), q;
+      if (pr) {
+        for (q = 0; q < u->n; q++) pr[q] = (u32)u->in[q] << 16 | u->out[q];
+        qsort(pr, u->n, sizeof(u32), sub_cmp);
+        for (q = 0; q < u->n; q++) { u->in[q] = (u16)(pr[q] >> 16); u->out[q] = (u16)pr[q]; }
+        free(pr);
+      } else u->n = 0;
+    }
+    {
+      u16 *a = (u16 *)realloc(u->in, (u->n ? u->n : 1) * sizeof(u16)), *b = (u16 *)realloc(u->out, (u->n ? u->n : 1) * sizeof(u16));
+      if (a) u->in = a;
+      if (b) u->out = b;
+    }
+  }
+  if (!u->in) return g;
+  lo = 0; hi = u->n;
+  while (lo < hi) { u32 mid = (lo + hi) / 2; if (u->in[mid] < g) lo = mid + 1; else hi = mid; }
+  return lo < u->n && u->in[lo] == g && u->out[lo] < f->nglyphs ? u->out[lo] : g;
+}
+u16 fonts_ty_glyph(Face *f, u32 c, int ty)
+{
+  u16 g0, g;
+  if (!TYB_SUBST(ty)) return 0;
+  g0 = g = c < 256 ? f->latin_glyph[c] : ttf_glyph(f, c);
+  if (!g) return 0;
+  if (TYB_SET(ty)) { char tag[5]; snprintf(tag, sizeof tag, "ss%02d", TYB_SET(ty)); g = fonts_subst(f, tag, g); }
+  if ((ty & TYB_ONUM) && c >= '0' && c <= '9') g = fonts_subst(f, "onum", g);
+  else if ((ty & TYB_LNUM) && c >= '0' && c <= '9') g = fonts_subst(f, "lnum", g);
+  if ((ty & TYB_TNUM) && c >= '0' && c <= '9') g = fonts_subst(f, "tnum", g);
+  else if ((ty & TYB_PNUM) && c >= '0' && c <= '9') g = fonts_subst(f, "pnum", g);
+  return g != g0 ? g : 0;
 }

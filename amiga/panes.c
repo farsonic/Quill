@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <devices/inputevent.h>
+#include <libraries/gadtools.h>
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <proto/graphics.h>
@@ -67,7 +68,12 @@ struct NData {
   int hot;                       /* row under the pointer, or -1 */
   NBox close, box, tabs[3], body;
   struct MUI_EventHandlerNode ehn;
-  int drag, dragrow, dropat;     /* (WP11) a heading being dragged (its row in heads), and where it would go (-1 nowhere) */
+  int drag, dragrow, dropat;     /* (WP11) a heading being dragged (its row in vis), and where it would go (-1 nowhere) */
+  /* (parity 2026-12-30) collapsed headings (their paragraphs; what is under them not listed), the
+     headings listed (heads indices), the right-button menu and the row it was opened on */
+  u32 fold[64]; int nfold;
+  int *vis; int nvis;
+  Object *ctxstrip, *ctxmenu; int ctxrow;
 };
 static struct MUI_CustomClass *ncls, *scls;
 /* (quill.h) an object typing goes to instead of the page, or NULL: the search box here, or a
@@ -92,6 +98,7 @@ static void para_latin1(Para *p, u32 from, u32 to, char *out, size_t cap)
   utf8_to_latin1(p->t + from, to - from, out, cap);
   for (c = out; *c; c++) if ((u8)*c < 32) *c = ' ';
 }
+static void nav_visible(struct NData *d);
 /* the headings, if they changed (returns whether they did) */
 static int nav_headings(struct NData *d, Doc *doc)
 {
@@ -119,7 +126,45 @@ static int nav_headings(struct NData *d, Doc *doc)
     h->para = i; h->level = (u8)lv;
     para_latin1(p, 0, p->len, h->text, sizeof h->text);
   }
+  {
+    /* (collapsed headings no longer there let go) */
+    int k, j;
+    for (k = 0; k < d->nfold; ) {
+      for (j = 0; j < d->nheads && d->heads[j].para != d->fold[k]; j++) ;
+      if (j < d->nheads) k++; else d->fold[k] = d->fold[--d->nfold];
+    }
+  }
+  nav_visible(d);
   return 1;
+}
+/* (parity 2026-12-30) collapsing: whether heading i has headings under it, whether it is collapsed,
+   and the list of those shown (the ones under a collapsed heading left out) */
+static int has_kids(const struct NData *d, int i) { return i + 1 < d->nheads && d->heads[i + 1].level > d->heads[i].level; }
+static int folded(const struct NData *d, int i)
+{
+  int k;
+  for (k = 0; k < d->nfold; k++) if (d->fold[k] == d->heads[i].para) return 1;
+  return 0;
+}
+static void nav_visible(struct NData *d)
+{
+  int i, n = 0;
+  if (!d->vis && !(d->vis = (int *)malloc(MAXHEAD * sizeof(int)))) { d->nvis = 0; return; }
+  for (i = 0; i < d->nheads; ) {
+    int lv = d->heads[i].level;
+    d->vis[n++] = i;
+    if (has_kids(d, i) && folded(d, i)) { i++; while (i < d->nheads && d->heads[i].level > lv) i++; }
+    else i++;
+  }
+  d->nvis = n;
+}
+static void set_fold(struct NData *d, int i, int on)
+{
+  int k;
+  for (k = 0; k < d->nfold; k++) if (d->fold[k] == d->heads[i].para) break;
+  if (on && k == d->nfold && d->nfold < 64) d->fold[d->nfold++] = d->heads[i].para;
+  else if (!on && k < d->nfold) d->fold[k] = d->fold[--d->nfold];
+  nav_visible(d);
 }
 /* the search box's Latin-1 text as UTF-8 for doc_find (cut short to fit cap) */
 static void latin1_utf8(const char *s, char *u, size_t cap)
@@ -188,7 +233,7 @@ static int rows_fit(struct NData *d) { int n = (d->body.y1 - d->body.y0 - 4) / n
 static int current_heading(struct NData *d)
 {
   int i, cur = -1;
-  for (i = 0; i < d->nheads; i++) if (d->heads[i].para <= d->caretpara) cur = i;
+  for (i = 0; i < d->nvis; i++) if (d->heads[d->vis[i]].para <= d->caretpara) cur = i;     /* (under a collapsed one: that one) */
   return cur;
 }
 /* the thumbnail size: as wide as the pane allows, the page's shape */
@@ -251,20 +296,30 @@ static void nav_draw(struct NData *d, Object *obj)
   if (d->tab == NT_HEADINGS) {
     int i, n = rows_fit(d), cur = current_heading(d);
     if (!d->nheads) clipped_text(rp, theme_font(), l + 8, d->body.y0 + 4, tr("No headings"), r - l - 16, tpen(T_DIM));
-    for (i = 0; i < n && d->first[0] + i < d->nheads; i++) {
-      Head *h = &d->heads[d->first[0] + i];
-      LONG y = d->body.y0 + 2 + i * nrowh(), ind = 8 + (h->level > 1 ? (h->level - 1) * 10 : 0);
+    for (i = 0; i < n && d->first[0] + i < d->nvis; i++) {
+      int hi = d->vis[d->first[0] + i];
+      Head *h = &d->heads[hi];
+      LONG y = d->body.y0 + 2 + i * nrowh(), ind = 16 + (h->level > 1 ? (h->level - 1) * 10 : 0);
       if (d->first[0] + i == cur) {
         theme_fill(rp, l + 1, y, r - 8, y + nrowh() - 2, tpen(T_CHECKED));
         theme_fill(rp, l + 1, y, l + 2, y + nrowh() - 2, tpen(T_ACCENT));
       } else if (d->hot == i) theme_fill(rp, l + 1, y, r - 8, y + nrowh() - 2, tpen(T_NAVHOVER));
+      if (has_kids(d, hi)) {
+        /* (parity 2026-12-30) the triangle that collapses what is under it: pointing right when collapsed */
+        LONG tx = l + ind - 11, ty = y + nrowh() / 2, k;
+        SetAPen(rp, tpen(T_DIM));
+        for (k = 0; k < 4; k++) {
+          if (folded(d, hi)) { Move(rp, tx + k, ty - 3 + k); Draw(rp, tx + k, ty + 3 - k); }
+          else { Move(rp, tx - 1 + k, ty - 2 + k); Draw(rp, tx + 5 - k, ty - 2 + k); }
+        }
+      }
       clipped_text(rp, h->level <= 1 ? theme_bold() : theme_font(), l + ind, y + 3, h->text, r - 10 - l - ind, tpen(T_TEXT));
     }
     if (d->drag && d->dropat >= d->first[0] && d->dropat <= d->first[0] + n) {     /* (WP11) where a dragged heading would go */
       LONG y = d->body.y0 + 1 + (d->dropat - d->first[0]) * nrowh();
       theme_fill(rp, l + 4, y - 1, r - 10, y, tpen(T_ACCENT));
     }
-    draw_scrollbar(d, rp, d->first[0], n, d->nheads);
+    draw_scrollbar(d, rp, d->first[0], n, d->nvis);
   } else if (d->tab == NT_PAGES) {
     Layout *L = NULL;
     Doc *doc;
@@ -348,7 +403,7 @@ static int nav_row(struct NData *d, Object *obj, WORD x, WORD y)
   if (!in_nbox(&d->body, x, y) || x > d->body.x1 - 8) return -1;
   if (d->tab == NT_HEADINGS) {
     int i = (y - d->body.y0 - 2) / nrowh();
-    return d->first[0] + i < d->nheads ? i : -1;
+    return d->first[0] + i < d->nvis ? i : -1;
   }
   if (d->tab == NT_PAGES) {
     Layout *L = NULL;
@@ -372,7 +427,7 @@ static int nav_row(struct NData *d, Object *obj, WORD x, WORD y)
 /* the shown tab's list moved by rows (or pages), kept in range, and redrawn */
 static void nav_scroll(struct NData *d, Object *obj, int by)
 {
-  int total = d->tab == NT_HEADINGS ? d->nheads : d->tab == NT_RESULTS ? d->nres : (int)d->npages, *f = &d->first[d->tab];
+  int total = d->tab == NT_HEADINGS ? d->nvis : d->tab == NT_RESULTS ? d->nres : (int)d->npages, *f = &d->first[d->tab];
   *f += by;
   if (*f > total - 1) *f = total - 1;
   if (*f < 0) *f = 0;
@@ -392,7 +447,7 @@ static void nav_activate(struct NData *d, Object *obj, int on)
 static void nav_go(struct NData *d, Object *obj, int row)
 {
   if (!d->view || row < 0) return;
-  if (d->tab == NT_HEADINGS) DoMethod(d->view, MUIM_Quill_Command, CMD_GOTO, d->heads[d->first[0] + row].para);
+  if (d->tab == NT_HEADINGS) DoMethod(d->view, MUIM_Quill_Command, CMD_GOTO, d->heads[d->vis[d->first[0] + row]].para);
   else if (d->tab == NT_PAGES) {
     Layout *L = NULL;
     u32 pg = (u32)(d->first[1] + row), a, e;
@@ -436,7 +491,7 @@ static ULONG nav_events(struct IClass *cl, Object *obj, struct MUIP_HandleEvent 
     /* (WP11) dragging a heading: the gap between rows it would go into */
     int at = d->first[0] + (int)((im->MouseY - d->body.y0 - 2 + nrowh() / 2) / nrowh());
     if (at < d->first[0]) at = d->first[0];
-    if (at > d->nheads) at = d->nheads;
+    if (at > d->nvis) at = d->nvis;
     if (!inside || at == d->dragrow || at == d->dragrow + 1) at = -1;
     if (at != d->dropat) { d->dropat = at; MUI_Redraw(obj, MADF_DRAWOBJECT); }
     return MUI_EventHandlerRC_Eat;
@@ -445,10 +500,10 @@ static ULONG nav_events(struct IClass *cl, Object *obj, struct MUIP_HandleEvent 
     int at = d->dropat, row = d->dragrow;
     Doc *doc = view_doc(d);
     d->drag = 0; d->dropat = -1;
-    if (at >= 0 && doc && d->view && row < d->nheads) {
+    if (at >= 0 && doc && d->view && row < d->nvis) {
       u32 ft[2];
-      ft[0] = d->heads[row].para;
-      ft[1] = at < d->nheads ? d->heads[at].para : doc->np;
+      ft[0] = d->heads[d->vis[row]].para;
+      ft[1] = at < d->nvis ? d->heads[d->vis[at]].para : doc->np;
       DoMethod(d->view, MUIM_Quill_Command, CMD_OV_MOVEPART, (ULONG)ft);
       DoMethod(_app(obj), MUIM_Application_ReturnID, ID_OUTLINECHG);
     } else nav_go(d, obj, row - d->first[0]);
@@ -473,6 +528,13 @@ static ULONG nav_events(struct IClass *cl, Object *obj, struct MUIP_HandleEvent 
       return MUI_EventHandlerRC_Eat;
     }
     if (d->tab == NT_HEADINGS && nav_row(d, obj, im->MouseX, im->MouseY) >= 0) {
+      int vr = d->first[0] + nav_row(d, obj, im->MouseX, im->MouseY), hi = d->vis[vr];
+      LONG ind = 16 + (d->heads[hi].level > 1 ? (d->heads[hi].level - 1) * 10 : 0);
+      if (has_kids(d, hi) && im->MouseX < _mleft(obj) + ind - 2) {      /* (the triangle: collapsed or expanded) */
+        set_fold(d, hi, !folded(d, hi));
+        MUI_Redraw(obj, MADF_DRAWOBJECT);
+        return MUI_EventHandlerRC_Eat;
+      }
       /* (WP11) a heading: gone to when let go where it was, else dragged with its part to where it is let go */
       d->drag = 1; d->dragrow = d->first[0] + nav_row(d, obj, im->MouseX, im->MouseY); d->dropat = -1;
       return MUI_EventHandlerRC_Eat;
@@ -514,6 +576,63 @@ static const char *nav_help(struct NData *d, WORD x, WORD y)
   if (in_nbox(&d->tabs[NT_RESULTS], x, y)) return theme_bubble(tr("Results"), tr("The places the search found, each with the words round it."));
   return NULL;
 }
+/* (parity 2026-12-30) the Headings' right-button menu: Promote, Demote (the heading's paragraph made a
+   level higher or lower, with what is under it, CMD_OV_PROMOTE), Expand, Collapse, Expand All,
+   Collapse All. Only over a heading on the Headings tab */
+enum { NC_PROMOTE = 1, NC_DEMOTE, NC_EXPAND, NC_COLLAPSE, NC_EXPALL, NC_COLALL };
+static void nav_item(Object *menu, const char *title, ULONG id, int on)
+{
+  Object *it = MenuitemObject, MUIA_Menuitem_Title, (ULONG)title, MUIA_UserData, id, MUIA_Menuitem_Enabled, on, End;
+  if (it) DoMethod(menu, MUIM_Family_AddTail, (ULONG)it);
+}
+static Object *nav_ctx(struct NData *d, Object *obj, WORD x, WORD y)
+{
+  int row = d->tab == NT_HEADINGS && d->shown ? nav_row(d, obj, x, y) : -1, hi, any = 0, k;
+  if (!d->ctxstrip || row < 0) return NULL;
+  if (d->ctxmenu) { DoMethod(d->ctxstrip, MUIM_Family_Remove, (ULONG)d->ctxmenu); MUI_DisposeObject(d->ctxmenu); d->ctxmenu = NULL; }
+  if (!(d->ctxmenu = MenuObject, MUIA_Menu_Title, (ULONG)tr("Headings"), End)) return NULL;
+  d->ctxrow = d->first[0] + row;
+  hi = d->vis[d->ctxrow];
+  for (k = 0; k < d->nheads; k++) if (has_kids(d, k)) any = 1;
+  nav_item(d->ctxmenu, tr("Promote"), NC_PROMOTE, d->heads[hi].level > 1);
+  nav_item(d->ctxmenu, tr("Demote"), NC_DEMOTE, d->heads[hi].level >= 1 && d->heads[hi].level < 9);
+  nav_item(d->ctxmenu, NM_BARLABEL, 0, 1);
+  nav_item(d->ctxmenu, tr("Expand"), NC_EXPAND, has_kids(d, hi) && folded(d, hi));
+  nav_item(d->ctxmenu, tr("Collapse"), NC_COLLAPSE, has_kids(d, hi) && !folded(d, hi));
+  nav_item(d->ctxmenu, tr("Expand All"), NC_EXPALL, d->nfold > 0);
+  nav_item(d->ctxmenu, tr("Collapse All"), NC_COLALL, any);
+  DoMethod(d->ctxstrip, MUIM_Family_AddTail, (ULONG)d->ctxmenu);
+  return d->ctxstrip;
+}
+static void nav_ctx_choice(struct NData *d, Object *obj, Object *item)
+{
+  ULONG id = 0;
+  int hi, k;
+  if (!item || d->ctxrow < 0 || d->ctxrow >= d->nvis) return;
+  get(item, MUIA_UserData, &id);
+  hi = d->vis[d->ctxrow];
+  switch (id) {
+  case NC_PROMOTE: case NC_DEMOTE:
+    if (d->view) {
+      Pos ab[2];
+      ab[0].para = ab[1].para = d->heads[hi].para; ab[0].off = ab[1].off = 0;
+      DoMethod(d->view, MUIM_Quill_Command, CMD_SELECT, (ULONG)ab);
+      DoMethod(d->view, MUIM_Quill_Command, CMD_OV_PROMOTE, (ULONG)(id == NC_PROMOTE ? -1L : 1L));
+      DoMethod(_app(obj), MUIM_Application_ReturnID, ID_OUTLINECHG);
+    }
+    break;
+  case NC_EXPAND: set_fold(d, hi, 0); break;
+  case NC_COLLAPSE: set_fold(d, hi, 1); break;
+  case NC_EXPALL: d->nfold = 0; nav_visible(d); break;
+  case NC_COLALL:
+    d->nfold = 0;
+    for (k = 0; k < d->nheads && d->nfold < 64; k++) if (has_kids(d, k)) d->fold[d->nfold++] = d->heads[k].para;
+    nav_visible(d);
+    break;
+  }
+  if (d->first[0] >= d->nvis) d->first[0] = d->nvis ? d->nvis - 1 : 0;
+  MUI_Redraw(obj, MADF_DRAWOBJECT);
+}
 /* the navigation pane class's dispatcher: MUI calls it for every method sent to a pane, and
    anything not handled here goes to the superclass (Area). The __reg()s are vbcc's way of taking
    the registers BOOPSI passes class, object and message in. The pane gets its keys and clicks
@@ -531,11 +650,27 @@ static ULONG ndispatch(__reg("a0") struct IClass *cl, __reg("a2") Object *obj, _
     d->view = (Object *)GetTagData(MUIA_Nav_View, 0, ((struct opSet *)msg)->ops_AttrList);
     d->ehn.ehn_Object = obj; d->ehn.ehn_Class = cl; d->ehn.ehn_Priority = 1;
     d->ehn.ehn_Events = IDCMP_MOUSEBUTTONS | IDCMP_MOUSEMOVE | IDCMP_RAWKEY;
+    /* (parity 2026-12-30) the right-button menu of the Headings: as the page view's, a strip kept and
+       its menu made afresh at each click */
+    d->ctxstrip = MenustripObject,
+      MUIA_Family_Child, d->ctxmenu = MenuObject, MUIA_Menu_Title, (ULONG)"Headings",
+        MUIA_Family_Child, MenuitemObject, MUIA_Menuitem_Title, (ULONG)"Expand", MUIA_UserData, NC_EXPAND, End,
+      End,
+    End;
+    if (d->ctxstrip) set(obj, MUIA_ContextMenu, (ULONG)d->ctxstrip);
     return (ULONG)obj;
   case OM_DISPOSE:
     d = INST_DATA(cl, obj);
-    free(d->heads); free(d->res);
+    if (d->ctxstrip) { set(obj, MUIA_ContextMenu, 0); MUI_DisposeObject(d->ctxstrip); d->ctxstrip = d->ctxmenu = NULL; }
+    free(d->heads); free(d->res); free(d->vis);
     break;
+  case MUIM_ContextMenuBuild: {
+    struct MUIP_ContextMenuBuild *m = (struct MUIP_ContextMenuBuild *)msg;
+    return (ULONG)nav_ctx(INST_DATA(cl, obj), obj, (WORD)m->mx, (WORD)m->my);
+  }
+  case MUIM_ContextMenuChoice:
+    nav_ctx_choice(INST_DATA(cl, obj), obj, ((struct MUIP_ContextMenuChoice *)msg)->item);
+    return 0;
   case OM_SET: {
     struct TagItem *tags = ((struct opSet *)msg)->ops_AttrList, *t;
     d = INST_DATA(cl, obj);

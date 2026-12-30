@@ -154,7 +154,7 @@ static void ev_draw_math(struct Data *d, Object *obj, struct RastPort *rp, Layou
   EvState *s = (EvState *)d->wp14b;
   int k = math_index(pl->p->t + b->off);
   MathEq *e = doc_math(L->d, k);
-  const MLay *ml = math_layout(L->fs, L->d, k, &b->f);
+  const MLay *ml = math_layout(L->fs, L->d, k, b->fp);
   int act = s && s->active && s->doc == d->doc && pc->para == s->at.para && b->off == s->at.off && !pos_cmp(d->caret, s->at);
   i32 x0, x1, top, h;
   if (act && e && ev_has_sel(s) && me_sel_box(e, &s->anchor, &s->caret, &x0, &x1, &top, &h)) {
@@ -182,7 +182,7 @@ static int ev_caret(struct Data *d, Object *obj)
   if (!ev_valid(d)) return 0;
   s = (EvState *)d->wp14b;
   if (!(b = ev_origin(d, obj, s->at, &ox, &oy)) || !(e = ev_eq(d))) return 0;
-  math_layout(d->fs, d->doc, math_index(d->doc->p[s->at.para]->t + s->at.off), &b->f);
+  math_layout(d->fs, d->doc, math_index(d->doc->p[s->at.para]->t + s->at.off), b->fp);
   mp_clamp(e, &s->caret);
   me_caret_box(e, &s->caret, &x, &top, &h);
   d->cx = ox + tx(d, x); d->cy = oy + tx(d, top); d->ch = tx(d, h);
@@ -209,7 +209,7 @@ static int ev_hit(struct Data *d, Object *obj, LONG mx, LONG my, Pos *at, MPos *
     if (c[i].off == 0xFFFFFFFFUL || c[i].off + 4 > q->len || !IS_MATH(q->t + c[i].off)) continue;
     if (!(b = ev_origin(d, obj, c[i], &ox, &oy))) continue;
     k = math_index(q->t + c[i].off);
-    if (!(ml = math_layout(d->fs, d->doc, k, &b->f))) continue;
+    if (!(ml = math_layout(d->fs, d->doc, k, b->fp))) continue;
     if (mx >= ox - 2 && mx <= ox + tx(d, ml->w) + 2 && my >= oy - tx(d, ml->asc) - 3 && my <= oy + tx(d, ml->desc) + 3) {
       *at = c[i];
       me_hit(doc_math(d->doc, k), tw(d, mx - ox), tw(d, my - oy), mp);

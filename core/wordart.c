@@ -659,7 +659,7 @@ int wa_pieces(Layout *L, const Furn *f, WaPiece **out)
       const Line *ln = &pl->lines[l];
       for (k = ln->box0; k < ln->box0 + ln->nbox && k < pl->nboxes; k++) {
         const Box *b = &pl->boxes[k];
-        if (b->kind != BX_TEXT || (b->f.fx2 & FX2_HIDDEN)) continue;
+        if (b->kind != BX_TEXT || (b->fp->fx2 & FX2_HIDDEN)) continue;
         if (n >= cap) {
           int nc = cap ? cap * 2 : 16;
           WaPiece *np = (WaPiece *)realloc(pc, (size_t)nc * sizeof *np);
@@ -667,8 +667,8 @@ int wa_pieces(Layout *L, const Furn *f, WaPiece **out)
           pc = np; cap = nc;
         }
         wa_path_init(&pc[n].p);
-        pc[n].f = b->f;
-        if (wa_path_run(&pc[n].p, L, &b->f, pl->p->t + b->off, b->len, ln->left + b->x, y + ln->ascent)) n++;
+        pc[n].f = *b->fp;
+        if (wa_path_run(&pc[n].p, L, b->fp, pl->p->t + b->off, b->len, ln->left + b->x, y + ln->ascent)) n++;
         else wa_path_free(&pc[n].p);
       }
       y += ln->height;

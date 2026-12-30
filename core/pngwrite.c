@@ -47,7 +47,11 @@ int png_encode(Buf *out, const u8 *rgb, u32 w, u32 h, int dpi)
   }
   c = zdeflate(f, rowlen * h, &clen);
   if (!c) { free(f); return 0; }
-  for (i = 0; i < rowlen * h; i++) { a = (a + f[i]) % 65521; bsum = (bsum + a) % 65521; }
+  for (i = 0; i < rowlen * h; ) {        /* (blocks of 5552 bytes: one division each, as zlib) */
+    size_t e = rowlen * h - i > 5552 ? i + 5552 : rowlen * h;
+    for (; i < e; i++) { a += f[i]; bsum += a; }
+    a %= 65521; bsum %= 65521;
+  }
   free(f);
   if (!(z = (u8 *)malloc(clen + 6))) { free(c); return 0; }
   z[0] = 0x78; z[1] = 0x01;

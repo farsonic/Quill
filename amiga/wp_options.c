@@ -25,6 +25,8 @@
 #include "theme.h"
 #include "lang.h"
 #include "../core/custom.h"
+#include "../core/region.h"
+#include <proto/locale.h>
 
 #ifndef MAKE_ID
 #define MAKE_ID(a, b, c, d) ((ULONG)(a) << 24 | (ULONG)(b) << 16 | (ULONG)(c) << 8 | (ULONG)(d))
@@ -60,7 +62,7 @@ void wp_prefs_each(const char *prefix, void (*fn)(const char *key, const char *v
 
 /* ---- the rows */
 #define MAXROWS 160
-typedef struct { const WpOption *o; Object *gad; const char *ch[16]; } Row;
+typedef struct { const WpOption *o; Object *gad; const char *ch[20]; } Row;
 static Row rows[MAXROWS];
 static int nrows;
 static int built_rows;                 /* rows the window was made with */
@@ -123,6 +125,39 @@ static void up_set(LONG v) { spell_ignore_upper = v != 0; }
 static LONG ad_get(void) { return spell_ignore_addr; }
 static void ad_set(LONG v) { spell_ignore_addr = v != 0; }
 static void proof_changed(void) { if (wp_view()) DoMethod(wp_view(), MUIM_Quill_Relayout); }
+extern LONG view_guides;
+/* (parity 2026-12-30) the region: Automatic (Locale prefs' measuring system and decimal point) or one
+   of core/region.c's; it decides new documents' paper, the units with none chosen, the decimal mark */
+static const char *regions[20];
+static LONG rg_get(void) { const char *t = wp_pref("region"); int k; for (k = 0; t && region_tags[k]; k++) if (!strcmp(t, region_tags[k])) return k + 1; return 0; }
+static void rg_apply(LONG v)
+{
+  if (v > 0 && v <= 16 && region_tags[v - 1]) { region_use(region_tags[v - 1]); return; }
+  {
+    struct Locale *loc;
+    LocaleBase = (void *)OpenLibrary((STRPTR)"locale.library", 38);      /* (lang.c's base, opened and closed as there) */
+    loc = LocaleBase ? OpenLocale(NULL) : NULL;
+    region_use(loc && loc->loc_MeasuringSystem == MS_AMERICAN ? "en-US" : "en-GB");
+    if (loc) {
+      doc_region.inches = (u8)(loc->loc_MeasuringSystem == MS_AMERICAN || loc->loc_MeasuringSystem == MS_IMPERIAL);
+      if (loc->loc_DecimalPoint && (loc->loc_DecimalPoint[0] == ',' || loc->loc_DecimalPoint[0] == '.')) doc_region.dec = (char)loc->loc_DecimalPoint[0];
+      CloseLocale(loc);
+    }
+    if (LocaleBase) CloseLibrary((struct Library *)LocaleBase);
+    LocaleBase = NULL;
+    if (!loc) doc_region_set = 0;                      /* (no locale.library: as before, A4 and the paper's units) */
+  }
+}
+static void rg_set(LONG v) { wp_pref_set("region", v > 0 && v <= 16 ? region_tags[v - 1] : ""); rg_apply(v); }
+void wp_options_early(void)
+{
+  view_guides = wp_pref_num("guides", 1);
+  int k;
+  regions[0] = "Automatic";
+  for (k = 0; region_tags[k] && k < 18; k++) regions[k + 1] = region_tags[k];
+  regions[k + 1] = NULL;
+  rg_apply(rg_get());
+}                 /* (parity 2026-12-30) view.c: alignment guides */
 static LONG mk_get(int bit) { return (view_marks_always & bit) != 0; }
 static void mk_set(int bit, LONG v) { if (v) view_marks_always |= bit; else view_marks_always &= ~bit; }
 static LONG mkt_get(void) { return mk_get(MKA_TAB); }      static void mkt_set(LONG v) { mk_set(MKA_TAB, v); }
@@ -158,6 +193,8 @@ static const WpOption own[] = {
   { OP_ADVANCED, OT_HEAD, "Display" },
   { OP_ADVANCED, OT_CYCLE, "Show measurements in units of:", NULL, units, 0, 1, 1, &ui_metric },
   { OP_ADVANCED, OT_CYCLE, "Lengths in the dialogs in:", "units.style", unitstyles, 0, 3, 0, &unit_style },
+  { OP_ADVANCED, OT_CYCLE, "Region (paper, units, decimal mark):", NULL, regions, 0, 16, 0, NULL, rg_get, rg_set },
+  { OP_ADVANCED, OT_CHECK, "Show alignment guides when moving pictures and shapes", "guides", NULL, 0, 1, 1, &view_guides },
   { OP_ADVANCED, OT_HEAD, "Cut, copy, and paste" },
   { OP_ADVANCED, OT_CHECK, "Add the missing space when pasting words after a full stop", "pastespace", NULL, 0, 1, 1, NULL, ps_get, ps_set },
   { OP_ADVANCED, OT_NUMBER, "Zoom for documents opened (%; 0: the window's):", "zoom.default", NULL, 0, 500, 0, &zoom_def },
@@ -194,7 +231,7 @@ static Object *make_pane(int p)
       break;
     case OT_CYCLE: {
       int k;
-      for (k = 0; k < 15 && r->choices && r->choices[k]; k++) rows[i].ch[k] = r->choices == (const char *const *)langs ? r->choices[k] : tr(r->choices[k]);
+      for (k = 0; k < 19 && r->choices && r->choices[k]; k++) rows[i].ch[k] = r->choices == (const char *const *)langs || (r->choices == regions && k) ? r->choices[k] : tr(r->choices[k]);
       rows[i].ch[k] = NULL;
       o = HGroup, Child, Label1(tr(r->label)), Child, rows[i].gad = CycleObject, MUIA_Cycle_Entries, (ULONG)rows[i].ch, MUIA_CycleChain, 1, End, Child, HSpace(0), End;
       break; }

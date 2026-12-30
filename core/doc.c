@@ -5,10 +5,12 @@
 #include <string.h>
 #include <stdio.h>
 #include "doc.h"
+#include "metafile.h"
 #include "field.h"
 #include "sdt.h"    /* (WP16) */
 #include "objfx.h"
 #include "keep.h"
+#include "embfont.h"
 #include "image.h"
 #include "chart.h"                 /* (WP15a) Image.pack */
 #include "notes.h"   /* (WP22b) */
@@ -18,6 +20,7 @@
 #include "math.h"     /* WP14a */
 #include "ink.h"      /* WP20 */
 #include "review.h"
+#include "region.h"
 #include "outline.h"                  /* (WP11) heading_style_level */
 #include "intl.h"                     /* (WP27) */
 #include "protect.h"  /* WP7 */
@@ -554,10 +557,12 @@ static int split_para(Doc *d, u32 pi, u32 off)
   }
   /* the second part ends where the paragraph did (its section break); breaks before it and a drop cap stay with the first */
   pf.sect = p->pf.sect; pf.pagebreak = pf.colbreak = 0; pf.dropcap = pf.dropmargin = 0;
+  pf.mrev = p->pf.mrev; pf.mrid = p->pf.mrid;
   if (!(q = para_new(&pf, &f))) return 0;
   if (!atend && !para_append_from(q, p, off)) { para_free(q); return 0; }
   if (!doc_insert_para(d, pi + 1, q)) { para_free(q); return 0; }
   p->pf.sect = 0;
+  p->pf.mrev = REV_NONE; p->pf.mrid = 0;      /* (the mark the paragraph had ends the second part; the first's is new) */
   para_delete_text(p, off, p->len);
   touch(p);
   return 1;
@@ -615,6 +620,7 @@ int doc_insert(Doc *d, Pos *at, const char *s, u32 n, const CharFmt *f)
     if (s[i] == '\r' && i + 1 < n && s[i + 1] == '\n') i++;
     i++;
     if (!split_para(d, pi, off)) break;
+    if (fmt.rev == REV_INS) { d->p[pi]->pf.mrev = REV_INS; d->p[pi]->pf.mrid = fmt.rid; }   /* (parity 2026-12-30) a mark typed while tracking */
     pi++; off = 0; nparas++;
     {
       CharFmt nf = d->p[pi]->r[0].f;        /* a new heading-next paragraph has its own formatting */
@@ -647,6 +653,7 @@ int doc_delete(Doc *d, Pos a, Pos b)
     Para *p = d->p[a.para], *q = d->p[b.para];
     if (a.off == 0) p->pf = q->pf;          /* a whole first paragraph went: the merge keeps the last one's */
     p->pf.sect = q->pf.sect;                 /* it ends where the last one did (a section break between them goes) */
+    p->pf.mrev = q->pf.mrev; p->pf.mrid = q->pf.mrid;   /* (and with its mark) */
     para_delete_text(p, a.off, p->len);
     if (!para_append_from(p, q, b.off)) { close_auto(d); return 0; }
     doc_remove_paras(d, a.para + 1, b.para - a.para);
@@ -995,6 +1002,7 @@ void pf_apply(ParaFmt *p, unsigned mask, const ParaFmt *v)
   if (mask & PM_PAGINATION) { p->keeplines = v->keeplines; p->nowidow = v->nowidow; }
   if (mask & PM_CONTEXT) p->contextual = v->contextual;
   if (mask & PM_PREV) p->prev = v->prev;       /* (WP5) */
+  if (mask & PM_MREV) { p->mrev = v->mrev; p->mrid = v->mrid; }   /* (parity 2026-12-30) */
   if (mask & PM_OUTLINE) p->outlvl = v->outlvl;                    /* (WP11) */
   if (mask & 0x200000U) p->bidi = v->bidi;                         /* (WP27: PM_BIDI) */
   if (mask & 0x400000U) { p->asian = v->asian; p->talign = v->talign; }   /* (WP27: PM_ASIAN) */
@@ -1326,7 +1334,9 @@ int doc_add_image(Doc *d, u8 *data, u32 len, i32 cx, i32 cy)
 {
   Image *ni, *im;
   u32 w, h;
-  int t = data ? img_info(data, len, &w, &h) : IMG_NONE;
+  int t;
+  data = mf_convert(data, &len, &cx, &cy);       /* (parity 2026-12-30: a WMF or EMF drawn as a PNG) */
+  t = data ? img_info(data, len, &w, &h) : IMG_NONE;
   if (t == IMG_NONE || d->nimages >= MAX_IMAGES || !(ni = (Image *)realloc(d->images, (d->nimages + 1) * sizeof(Image)))) { free(data); return -1; }
   d->images = ni;
   im = &d->images[d->nimages];
@@ -1364,6 +1374,7 @@ int img_clone(Image *dst, const Image *src, int own)
   dst->text = NULL; dst->kids = NULL; dst->nkids = 0; dst->poly = NULL; dst->npoly = 0;
   dst->fx.raw = NULL;                         /* WP17 */
   dst->sig = NULL;                            /* WP19 */
+  dst->ole = NULL;                            /* (parity) */
   pack_ref(dst->pack);                       /* (WP15a) a chart's parts: shared */
   ff_ref(dst->ff);                           /* WP20: a freeform's paths: shared */
   if (own) {
@@ -1374,6 +1385,7 @@ int img_clone(Image *dst, const Image *src, int own)
   if (src->text && !(dst->text = story_copy(src->text))) goto oom;
   if (src->fx.raw && !(dst->fx.raw = str_dup(src->fx.raw))) goto oom;   /* WP17 */
   if (src->sig && !(dst->sig = sig_copy(src->sig))) goto oom;          /* WP19 */
+  if (src->ole && !(dst->ole = str_dup(src->ole))) goto oom;            /* (parity) */
   if (src->npoly) {
     if (!(dst->poly = (i32 *)malloc(src->npoly * 2 * sizeof(i32)))) goto oom;
     memcpy(dst->poly, src->poly, src->npoly * 2 * sizeof(i32));
@@ -1403,6 +1415,7 @@ void img_release(Image *im)
   free(im->poly); im->poly = NULL; im->npoly = 0;
   free(im->fx.raw); im->fx.raw = NULL;      /* WP17 */
   sig_free(im->sig); im->sig = NULL;        /* WP19 */
+  free(im->ole); im->ole = NULL;            /* (parity) */
   pack_unref(im->pack); im->pack = NULL;     /* (WP15a) */
   ff_unref(im->ff); im->ff = NULL;           /* WP20 */
 }
@@ -1606,6 +1619,13 @@ int doc_add_shape(Doc *d, int shape, i32 cx, i32 cy)
   im.lcolor = im.kind == OBJ_TEXTBOX ? 0 : 0x2F528F;
   im.fill = im.kind == OBJ_TEXTBOX ? 0xFFFFFF : 0x4472C4;
   if (shape == SH_LINE || shape == SH_ARROW) im.fill = COLOR_AUTO;
+  if (shape >= SHX_CONN_ELBOW && shape <= SHX_CONN_CURVEDARROW) {
+    /* (parity 2026-12-30) a connector: a freeform turning half way, with an arrowhead at its end if asked */
+    if (!(im.ff = ff_connector(shape >= SHX_CONN_CURVED, cx, cy, 50000))) return -1;
+    im.shape = SH_FREEFORM; im.fill = COLOR_AUTO;
+    im.fx.tail = (u8)(shape == SHX_CONN_ELBOWARROW || shape == SHX_CONN_CURVEDARROW ? AE_TRIANGLE : AE_NONE);
+    im.fx.tailw = im.fx.taill = 1;
+  }
   if (im.kind == OBJ_TEXTBOX) { im.wrap = WRAP_SQUARE; if (!(im.text = (Story *)calloc(1, sizeof(Story)))) return -1; }
   {
     int k = doc_add_object(d, &im);
@@ -2740,6 +2760,7 @@ static void make_id(Doc *d, const char *name, char *id, int self)
 }
 /* see doc.h. The effective formatting of every style is saved first, so restyle_all can tell what
    text had the old look. Normal (0) can't be based on anything */
+static void set_style_body(Doc *d, int k, const Style *ns);
 int doc_set_style(Doc *d, int k, const Style *ns)
 {
   ParaFmt *opf;
@@ -2767,7 +2788,23 @@ int doc_set_style(Doc *d, int k, const Style *ns)
     d->styles[k].next = (u8)k;
   }
   s = &d->styles[k];
-  if (ns->name[0]) { strncpy(s->name, ns->name, sizeof s->name - 1); s->name[sizeof s->name - 1] = 0; }
+  {
+    Style old = *s;
+    int existed = k < nold;
+    if (ns->name[0]) { strncpy(s->name, ns->name, sizeof s->name - 1); s->name[sizeof s->name - 1] = 0; }
+    set_style_body(d, k, ns);
+    if (existed && d->rvtrack) rv_track_style(d, k, &old);     /* (parity 2026-12-30: a style's change tracked) */
+  }
+  doc_resolve_styles(d);
+  ok = restyle_all(d, opf, ocf, oem, nold);
+  changed(d);
+  doc_end(d, here);
+  free(opf); free(ocf); free(oem);
+  return ok ? k : -1;
+}
+static void set_style_body(Doc *d, int k, const Style *ns)
+{
+  Style *s = &d->styles[k];
   if (!s->id[0] || (ns->id[0] && strcmp(ns->id, s->id))) {
     if (ns->id[0] && (doc_style(d, ns->id) < 0 || doc_style(d, ns->id) == k)) strcpy(s->id, ns->id);
     else make_id(d, s->name[0] ? s->name : "Style", s->id, k);
@@ -2780,12 +2817,6 @@ int doc_set_style(Doc *d, int k, const Style *ns)
   s->cmask = ns->cmask & CM_LOOK;
   s->opf = ns->opf; s->ocf = ns->ocf;
   s->x = ns->x;                                  /* (WP13) */
-  doc_resolve_styles(d);
-  ok = restyle_all(d, opf, ocf, oem, nold);
-  changed(d);
-  doc_end(d, here);
-  free(opf); free(ocf); free(oem);
-  return ok ? k : -1;
 }
 /* (WP13) see doc.h: as doc_set_style, but edit changes any styles (and the document's defaults) */
 int doc_restyle(Doc *d, void (*edit)(Doc *, void *), void *arg)
@@ -2798,7 +2829,17 @@ int doc_restyle(Doc *d, void (*edit)(Doc *, void *), void *arg)
   if (!save_effective(d, &opf, &ocf, &oem)) return 0;
   doc_begin(d, here);
   if (!rec_styles(d, here)) { doc_end(d, here); free(opf); free(ocf); free(oem); return 0; }
-  edit(d, arg);
+  {
+    /* (parity 2026-12-30) while formatting is tracked, each style changed gets its change */
+    Style *was = d->rvtrack ? (Style *)malloc((size_t)(nold ? nold : 1) * sizeof(Style)) : NULL;
+    int k;
+    if (was) memcpy(was, d->styles, (size_t)nold * sizeof(Style));
+    edit(d, arg);
+    if (was) {
+      for (k = 0; k < nold && k < d->nstyles; k++) if (d->styles[k].type == was[k].type) rv_track_style(d, k, &was[k]);
+      free(was);
+    }
+  }
   doc_resolve_styles(d);
   ok = restyle_all(d, opf, ocf, oem, nold);
   changed(d);
@@ -2961,6 +3002,7 @@ Doc *doc_new(void)
   d->look[0] = d->look[1] = d->look[2] = d->look[3] = -1;
   /* A4 with 2.54 cm margins: Europe's default; Letter documents bring their own page size */
   d->page.width = 11906; d->page.height = 16838;
+  if (doc_region_set && doc_region.letter) { d->page.width = 12240; d->page.height = 15840; }   /* (parity 2026-12-30: the region's paper) */
   d->page.top = d->page.bottom = d->page.left = d->page.right = 1440;
   d->page.header = d->page.footer = 708;
   /* the defaults under every style: Word's (Times New Roman 10 pt, single spacing) */
@@ -3021,6 +3063,9 @@ void doc_free(Doc *d)
   for (i = 0; i < HF_N; i++) { story_free(&d->hdr[i]); story_free(&d->ftr[i]); }
   undo_free(d->undo);
   keep_free(d);
+  embfont_free(d);
+  free(d->latent);
+  free(d->setkept);
   field_free_all(d);
   intl_free(d);                             /* (WP27) */
   refs_free(d);                  /* (WP2) */

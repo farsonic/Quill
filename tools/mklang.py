@@ -1425,7 +1425,7 @@ def all_rows():
     return out
 
 def main():
-    seen, lines, bad, count = set(), [], 0, 0
+    seen, lines, bad, count, packrows = set(), [], 0, 0, []
     for sect, words in all_rows():
         if sect is not None: lines.append('/* ---- begin WP%s (tools/lang/wp%s.py) */' % (sect, sect))
         for e in words:
@@ -1434,19 +1434,62 @@ def main():
             seen.add(en)
             if len(e) != 5: print('WP%s: not five columns:' % sect if sect else 'not five columns:', e); bad += 1; continue
             cols = [c_literal(en)]
+            tb = []
             for t in e[1:]:
-                if t is None: cols.append('NULL'); continue
+                if t is None: cols.append('NULL'); tb.append(None); continue
                 try: b = c_unescape(t)
-                except (UnicodeEncodeError, KeyError) as x: print('not Latin-1:', t, x); bad += 1; continue
-                cols.append(c_literal(b))
+                except (UnicodeEncodeError, KeyError) as x: print('not Latin-1:', t, x); bad += 1; tb.append(None); continue
+                cols.append(c_literal(b)); tb.append(b)
+            packrows.append((en, tb))
             lines.append('  { { ' + ', '.join(cols) + ' } },')
             count += 1
         if sect is not None: lines.append('/* ---- end WP%s */' % sect)
     with open(os.path.join(ROOT, 'amiga', 'lang_table.h'), 'w') as f:
         f.write('/* lang_table.h - made by tools/mklang.py: do not edit (English, German, French, Spanish, Italian) */\n')
         f.write('\n'.join(lines) + '\n')
+    bad += write_pack(packrows)
     print(count, 'entries')
     return bad != 0
+
+def fnv(b):
+    """FNV-1a, 32 bits (amiga/lang.c's lang_hash)"""
+    h = 0x811C9DC5
+    for x in b: h = ((h ^ x) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+def write_pack(rows):
+    """(optimisation 2026-12-30) amiga/lang_pack.h, what amiga/lang.c is built with: each English
+    string's hash, sorted, and per language one raw-deflated block of the translations in that order,
+    each ending in a 0 byte (an empty one: as the English). Only the language in use is inflated, at
+    start, so the interface's 4,400 rows in five languages take about 300 KB less than the plain
+    table (lang_table.h, still made, for -DQUILL_LANG_TABLE). Returns the number of problems"""
+    import zlib
+    byh, bad = {}, 0
+    for en, tr in rows:
+        h = fnv(en)
+        if h in byh and byh[h][0] != en: print('two strings with one hash (change one):', en, byh[h][0]); bad += 1
+        byh[h] = (en, tr)
+    hs = sorted(byh)
+    out = ['/* lang_pack.h - made by tools/mklang.py: do not edit. The hashes of the English strings and',
+           '   each other language\'s translations in their order, deflated (see write_pack there) */',
+           '#define LANG_NROWS %d' % len(hs),
+           'static const unsigned long lang_hashes[LANG_NROWS] = {']
+    for i in range(0, len(hs), 8): out.append('  ' + ', '.join('0x%08lXUL' % h for h in hs[i:i + 8]) + ',')
+    out.append('};')
+    sizes = []
+    for k in range(1, 5):
+        raw = b''.join((byh[h][1][k - 1] or b'') + b'\0' for h in hs)
+        c = zlib.compressobj(9, zlib.DEFLATED, -15)
+        z = c.compress(raw) + c.flush()
+        sizes.append((len(raw), len(z)))
+        out.append('static const unsigned char lang_z%d[%d] = {' % (k, len(z)))
+        for i in range(0, len(z), 24): out.append('  ' + ','.join(str(x) for x in z[i:i + 24]) + ',')
+        out.append('};')
+    out.append('static const unsigned char *const lang_z[5] = { 0, lang_z1, lang_z2, lang_z3, lang_z4 };')
+    out.append('static const unsigned long lang_zlen[5] = { 0, %s };' % ', '.join('%dUL' % z for r, z in sizes))
+    out.append('static const unsigned long lang_rawlen[5] = { 0, %s };' % ', '.join('%dUL' % r for r, z in sizes))
+    with open(os.path.join(ROOT, 'amiga', 'lang_pack.h'), 'w') as f: f.write('\n'.join(out) + '\n')
+    return bad
 
 if __name__ == '__main__':
     sys.exit(main())

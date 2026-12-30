@@ -63,6 +63,7 @@ enum {
   /* the WordCraft sync of 2026-12: Set As Default and the Normal template, Paste as Nested Table, the
      Delete Comment list */
   ID_FONTDEF, ID_PARADEF, ID_RESETDEFAULT, ID_PASTENEST, ID_DELCOMMENTDD,
+  ID_SAVEEMBED,                        /* (parity 2026-12-30) Edit > Save Embedded File As (an OLE object's file) */
   /* from 1000: mostly notifications rather than commands (the view's title, outline, table or view
      mode changed), set up with MUIM_Notify in main.c; nothing sends the _CYC ones at present */
   ID_STYLECYC = 1000, ID_SIZECYC, ID_FONTCYC, ID_TITLE, ID_COLORCYC, ID_SPACINGCYC, ID_OUTLINECHG, ID_INTABLE, ID_PAPERCYC, ID_ORIENTCYC, ID_MARGINCYC, ID_ZOOMCYC, ID_VMODECHG,

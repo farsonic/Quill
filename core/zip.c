@@ -42,7 +42,10 @@ static u32 getbits(BitIn *b, int n)
   b->bits >>= n; b->nbits -= n;
   return v;
 }
-typedef struct { u16 count[16]; u16 sym[320]; } Huff;
+/* (performance 2026-12-30) fast[]: the symbol and code length for each 9-bit look ahead, for codes
+   of up to 9 bits (most of them); 0 where the code is longer, decoded a bit at a time as before */
+#define FASTB 9
+typedef struct { u16 count[16]; u16 sym[320]; u16 fast[1 << FASTB]; } Huff;
 /* build a canonical Huffman decoding table from n code lengths (0 = symbol unused): count[] holds
    how many codes there are of each length, sym[] the symbols in code order. Returns 0 if the
    lengths are over-subscribed (damaged data); incomplete codes are allowed, as zlib allows them. */
@@ -57,6 +60,23 @@ static int build(Huff *h, const u8 *lens, int n)
   offs[1] = 0;
   for (i = 1; i < 15; i++) offs[i + 1] = (u16)(offs[i] + h->count[i]);
   for (i = 0; i < n; i++) if (lens[i]) h->sym[offs[lens[i]]++] = (u16)i;
+  /* the look-up table: canonical codes in order, each bit-reversed (deflate sends them most
+     significant bit first into a least-significant-first stream) and repeated over the bits after it */
+  memset(h->fast, 0, sizeof h->fast);
+  {
+    u32 code = 0, k = 0;
+    int len;
+    for (len = 1; len <= FASTB; len++) {
+      u32 c;
+      for (c = 0; c < h->count[len]; c++, k++, code++) {
+        u32 r = 0, x = code, j;
+        int b;
+        for (b = 0; b < len; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+        for (j = r; j < (1u << FASTB); j += 1u << len) h->fast[j] = (u16)(len << 9 | h->sym[k]);
+      }
+      code <<= 1;
+    }
+  }
   return 1;
 }
 /* read one symbol with table h, a bit at a time (the puff.c method: slow-ish but tiny and needs no
@@ -64,6 +84,11 @@ static int build(Huff *h, const u8 *lens, int n)
 static int decode(BitIn *b, const Huff *h)
 {
   int code = 0, first = 0, index = 0, len;
+  while (b->nbits < FASTB && b->pos < b->len) { b->bits |= (u32)b->in[b->pos++] << b->nbits; b->nbits += 8; }
+  if (b->nbits >= FASTB) {
+    u32 e = h->fast[b->bits & ((1u << FASTB) - 1)];
+    if (e) { b->bits >>= e >> 9; b->nbits -= (int)(e >> 9); return (int)(e & 511); }
+  }
   for (len = 1; len < 16; len++) {
     int count;
     code |= (int)getbits(b, 1);
@@ -174,34 +199,48 @@ typedef struct { Buf *o; u32 bits; int n; } BitOut;
 static void putbits(BitOut *b, u32 v, int n)
 {
   b->bits |= v << b->n; b->n += n;
-  while (b->n >= 8) { buf_addc(b->o, (int)(b->bits & 0xFF)); b->bits >>= 8; b->n -= 8; }
+  if (b->n >= 8) {
+    Buf *o = b->o;
+    if (o->len + 4 >= o->cap && !buf_reserve(o, 4)) { b->n &= 7; return; }
+    if (o->oom) return;
+    do { o->data[o->len++] = (char)(b->bits & 0xFF); b->bits >>= 8; b->n -= 8; } while (b->n >= 8);
+    o->data[o->len] = 0;
+  }
 }
-static void putrev(BitOut *b, u32 code, int n)        /* Huffman codes go most significant bit first */
+/* (performance 2026-12-30) the fixed codes bit-reversed once, and the length and distance symbols
+   looked up rather than searched for: each was a loop per symbol written */
+static u16 fx_code[288]; static u8 fx_len[288];
+static u8 len_sym[259];                      /* length 3..258: its symbol less 257 */
+static u8 dist_lo[256], dist_hi[256];        /* distance-1 < 256: its code; else by (distance-1) >> 7 */
+static u8 dist_rev[30];                      /* the 5-bit distance codes reversed */
+static u16 rev_bits(u32 code, int n) { u32 r = 0; int i; for (i = 0; i < n; i++) { r = (r << 1) | (code & 1); code >>= 1; } return (u16)r; }
+static void fixed_tables(void)
 {
-  u32 r = 0;
-  int i;
-  for (i = 0; i < n; i++) { r = (r << 1) | (code & 1); code >>= 1; }
-  putbits(b, r, n);
+  int c, s;
+  u32 d;
+  if (fx_len[0]) return;
+  for (c = 0; c < 288; c++) {
+    if (c < 144) { fx_code[c] = rev_bits(0x30 + (u32)c, 8); fx_len[c] = 8; }
+    else if (c < 256) { fx_code[c] = rev_bits(0x190 + (u32)c - 144, 9); fx_len[c] = 9; }
+    else if (c < 280) { fx_code[c] = rev_bits((u32)c - 256, 7); fx_len[c] = 7; }
+    else { fx_code[c] = rev_bits(0xC0 + (u32)c - 280, 8); fx_len[c] = 8; }
+  }
+  for (c = 0; c < 30; c++) dist_rev[c] = (u8)rev_bits((u32)c, 5);
+  for (c = 3; c <= 258; c++) { s = 28; while (s > 0 && lbase[s] > (u32)c) s--; len_sym[c] = (u8)s; }
+  for (d = 1; d <= 256; d++) { s = 29; while (s > 0 && dbase[s] > d) s--; dist_lo[d - 1] = (u8)s; }
+  for (d = 0; d < 256; d++) { u32 dd = (d << 7) + 1; s = 29; while (s > 0 && dbase[s] > dd) s--; dist_hi[d] = (u8)s; }
 }
 /* write literal/length symbol c (0..287) with deflate's fixed Huffman code (RFC 1951 3.2.6) */
-static void lit(BitOut *b, int c)
-{
-  if (c < 144) putrev(b, 0x30 + c, 8);
-  else if (c < 256) putrev(b, 0x190 + c - 144, 9);
-  else if (c < 280) putrev(b, c - 256, 7);
-  else putrev(b, 0xC0 + c - 280, 8);
-}
+static void lit(BitOut *b, int c) { putbits(b, fx_code[c], fx_len[c]); }
 /* write a back-reference: len 3..258 bytes from dist 1..32768 back, as a length symbol with its
    extra bits, then a fixed 5-bit distance code with its extra bits */
 static void match(BitOut *b, u32 len, u32 dist)
 {
-  int s = 28, ds = 29;
-  while (s > 0 && lbase[s] > len) s--;
+  int s = len_sym[len], ds = dist <= 256 ? dist_lo[dist - 1] : dist_hi[(dist - 1) >> 7];
   lit(b, 257 + s);
-  putbits(b, len - lbase[s], lextra[s]);
-  while (ds > 0 && dbase[ds] > dist) ds--;
-  putrev(b, (u32)ds, 5);
-  putbits(b, dist - dbase[ds], dextra[ds]);
+  if (lextra[s]) putbits(b, len - lbase[s], lextra[s]);
+  putbits(b, dist_rev[ds], 5);
+  if (dextra[ds]) putbits(b, dist - dbase[ds], dextra[ds]);
 }
 #define HBITS 14
 /* compress in[0..n) as a single fixed-code deflate block. head[] maps a hash of the next three
@@ -215,6 +254,7 @@ u8 *zdeflate(const u8 *in, size_t n, size_t *outlen)
   i32 *head = (i32 *)malloc(sizeof(i32) << HBITS), *prev = (i32 *)malloc(sizeof(i32) * 32768);
   size_t i = 0;
   if (!head || !prev) { free(head); free(prev); return NULL; }
+  fixed_tables();
   memset(head, 0xFF, sizeof(i32) << HBITS);
   buf_init(&o);
   b.o = &o; b.bits = 0; b.n = 0;
@@ -225,10 +265,16 @@ u8 *zdeflate(const u8 *in, size_t n, size_t *outlen)
       u32 h = ((u32)in[i] << 10 ^ (u32)in[i + 1] << 5 ^ in[i + 2]) & ((1 << HBITS) - 1);
       i32 c = head[h];
       int chain = 32;
+      u32 max = n - i < 258 ? (u32)(n - i) : 258;
       while (c >= 0 && i - (size_t)c <= 32768 && chain--) {
-        u32 l = 0, max = n - i < 258 ? (u32)(n - i) : 258;
-        while (l < max && in[c + l] == in[i + l]) l++;
-        if (l > bestlen) { bestlen = l; bestd = (u32)(i - (size_t)c); if (l == max) break; }
+        /* (performance 2026-12-30) a candidate that can't beat the best so far is passed over on
+           the byte where it would have to (as zlib does), and a long enough match stops the search:
+           the output is still valid deflate, a little bigger at most */
+        if (!bestlen || in[c + bestlen] == in[i + bestlen]) {
+          u32 l = 0;
+          while (l < max && in[c + l] == in[i + l]) l++;
+          if (l > bestlen) { bestlen = l; bestd = (u32)(i - (size_t)c); if (l == max || l >= 32) break; }
+        }
         c = prev[c & 32767];
       }
       prev[i & 32767] = head[h]; head[h] = (i32)i;
@@ -236,8 +282,11 @@ u8 *zdeflate(const u8 *in, size_t n, size_t *outlen)
     if (bestlen >= 3) {
       size_t k;
       match(&b, bestlen, bestd);
-      for (k = 1; k < bestlen && i + k + 3 <= n; k++) {     /* index the matched bytes too */
-        u32 h = ((u32)in[i + k] << 10 ^ (u32)in[i + k + 1] << 5 ^ in[i + k + 2]) & ((1 << HBITS) - 1);
+      /* index the matched bytes too. The hash rolls on (the byte shifted out of 14 bits drops by
+         itself): one shift and xor a byte rather than three loads */
+      u32 h = ((u32)in[i] << 10 ^ (u32)in[i + 1] << 5 ^ in[i + 2]) & ((1 << HBITS) - 1);
+      for (k = 1; k < bestlen && i + k + 3 <= n; k++) {
+        h = ((h << 5) ^ in[i + k + 2]) & ((1 << HBITS) - 1);
         prev[(i + k) & 32767] = head[h]; head[h] = (i32)(i + k);
       }
       i += bestlen;

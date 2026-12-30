@@ -31,6 +31,7 @@
 #include "../core/objfx.h"
 #include "../core/objtext.h"
 #include "../core/docx.h"
+#include "../core/ink.h"   /* (parity 2026-12-30: connectors) */
 
 enum {
   ID_SH_GRADDD = ID_WP18_FIRST, ID_SH_PICFILL, ID_SH_EFFECTSDD, ID_SH_PANE, ID_SH_TEXTDIRDD, ID_SH_ALIGNDD, ID_SH_LINK, ID_SH_UNLINK,
@@ -243,11 +244,26 @@ static void draw_cell(struct RastPort *rp, struct CellData *c, LONG x0, LONG y0,
     u32 n;
     if (c->which >= SHX_ROUNDCALLOUT && c->which <= SHX_OVALCALLOUT) h = h * 8 / 9;
     if (c->which == SH_LINE || c->which == SH_ARROW) h = h * 2 / 3;
-    n = shape_points(c->which, w, h, xy, SHAPE_MAXPTS, &closed);
+    if (c->which >= SHX_CONN_ELBOW && c->which <= SHX_CONN_CURVEDARROW) {
+      /* (parity 2026-12-30) a connector: its path, an arrowhead at its end */
+      Freeform *f = ff_connector(c->which >= SHX_CONN_CURVED, w, h, 50000);
+      n = 0; closed = 0;
+      if (f) { for (i = 0; i < (int)f->p[0].n && i < SHAPE_MAXPTS; i++) { xy[2 * i] = f->p[0].xy[2 * i]; xy[2 * i + 1] = f->p[0].xy[2 * i + 1]; } n = (u32)i; ff_unref(f); }
+      if (c->which == SHX_CONN_ELBOWARROW || c->which == SHX_CONN_CURVEDARROW) {
+        SetAPen(rp, tpen(T_ACCENT));
+        Move(rp, x0 + 4 + w / 100 - 3, y0 + 4 + h / 100 - 3); Draw(rp, x0 + 4 + w / 100, y0 + 4 + h / 100); Draw(rp, x0 + 4 + w / 100 - 3, y0 + 4 + h / 100 + 3);
+      }
+    } else n = shape_points(c->which, w, h, xy, SHAPE_MAXPTS, &closed);
     SetAPen(rp, tpen(T_ACCENT));
     for (i = 0; i < (int)n + (closed ? 1 : 0) - 1; i++) {
       int j = (i + 1) % (int)n;
       Move(rp, x0 + 4 + xy[2 * i] / 100, y0 + 4 + xy[2 * i + 1] / 100); Draw(rp, x0 + 4 + xy[2 * j] / 100, y0 + 4 + xy[2 * j + 1] / 100);
+    }
+    {
+      /* the lines inside (a cube's edges, a can's rim) */
+      i32 sg[4 * SHAPE_MAXSEGS];
+      u32 ns = shape_inner_im(NULL, c->which, w, h, sg, SHAPE_MAXSEGS), q;
+      for (q = 0; q < ns; q++) { Move(rp, x0 + 4 + sg[4 * q] / 100, y0 + 4 + sg[4 * q + 1] / 100); Draw(rp, x0 + 4 + sg[4 * q + 2] / 100, y0 + 4 + sg[4 * q + 3] / 100); }
     }
   }
 }
@@ -310,9 +326,8 @@ static Object *picker(int icons)
     if (icons) {
       for (i = 0; i < objicon_count(); i++) if (objicon_cat(i) == p) { Object *c = cell(i, 1, ID_SH_PICK_ICON, tr(objicon_name(i))); if (c) DoMethod(pages[p], OM_ADDMEMBER, (ULONG)c); }
     } else {
-      int first, end;
-      shapex_range(p, &first, &end);
-      for (i = first; i < end; i++) { Object *c = cell(i, 0, ID_SH_PICK_SHAPE, tr(shapex_label(i))); if (c) DoMethod(pages[p], OM_ADDMEMBER, (ULONG)c); }
+      int ids[96], n = shapex_list(p, ids, 96);
+      for (i = 0; i < n; i++) { Object *c = cell(ids[i], 0, ID_SH_PICK_SHAPE, tr(shapex_label(ids[i]))); if (c) DoMethod(pages[p], OM_ADDMEMBER, (ULONG)c); }
     }
     /* the last row filled out so the cells keep their size */
     for (i = 0; i < 10; i++) DoMethod(pages[p], OM_ADDMEMBER, (ULONG)HSpace(0));
@@ -760,7 +775,7 @@ int wp18_command(ULONG id, LONG value)
   case ID_SH_PICK_ICON: if (iconwin) set(iconwin, MUIA_Window_Open, FALSE); insert_icon(picked); break;
   case ID_SH_PICK_SHAPE:
     if (shapewin) set(shapewin, MUIA_Window_Open, FALSE);
-    if (picked >= SHX_FIRST && picked < SHX_ICON) DoMethod(wp_view(), MUIM_Quill_Command, CMD_SHAPE, (ULONG)picked);
+    if (picked >= SHX_FIRST && picked < SHX_END && picked != SHX_ICON) DoMethod(wp_view(), MUIM_Quill_Command, CMD_SHAPE, (ULONG)picked);
     break;
   }
   return WPR_DONE;

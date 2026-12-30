@@ -43,17 +43,40 @@ enum {
   /* stars and banners */
   SHX_STAR6, SHX_STAR7, SHX_STAR8, SHX_STAR10, SHX_STAR12, SHX_STAR16, SHX_STAR24, SHX_STAR32, SHX_SEAL1, SHX_SEAL2,
   SHX_ICON,                       /* an icon of the library (ObjFx.icon): written as a:custGeom */
+  /* (parity 2026-12-30) read from documents and drawn, not offered in the Insert Shapes window: presets
+     with lines inside them (shapex_inner) and open ones */
+  SHX_CUBE, SHX_CAN, SHX_SMILEY, SHX_BEVEL, SHX_FC_DISK, SHX_FC_DRUM, SHX_FC_OR, SHX_FC_SUMMING, SHX_FC_INTERNAL,
+  SHX_LBRACKET, SHX_RBRACKET, SHX_LBRACE, SHX_RBRACE, SHX_ARC, SHX_BLOCKARC, SHX_FRAME, SHX_DONUT,
+  /* connectors to insert (doc_add_shape makes them freeforms; documents' are read as freeforms too) */
+  SHX_CONN_ELBOW, SHX_CONN_ELBOWARROW, SHX_CONN_CURVED, SHX_CONN_CURVEDARROW,
+  /* more of Word's presets: equation shapes, rectangles, action buttons, line callouts, gears, arrows */
+  SHX_MPLUS, SHX_MMINUS, SHX_MMULT, SHX_MDIV, SHX_SNIP2SAME, SHX_SNIPROUND, SHX_ROUND1, SHX_NONISO, SHX_PIEWEDGE,
+  SHX_FC_OFFLINE, SHX_FC_MTAPE, SHX_LINEINV, SHX_CHARTX, SHX_CHARTPLUS, SHX_CHARTSTAR,
+  SHX_AB_BLANK, SHX_AB_HOME, SHX_AB_HELP, SHX_AB_INFO, SHX_AB_FORWARD, SHX_AB_BACK, SHX_AB_BEGIN, SHX_AB_END,
+  SHX_AB_RETURN, SHX_AB_DOC, SHX_AB_SOUND, SHX_AB_MOVIE,
+  SHX_CALL1, SHX_CALL2, SHX_CALL3, SHX_BCALL1, SHX_BCALL2, SHX_BCALL3, SHX_ACALL1, SHX_ACALL2, SHX_ACALL3,
+  SHX_ABCALL1, SHX_ABCALL2, SHX_ABCALL3, SHX_GEAR6, SHX_GEAR9, SHX_STRIPED, SHX_UDARROWCALL, SHX_QUADARROWCALL,
+  /* curved and circular arrows, the sun, bracket pairs, ribbons, scrolls, the funnel */
+  SHX_CURVEDR, SHX_CURVEDL, SHX_CURVEDU, SHX_CURVEDD, SHX_CIRCARROW, SHX_LCIRCARROW, SHX_LRCIRCARROW, SHX_SWOOSH,
+  SHX_SUN, SHX_BRACKETPAIR, SHX_BRACEPAIR, SHX_RIBBON, SHX_RIBBON2, SHX_ERIBBON, SHX_ERIBBON2, SHX_LRRIBBON,
+  SHX_VSCROLL, SHX_HSCROLL, SHX_FUNNEL,
   SHX_END
 };
 /* the categories of more shapes, for the Insert Shapes window: each one's first and end shape */
 enum { SC_BASIC, SC_ARROWS, SC_FLOW, SC_CALLOUTS, SC_STARS, SC_N };
 extern const char *const shapex_category[SC_N];
 void shapex_range(int cat, int *first, int *end);
+/* (parity 2026-12-30) the shapes a category's page offers: shapex_range's, then the later ones that
+   belong with them; into ids (room for max), how many */
+int  shapex_list(int cat, int *ids, int max);
 const char *shapex_label(int shape);      /* its English name ("Flowchart: Decision") */
 const char *shapex_prst(int shape);       /* its a:prstGeom name, NULL if none of these */
 int  shapex_from_prst(const char *prst);  /* the shape a name gives (an SH_ of doc.h too), -1 if neither */
 /* its outline as layout.h's shape_points gives others' (0 if not one of these) */
 u32  shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed);
+/* (parity 2026-12-30) the lines drawn inside it (a cube's edges, a can's rim, a smiley's face, a frame's
+   or a ring's inner edge): line segments, four numbers each (x0 y0 x1 y1), up to max; how many */
+u32  shapex_inner(int shape, i32 w, i32 h, i32 *seg, u32 max);
 
 /* the icon library: Quill's 16 x 16 icon language (theme.c's L R F O E P, with Q a filled polygon
    and "cw" cutting out), one colour; drawn at any size */

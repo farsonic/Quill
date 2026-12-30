@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "objfx.h"
+#include "layout.h"
 
 typedef struct { const char *prst, *label; } ShxName;
 static const ShxName names[SHX_END - SHX_FIRST] = {
@@ -38,7 +39,38 @@ static const ShxName names[SHX_END - SHX_FIRST] = {
   { "star6", "Star: 6 Points" }, { "star7", "Star: 7 Points" }, { "star8", "Star: 8 Points" }, { "star10", "Star: 10 Points" },
   { "star12", "Star: 12 Points" }, { "star16", "Star: 16 Points" }, { "star24", "Star: 24 Points" }, { "star32", "Star: 32 Points" },
   { "irregularSeal1", "Explosion: 8 Points" }, { "irregularSeal2", "Explosion: 14 Points" },
-  { NULL, "Icon" } };
+  { NULL, "Icon" },
+  { "cube", "Cube" }, { "can", "Cylinder" }, { "smileyFace", "Smiley Face" }, { "bevel", "Bevel" },
+  { "flowChartMagneticDisk", "Flowchart: Magnetic Disk" }, { "flowChartMagneticDrum", "Flowchart: Direct Access Storage" },
+  { "flowChartOr", "Flowchart: Or" }, { "flowChartSummingJunction", "Flowchart: Summing Junction" },
+  { "flowChartInternalStorage", "Flowchart: Internal Storage" }, { "leftBracket", "Left Bracket" }, { "rightBracket", "Right Bracket" },
+  { "leftBrace", "Left Brace" }, { "rightBrace", "Right Brace" }, { "arc", "Arc" }, { "blockArc", "Block Arc" }, { "frame", "Frame" },
+  { "donut", "Donut" },
+  { NULL, "Connector: Elbow" }, { NULL, "Connector: Elbow Arrow" }, { NULL, "Connector: Curved" }, { NULL, "Connector: Curved Arrow" },
+  { "mathPlus", "Plus Sign" }, { "mathMinus", "Minus Sign" }, { "mathMultiply", "Multiplication Sign" }, { "mathDivide", "Division Sign" },
+  { "snip2SameRect", "Rectangle: Top Corners Snipped" }, { "snipRoundRect", "Rectangle: Top Corners One Rounded and One Snipped" },
+  { "round1Rect", "Rectangle: Single Corner Rounded" }, { "nonIsoscelesTrapezoid", "Trapezoid: Non-Isosceles" }, { "pieWedge", "Pie Wedge" },
+  { "flowChartOfflineStorage", "Flowchart: Offline Storage" }, { "flowChartMagneticTape", "Flowchart: Sequential Access Storage" },
+  { "lineInv", "Line: Inverse" }, { "chartX", "Chart: X" }, { "chartPlus", "Chart: Plus" }, { "chartStar", "Chart: Star" },
+  { "actionButtonBlank", "Action Button: Blank" }, { "actionButtonHome", "Action Button: Go Home" }, { "actionButtonHelp", "Action Button: Help" },
+  { "actionButtonInformation", "Action Button: Get Information" }, { "actionButtonForwardNext", "Action Button: Go Forward or Next" },
+  { "actionButtonBackPrevious", "Action Button: Go Back or Previous" }, { "actionButtonBeginning", "Action Button: Go to Beginning" },
+  { "actionButtonEnd", "Action Button: Go to End" }, { "actionButtonReturn", "Action Button: Return" },
+  { "actionButtonDocument", "Action Button: Document" }, { "actionButtonSound", "Action Button: Sound" }, { "actionButtonMovie", "Action Button: Video" },
+  { "callout1", "Callout: Line" }, { "callout2", "Callout: Bent Line" }, { "callout3", "Callout: Double Bent Line" },
+  { "borderCallout1", "Callout: Line with Border" }, { "borderCallout2", "Callout: Bent Line with Border" }, { "borderCallout3", "Callout: Double Bent Line with Border" },
+  { "accentCallout1", "Callout: Line with Accent Bar" }, { "accentCallout2", "Callout: Bent Line with Accent Bar" }, { "accentCallout3", "Callout: Double Bent Line with Accent Bar" },
+  { "accentBorderCallout1", "Callout: Line with Border and Accent Bar" }, { "accentBorderCallout2", "Callout: Bent Line with Border and Accent Bar" },
+  { "accentBorderCallout3", "Callout: Double Bent Line with Border and Accent Bar" },
+  { "gear6", "Gear: 6 Teeth" }, { "gear9", "Gear: 9 Teeth" }, { "stripedRightArrow", "Arrow: Striped Right" },
+  { "upDownArrowCallout", "Callout: Up-Down Arrow" }, { "quadArrowCallout", "Callout: Quad Arrow" },
+  { "curvedRightArrow", "Arrow: Curved Right" }, { "curvedLeftArrow", "Arrow: Curved Left" }, { "curvedUpArrow", "Arrow: Curved Up" },
+  { "curvedDownArrow", "Arrow: Curved Down" }, { "circularArrow", "Arrow: Circular" }, { "leftCircularArrow", "Arrow: Circular Left" },
+  { "leftRightCircularArrow", "Arrow: Circular Left and Right" }, { "swooshArrow", "Arrow: Swoosh" }, { "sun", "Sun" },
+  { "bracketPair", "Double Bracket" }, { "bracePair", "Double Brace" }, { "ribbon", "Ribbon: Tilted Down" }, { "ribbon2", "Ribbon: Tilted Up" },
+  { "ellipseRibbon", "Ribbon: Curved and Tilted Down" }, { "ellipseRibbon2", "Ribbon: Curved and Tilted Up" },
+  { "leftRightRibbon", "Ribbon: Left and Right" }, { "verticalScroll", "Scroll: Vertical" }, { "horizontalScroll", "Scroll: Horizontal" },
+  { "funnel", "Funnel" } };
 const char *const shapex_category[SC_N] = { "Basic Shapes", "Block Arrows", "Flowchart", "Callouts", "Stars and Banners" };
 static const u8 cat_first[SC_N + 1] = { SHX_HEPTAGON, SHX_LRARROW, SHX_FC_PROCESS, SHX_ROUNDCALLOUT, SHX_STAR6, SHX_ICON };
 void shapex_range(int cat, int *first, int *end)
@@ -48,6 +80,29 @@ void shapex_range(int cat, int *first, int *end)
 }
 const char *shapex_label(int shape) { return shape >= SHX_FIRST && shape < SHX_END ? names[shape - SHX_FIRST].label : "Shape"; }
 const char *shapex_prst(int shape) { return shape >= SHX_FIRST && shape < SHX_END ? names[shape - SHX_FIRST].prst : NULL; }
+/* see objfx.h */
+int shapex_list(int cat, int *ids, int max)
+{
+  static const u8 basic[] = { SHX_CUBE, SHX_CAN, SHX_SMILEY, SHX_BEVEL, SHX_FRAME, SHX_DONUT, SHX_BLOCKARC, SHX_ARC,
+                              SHX_LBRACKET, SHX_RBRACKET, SHX_LBRACE, SHX_RBRACE, SHX_SNIP2SAME, SHX_SNIPROUND, SHX_ROUND1, SHX_NONISO,
+                              SHX_PIEWEDGE, SHX_GEAR6, SHX_GEAR9, SHX_CHARTX, SHX_CHARTPLUS, SHX_CHARTSTAR,
+                              SHX_MPLUS, SHX_MMINUS, SHX_MMULT, SHX_MDIV, SHX_LINEINV,
+                              SHX_CONN_ELBOW, SHX_CONN_ELBOWARROW, SHX_CONN_CURVED, SHX_CONN_CURVEDARROW,
+                              SHX_AB_BLANK, SHX_AB_HOME, SHX_AB_HELP, SHX_AB_INFO, SHX_AB_FORWARD, SHX_AB_BACK, SHX_AB_BEGIN, SHX_AB_END,
+                              SHX_AB_RETURN, SHX_AB_DOC, SHX_AB_SOUND, SHX_AB_MOVIE, SHX_SUN, SHX_BRACKETPAIR, SHX_BRACEPAIR, SHX_FUNNEL, 0 };
+  static const u8 arrows[] = { SHX_STRIPED, SHX_UDARROWCALL, SHX_QUADARROWCALL, SHX_CURVEDR, SHX_CURVEDL, SHX_CURVEDU, SHX_CURVEDD,
+                               SHX_CIRCARROW, SHX_LCIRCARROW, SHX_LRCIRCARROW, SHX_SWOOSH, 0 };
+  static const u8 stars[] = { SHX_RIBBON, SHX_RIBBON2, SHX_ERIBBON, SHX_ERIBBON2, SHX_LRRIBBON, SHX_VSCROLL, SHX_HSCROLL, 0 };
+  static const u8 flow[] = { SHX_FC_INTERNAL, SHX_FC_DISK, SHX_FC_DRUM, SHX_FC_OR, SHX_FC_SUMMING, SHX_FC_OFFLINE, SHX_FC_MTAPE, 0 };
+  static const u8 callouts[] = { SHX_CALL1, SHX_CALL2, SHX_CALL3, SHX_BCALL1, SHX_BCALL2, SHX_BCALL3, SHX_ACALL1, SHX_ACALL2, SHX_ACALL3,
+                                 SHX_ABCALL1, SHX_ABCALL2, SHX_ABCALL3, 0 };
+  int first, end, n = 0, k;
+  const u8 *more = cat == SC_BASIC ? basic : cat == SC_FLOW ? flow : cat == SC_ARROWS ? arrows : cat == SC_CALLOUTS ? callouts : cat == SC_STARS ? stars : NULL;
+  shapex_range(cat, &first, &end);
+  for (k = first; k < end && n < max; k++) ids[n++] = k;
+  for (k = 0; more && more[k] && n < max; k++) ids[n++] = more[k];
+  return n;
+}
 int shapex_from_prst(const char *prst)
 {
   int k;
@@ -55,7 +110,6 @@ int shapex_from_prst(const char *prst)
   for (k = 0; k < SHX_END - SHX_FIRST; k++) if (names[k].prst && !strcmp(prst, names[k].prst)) return SHX_FIRST + k;
   /* Word's other names for shapes Quill has */
   if (!strcmp(prst, "flowChartPunchedCard")) return SHX_FC_CARD;
-  if (!strcmp(prst, "flowChartMagneticDisk") || !strcmp(prst, "can")) return SHX_FC_STORAGE;
   return -1;
 }
 
@@ -139,6 +193,14 @@ static const i32 seal2[] = { 11462, 4342, 14790, 0, 14525, 5777, 18007, 3172, 16
                              7527, 18125, 4917, 21600, 4805, 18240, 1285, 17825, 3330, 15370, 0, 12877, 3935, 11592, 1172, 8270,
                              5372, 7817, 4502, 3625, 8550, 6382, 9722, 1887 };
 
+static long isqrt_l(long long v)
+{
+  long long r = v > 1 ? v / 2 : v;
+  int k;
+  if (v <= 0) return 0;
+  for (k = 0; k < 40 && r > 0; k++) { long long q = (r + v / r) / 2; if (q >= r) break; r = q; }
+  return (long)r;
+}
 u32 shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
 {
   u32 n = 0;
@@ -226,6 +288,10 @@ u32 shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
   case SHX_FC_PROCESS: case SHX_FC_PREDEF: PT(0, 0); PT(w, 0); PT(w, h); PT(0, h); break;
   case SHX_FC_ALT: case SHX_ROUNDCALLOUT: {
     int wedge = shape == SHX_ROUNDCALLOUT;
+    /* (parity 2026-12-30) a speech bubble's point where its adj1/adj2 put it (adj3: the corners) */
+    if (wedge && (shape_adj(0, -999999) != -999999 || shape_adj(1, -999999) != -999999 || shape_adj(2, -999999) != -999999))
+      return shape_wedgebox(xy, max, w, h, (i32)((long long)s * shape_adj(2, 16667) / 100000),
+                            cx + (i32)((long long)w * shape_adj(0, -20833) / 100000), cy + (i32)((long long)h * shape_adj(1, 62500) / 100000));
     n = arc(xy, n, max, w - r, r, r, r, 2700, 3600, 6); n = arc(xy, n, max, w - r, h - r, r, r, 0, 900, 6);
     if (wedge) { PT(w / 3, h); PT(w * 292 / 1000, h + h / 8); PT(w / 6, h); }
     n = arc(xy, n, max, r, h - r, r, r, 900, 1800, 6); n = arc(xy, n, max, r, r, r, r, 1800, 2700, 6);
@@ -256,6 +322,17 @@ u32 shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
   case SHX_FC_STORAGE: n = arc(xy, n, max, w / 6, cy, w / 6, cy, 900, 2700, 16); n = arc(xy, n, max, w, cy, w / 6, cy, 2700, 900, 16); break;
   case SHX_OVALCALLOUT: {
     int i;
+    if (shape_adj(0, -999999) != -999999 || shape_adj(1, -999999) != -999999) {
+      /* (parity 2026-12-30) the point where adj1/adj2 put it, the wedge's base a tenth of the way round either side of its direction */
+      i32 tx = cx + (i32)((long long)w * shape_adj(0, -20833) / 100000), ty = cy + (i32)((long long)h * shape_adj(1, 62500) / 100000);
+      int at = iatan2((i32)((long long)(ty - cy) * (w ? w : 1) / (h ? h : 1)), tx - cx), done = 0;
+      for (i = 0; i < 64; i++) {
+        int a = i * 3600 / 64, d = (a - at + 5400) % 3600 - 1800;
+        if (d > -170 && d < 170) { if (!done) { PT(tx, ty); done = 1; } continue; }
+        PT(cx + (long)cx * icos(a) / TRIG_ONE, cy + (long)cy * isin(a) / TRIG_ONE);
+      }
+      break;
+    }
     for (i = 0; i < 64; i++) {
       int a = i * 3600 / 64;
       if (a > 950 && a < 1250) continue;
@@ -274,11 +351,366 @@ u32 shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed)
   case SHX_SEAL1: return table(xy, max, w, h, seal1, 24);
   case SHX_SEAL2: return table(xy, max, w, h, seal2, 28);
   case SHX_ICON: PT(0, 0); PT(w, 0); PT(w, h); PT(0, h); break;
+  /* (parity 2026-12-30) the presets with lines inside (shapex_inner draws those) and open ones */
+  case SHX_CUBE: case SHX_BEVEL: case SHX_FC_INTERNAL: case SHX_FRAME:
+    if (shape == SHX_CUBE) { t = (i32)((long long)s * shape_adj(0, 25000) / 100000); PT(0, t); PT(t, 0); PT(w, 0); PT(w, h - t); PT(w - t, h); PT(0, h); }
+    else { PT(0, 0); PT(w, 0); PT(w, h); PT(0, h); }
+    break;
+  case SHX_CAN: case SHX_FC_DISK:
+    t = shape == SHX_CAN ? (i32)((long long)s * shape_adj(0, 25000) / 200000) : h / 6;
+    n = arc(xy, n, max, cx, t, cx, t, 1800, 3600, 16); n = arc(xy, n, max, cx, h - t, cx, t, 0, 1800, 16);
+    break;
+  case SHX_FC_DRUM:
+    t = w / 6;
+    n = arc(xy, n, max, t, cy, t, cy, 900, 2700, 16); n = arc(xy, n, max, w - t, cy, t, cy, 2700, 4500, 16);
+    break;
+  case SHX_SMILEY: case SHX_FC_OR: case SHX_FC_SUMMING:
+    return arc(xy, 0, max, cx, cy, cx, cy, 0, 3600, 48) - 1;
+  case SHX_DONUT: {
+    /* a ring: round the outside, then the hole the other way round (so it isn't filled) */
+    i32 d = (i32)((long long)s * shape_adj(0, 25000) / 100000);
+    n = arc(xy, n, max, cx, cy, cx, cy, 0, 3600, 48);
+    n = arc(xy, n, max, cx, cy, cx - d, cy - d, 3600, 0, 48);
+    break; }
+  case SHX_BLOCKARC: {
+    /* a band round from adj1 to adj2 (60000ths of a degree), adj3 its thickness */
+    int a0 = (int)(shape_adj(0, 10800000) / 6000), a1 = (int)(shape_adj(1, 0) / 6000);
+    i32 d = (i32)((long long)s * shape_adj(2, 25000) / 100000);
+    if (a1 <= a0) a1 += 3600;
+    n = arc(xy, n, max, cx, cy, cx, cy, a0, a1, 32);
+    n = arc(xy, n, max, cx, cy, cx - d, cy - d, a1, a0, 32);
+    break; }
+  case SHX_ARC: {
+    int a0 = (int)(shape_adj(0, 16200000) / 6000), a1 = (int)(shape_adj(1, 0) / 6000);
+    if (a1 <= a0) a1 += 3600;
+    *closed = 0;
+    return arc(xy, 0, max, cx, cy, cx, cy, a0, a1, 32);
+  }
+  case SHX_LBRACKET: case SHX_RBRACKET: {
+    i32 r2 = (i32)((long long)s * shape_adj(0, 8333) / 100000);
+    *closed = 0;
+    if (shape == SHX_LBRACKET) { n = arc(xy, n, max, w, r2, w, r2, 2700, 1800, 8); n = arc(xy, n, max, w, h - r2, w, r2, 1800, 900, 8); }
+    else { n = arc(xy, n, max, 0, r2, w, r2, 2700, 3600, 8); n = arc(xy, n, max, 0, h - r2, w, r2, 0, 900, 8); }
+    break; }
+  case SHX_LBRACE: case SHX_RBRACE: {
+    i32 r2 = (i32)((long long)s * shape_adj(0, 8333) / 100000), my = (i32)((long long)h * shape_adj(1, 50000) / 100000), hw = w / 2;
+    *closed = 0;
+    if (shape == SHX_LBRACE) {
+      n = arc(xy, n, max, w, r2, hw, r2, 2700, 1800, 6); n = arc(xy, n, max, 0, my - r2, hw, r2, 0, 900, 6);
+      n = arc(xy, n, max, 0, my + r2, hw, r2, 2700, 3600, 6); n = arc(xy, n, max, w, h - r2, hw, r2, 1800, 900, 6);
+    } else {
+      n = arc(xy, n, max, 0, r2, hw, r2, 2700, 3600, 6); n = arc(xy, n, max, w, my - r2, hw, r2, 1800, 900, 6);
+      n = arc(xy, n, max, w, my + r2, hw, r2, 2700, 1800, 6); n = arc(xy, n, max, 0, h - r2, hw, r2, 0, 900, 6);
+    }
+    break; }
+  /* (parity 2026-12-30) more of Word's presets */
+  case SHX_MPLUS: case SHX_MMINUS: case SHX_MDIV: {
+    i32 dx = (i32)((long)w * 73490 / 200000), dy = (i32)((long)h * 73490 / 200000);
+    t = (i32)((long long)(shape == SHX_MPLUS ? s : h) * shape_adj(0, 23520) / 200000);
+    if (shape != SHX_MPLUS) { PT(cx - dx, cy - t); PT(cx + dx, cy - t); PT(cx + dx, cy + t); PT(cx - dx, cy + t); break; }
+    PT(cx - t, cy - dy); PT(cx + t, cy - dy); PT(cx + t, cy - t); PT(cx + dx, cy - t); PT(cx + dx, cy + t); PT(cx + t, cy + t);
+    PT(cx + t, cy + dy); PT(cx - t, cy + dy); PT(cx - t, cy + t); PT(cx - dx, cy + t); PT(cx - dx, cy - t); PT(cx - t, cy - t);
+    break; }
+  case SHX_MMULT: {
+    /* arms along the box's diagonals, adj thick (of the shorter side), to 0.9 of the way to the corners */
+    long len = isqrt_l((long long)w * w + (long long)h * h), ux = len ? (long)w * 1000 / len : 707, uy = len ? (long)h * 1000 / len : 707;
+    long R = len * 19 / 50, th = (long)((long long)s * shape_adj(0, 23520) / 200000), in = len ? th * len / (w > h ? w : h) : th;
+    int k;
+    static const int sx[4] = { 1, 1, -1, -1 }, sy[4] = { -1, 1, 1, -1 };
+    for (k = 0; k < 4; k++) {
+      long ax = sx[k] * ux, ay = sy[k] * uy, px = -ay, py = ax;            /* the arm's direction and its clockwise side */
+      long bx = sx[k] * ux + sx[(k + 1) & 3] * ux, by = sy[k] * uy + sy[(k + 1) & 3] * uy, bl = labs(bx) + labs(by);
+      PT(cx + (ax * R - px * th) / 1000, cy + (ay * R - py * th) / 1000);
+      PT(cx + (ax * R + px * th) / 1000, cy + (ay * R + py * th) / 1000);
+      if (bl) PT(cx + bx * in / bl, cy + by * in / bl);
+    }
+    break; }
+  case SHX_SNIP2SAME: {
+    i32 d1 = (i32)((long long)s * shape_adj(0, 16667) / 100000), d2 = (i32)((long long)s * shape_adj(1, 0) / 100000);
+    PT(d1, 0); PT(w - d1, 0); PT(w, d1); PT(w, h - d2); PT(w - d2, h); PT(d2, h); PT(0, h - d2); PT(0, d1);
+    break; }
+  case SHX_SNIPROUND: {
+    i32 d1 = (i32)((long long)s * shape_adj(0, 16667) / 100000), d2 = (i32)((long long)s * shape_adj(1, 16667) / 100000);
+    n = arc(xy, n, max, d1, d1, d1, d1, 1800, 2700, 6); PT(w - d2, 0); PT(w, d2); PT(w, h); PT(0, h);
+    break; }
+  case SHX_ROUND1: t = (i32)((long long)s * shape_adj(0, 16667) / 100000); PT(0, 0); n = arc(xy, n, max, w - t, t, t, t, 2700, 3600, 6); PT(w, h); PT(0, h); break;
+  case SHX_NONISO: {
+    i32 a1 = (i32)((long long)s * shape_adj(0, 25000) / 100000), a2 = (i32)((long long)s * shape_adj(1, 25000) / 100000);
+    PT(a1, 0); PT(w - a2, 0); PT(w, h); PT(0, h);
+    break; }
+  case SHX_PIEWEDGE: n = arc(xy, n, max, w, h, w, h, 1800, 2700, 16); PT(w, h); break;
+  case SHX_FC_OFFLINE: PT(0, 0); PT(w, 0); PT(cx, h); break;
+  case SHX_FC_MTAPE: {
+    long k7 = 7071;
+    n = arc(xy, n, max, cx, cy, cx, cy, 900, 4050, 40);
+    PT(w, cy + (i32)((long)cy * k7 / 10000)); PT(w, h);
+    break; }
+  case SHX_LINEINV: *closed = 0; PT(0, h); PT(w, 0); break;
+  case SHX_CHARTX: case SHX_CHARTPLUS: case SHX_CHARTSTAR:
+  case SHX_AB_BLANK: case SHX_AB_HOME: case SHX_AB_HELP: case SHX_AB_INFO: case SHX_AB_FORWARD: case SHX_AB_BACK: case SHX_AB_BEGIN:
+  case SHX_AB_END: case SHX_AB_RETURN: case SHX_AB_DOC: case SHX_AB_SOUND: case SHX_AB_MOVIE:
+  case SHX_CALL1: case SHX_CALL2: case SHX_CALL3: case SHX_BCALL1: case SHX_BCALL2: case SHX_BCALL3:
+  case SHX_ACALL1: case SHX_ACALL2: case SHX_ACALL3: case SHX_ABCALL1: case SHX_ABCALL2: case SHX_ABCALL3:
+    PT(0, 0); PT(w, 0); PT(w, h); PT(0, h);         /* (their lines inside come from shapex_inner) */
+    break;
+  case SHX_GEAR6: case SHX_GEAR9: {
+    /* teeth round the rim: each a quarter of its share of the circle wide at the top */
+    int m = shape == SHX_GEAR6 ? 6 : 9, k, q = 3600 / (m * 4);
+    long in = 1000 - (long)shape_adj(0, shape == SHX_GEAR6 ? 15000 : 10000) / 100 * 2;
+    for (k = 0; k < m; k++) {
+      int a = 2700 + k * 3600 / m;
+      PT(cx + (long)cx * in / 1000 * icos(a - q * 3 / 2) / TRIG_ONE, cy + (long)cy * in / 1000 * isin(a - q * 3 / 2) / TRIG_ONE);
+      PT(cx + (long)cx * icos(a - q / 2) / TRIG_ONE, cy + (long)cy * isin(a - q / 2) / TRIG_ONE);
+      PT(cx + (long)cx * icos(a + q / 2) / TRIG_ONE, cy + (long)cy * isin(a + q / 2) / TRIG_ONE);
+      PT(cx + (long)cx * in / 1000 * icos(a + q * 3 / 2) / TRIG_ONE, cy + (long)cy * in / 1000 * isin(a + q * 3 / 2) / TRIG_ONE);
+    }
+    break; }
+  case SHX_STRIPED: {
+    i32 x0 = s * 5 / 32, hx = w - (i32)((long long)s * shape_adj(1, 50000) / 100000), th = (i32)((long long)h * shape_adj(0, 50000) / 200000);
+    PT(x0, cy - th); PT(hx, cy - th); PT(hx, 0); PT(w, cy); PT(hx, h); PT(hx, cy + th); PT(x0, cy + th);
+    break; }
+  case SHX_UDARROWCALL: case SHX_QUADARROWCALL: {
+    int quad = shape == SHX_QUADARROWCALL;
+    long d = quad ? 18515 : 25000;
+    i32 th = (i32)((long long)s * shape_adj(0, d) / 200000), aw = (i32)((long long)s * shape_adj(1, d) / 100000), al = (i32)((long long)s * shape_adj(2, d) / 100000);
+    i32 by = (i32)((long long)h * shape_adj(3, 48123) / 200000), bx = quad ? (i32)((long long)w * shape_adj(3, 48123) / 200000) : cx;
+    PT(cx, 0); PT(cx + aw, al); PT(cx + th, al); PT(cx + th, cy - by); PT(cx + bx, cy - by);
+    if (quad) { PT(cx + bx, cy - th); PT(w - al, cy - th); PT(w - al, cy - aw); PT(w, cy); PT(w - al, cy + aw); PT(w - al, cy + th); PT(cx + bx, cy + th); }
+    PT(cx + bx, cy + by); PT(cx + th, cy + by); PT(cx + th, h - al); PT(cx + aw, h - al); PT(cx, h); PT(cx - aw, h - al); PT(cx - th, h - al);
+    PT(cx - th, cy + by); PT(cx - bx, cy + by);
+    if (quad) { PT(cx - bx, cy + th); PT(al, cy + th); PT(al, cy + aw); PT(0, cy); PT(al, cy - aw); PT(al, cy - th); PT(cx - bx, cy - th); }
+    PT(cx - bx, cy - by); PT(cx - th, cy - by); PT(cx - th, al); PT(cx - aw, al);
+    break; }
+  /* (parity 2026-12-30) curved arrows: a band round the left side, its head at the bottom pointing right
+     (adj1 the band, adj2 the head's width, adj3 its length); the others turned and mirrored from it */
+  case SHX_CURVEDR: case SHX_CURVEDL: case SHX_CURVEDU: case SHX_CURVEDD: {
+    int tr = shape == SHX_CURVEDU || shape == SHX_CURVEDD, k;
+    i32 bw = tr ? h : w, bh = tr ? w : h, bs = MIN2(bw, bh);
+    i32 th = (i32)((long long)bs * shape_adj(0, 25000) / 100000), aw = (i32)((long long)bs * shape_adj(1, 50000) / 100000);
+    i32 al = (i32)((long long)bs * shape_adj(2, 25000) / 100000), ex = bw - al, ry = (bh - aw / 2 + th / 2) / 2;
+    if (th > aw) th = aw;
+    PT(ex, th); PT(ex, 0);
+    n = arc(xy, n, max, ex, ry, ex, ry, 2700, 900, 24);
+    PT(ex, bh); PT(bw, bh - aw / 2); PT(ex, bh - aw); PT(ex, bh - aw / 2 - th / 2);
+    n = arc(xy, n, max, ex, ry, ex - th, ry - th, 900, 2700, 24);
+    for (k = 0; k < (int)n; k++) {
+      i32 x = xy[2 * k], y = xy[2 * k + 1];
+      if (tr) { xy[2 * k] = y; xy[2 * k + 1] = x; }                /* (down: turned over the diagonal) */
+      if (shape == SHX_CURVEDL) xy[2 * k] = w - xy[2 * k];
+      if (shape == SHX_CURVEDU) xy[2 * k + 1] = h - xy[2 * k + 1];
+    }
+    break; }
+  case SHX_CIRCARROW: case SHX_LCIRCARROW: case SHX_LRCIRCARROW: {
+    /* a band round from the left over the top (adj1 its thickness, adj2 the heads' width), a head at its end (both ends) */
+    i32 th = (i32)((long long)s * shape_adj(0, 12500) / 100000), aw = (i32)((long long)s * shape_adj(1, 25000) / 100000), d = (aw - th) / 2, k;
+    i32 rx = cx - (d > 0 ? d : 0), ry = cy - (d > 0 ? d : 0);
+    int a0 = 1800, a1 = 3400, both = shape == SHX_LRCIRCARROW, tip = 160;
+    if (d < 0) d = 0;
+    if (both) { PT(cx + (long)(rx - th / 2) * icos(a0 - tip) / TRIG_ONE, cy + (long)(ry - th / 2) * isin(a0 - tip) / TRIG_ONE);
+                PT(cx + (long)(rx + d) * icos(a0) / TRIG_ONE, cy + (long)(ry + d) * isin(a0) / TRIG_ONE); }
+    n = arc(xy, n, max, cx, cy, rx, ry, a0, a1, 28);
+    PT(cx + (long)(rx + d) * icos(a1) / TRIG_ONE, cy + (long)(ry + d) * isin(a1) / TRIG_ONE);
+    PT(cx + (long)(rx - th / 2) * icos(a1 + tip) / TRIG_ONE, cy + (long)(ry - th / 2) * isin(a1 + tip) / TRIG_ONE);
+    PT(cx + (long)(rx - th - d) * icos(a1) / TRIG_ONE, cy + (long)(ry - th - d) * isin(a1) / TRIG_ONE);
+    n = arc(xy, n, max, cx, cy, rx - th, ry - th, a1, a0, 28);
+    if (both) PT(cx + (long)(rx - th - d) * icos(a0) / TRIG_ONE, cy + (long)(ry - th - d) * isin(a0) / TRIG_ONE);
+    if (shape == SHX_LCIRCARROW) for (k = 0; k < (i32)n; k++) xy[2 * k] = w - xy[2 * k];
+    break; }
+  case SHX_SWOOSH: {
+    /* from a point at the bottom left, sweeping up to a head at the top right */
+    int i;
+    for (i = 0; i <= 12; i++) {                                         /* the lower edge: a quadratic curve */
+      long u = 12 - i, v = i;
+      PT((2 * u * v * (w * 45 / 100) + v * v * (w * 80 / 100)) / 144, (u * u * h + 2 * u * v * (h * 78 / 100) + v * v * (h * 36 / 100)) / 144);
+    }
+    PT(w * 84 / 100, h * 46 / 100); PT(w, h / 6); PT(w * 76 / 100, 0); PT(w * 75 / 100, h * 20 / 100);
+    for (i = 1; i < 12; i++) {                                          /* the upper edge, back */
+      long u = 12 - i, v = i;
+      PT((u * u * (w * 75 / 100) + 2 * u * v * (w * 40 / 100)) / 144, (u * u * (h * 20 / 100) + 2 * u * v * (h * 58 / 100) + v * v * h) / 144);
+    }
+    break; }
+  case SHX_SUN: return star(xy, max, w, h, 8, 560);                    /* (the disc inside: shapex_inner) */
+  case SHX_BRACKETPAIR: case SHX_BRACEPAIR: {
+    /* the left one here, the right one among the lines inside */
+    i32 r2 = (i32)((long long)s * shape_adj(0, shape == SHX_BRACKETPAIR ? 16667 : 8333) / 100000);
+    *closed = 0;
+    if (shape == SHX_BRACKETPAIR) { n = arc(xy, n, max, r2, r2, r2, r2, 2700, 1800, 8); n = arc(xy, n, max, r2, h - r2, r2, r2, 1800, 900, 8); }
+    else {
+      n = arc(xy, n, max, 2 * r2, r2, r2, r2, 2700, 1800, 6); n = arc(xy, n, max, 0, cy - r2, r2, r2, 0, 900, 6);
+      n = arc(xy, n, max, 0, cy + r2, r2, r2, 2700, 3600, 6); n = arc(xy, n, max, 2 * r2, h - r2, r2, r2, 1800, 900, 6);
+    }
+    break; }
+  case SHX_RIBBON: case SHX_RIBBON2: case SHX_ERIBBON: case SHX_ERIBBON2: {
+    /* the middle (adj2 of the width) in front, the ends behind it with a notch; tilted up: upside down;
+       curved: every point lifted along a curve (its middle h/8 lower) */
+    i32 m0 = (i32)((long long)w * (100000 - shape_adj(1, 50000)) / 200000), m1 = w - m0, e = h * 5 / 6, f = h / 6, k;
+    int curved = shape == SHX_ERIBBON || shape == SHX_ERIBBON2, up = shape == SHX_RIBBON2 || shape == SHX_ERIBBON2, i;
+    i32 px[14] = { 0, m0, m0, m1, m1, w, w - w / 8, w, m1, m1, m0, m0, 0, w / 8 }, py[14] = { 0, 0, f, f, 0, 0, e / 2, e, e, h, h, e, e, e / 2 };
+    for (i = 0; i < 14; i++) {
+      /* (the long edges in pieces, so the curve shows on them) */
+      int j, steps = curved && (i == 2 || i == 9) ? 8 : 1;
+      for (j = 0; j < steps; j++) PT(px[i] + (px[(i + 1) % 14] - px[i]) * j / steps, py[i] + (py[(i + 1) % 14] - py[i]) * j / steps);
+    }
+    for (k = 0; k < (i32)n; k++) {
+      if (curved) { long u = 2L * xy[2 * k] - w; xy[2 * k + 1] = (i32)(xy[2 * k + 1] * 7L / 8 + (long)h / 8 - (long)h / 8 * u / (w ? w : 1) * u / (w ? w : 1)); }
+      if (up) xy[2 * k + 1] = h - xy[2 * k + 1];
+    }
+    break; }
+  case SHX_LRRIBBON:
+    PT(0, h * 35 / 100); PT(w / 6, 0); PT(w / 6, h * 15 / 100); PT(cx, h * 15 / 100); PT(cx, h * 45 / 100); PT(w * 5 / 6, h * 45 / 100);
+    PT(w * 5 / 6, h * 30 / 100); PT(w, h * 65 / 100); PT(w * 5 / 6, h); PT(w * 5 / 6, h * 85 / 100); PT(cx, h * 85 / 100); PT(cx, h * 55 / 100);
+    PT(w / 6, h * 55 / 100); PT(w / 6, h * 70 / 100);
+    break;
+  case SHX_VSCROLL: case SHX_HSCROLL: {
+    /* the paper, rolled at the top to the right and at the bottom to the left (horizontal: turned) */
+    int tr = shape == SHX_HSCROLL, k;
+    i32 bw = tr ? h : w, bh = tr ? w : h, q = (i32)((long long)MIN2(bw, bh) * shape_adj(0, 12500) / 200000);
+    PT(q, 0); PT(bw - q, 0); n = arc(xy, n, max, bw - q, q, q, q, 2700, 4500, 8); PT(bw - q, bh); PT(q, bh);
+    n = arc(xy, n, max, q, bh - q, q, q, 900, 2700, 8);
+    if (tr) for (k = 0; k < (int)n; k++) { i32 x = xy[2 * k]; xy[2 * k] = xy[2 * k + 1]; xy[2 * k + 1] = x; }
+    break; }
+  case SHX_FUNNEL: {
+    i32 eh = h / 8, nb = w / 12;
+    n = arc(xy, n, max, cx, eh, cx, eh, 1800, 3600, 24);
+    PT(cx + nb, h - nb); n = arc(xy, n, max, cx, h - nb, nb, nb, 0, 1800, 6); PT(cx - nb, h - nb);
+    break; }
   default: return 0;
   }
   return n;
 }
 #undef PT
+/* see objfx.h */
+#define SEG(A, B, C, D) do { if (n < max) { seg[4 * n] = (i32)(A); seg[4 * n + 1] = (i32)(B); seg[4 * n + 2] = (i32)(C); seg[4 * n + 3] = (i32)(D); n++; } } while (0)
+static u32 arcseg(i32 *seg, u32 n, u32 max, long cx, long cy, long rx, long ry, int a0, int a1, int steps)
+{
+  int i;
+  for (i = 0; i < steps; i++) {
+    int a = a0 + (int)((long)(a1 - a0) * i / steps), b = a0 + (int)((long)(a1 - a0) * (i + 1) / steps);
+    SEG(cx + rx * icos(a) / TRIG_ONE, cy + ry * isin(a) / TRIG_ONE, cx + rx * icos(b) / TRIG_ONE, cy + ry * isin(b) / TRIG_ONE);
+  }
+  return n;
+}
+u32 shapex_inner(int shape, i32 w, i32 h, i32 *seg, u32 max)
+{
+  u32 n = 0;
+  i32 s = MIN2(w, h), cx = w / 2, cy = h / 2, t;
+  switch (shape) {
+  case SHX_CUBE:
+    t = (i32)((long long)s * shape_adj(0, 25000) / 100000);
+    SEG(0, t, w - t, t); SEG(w - t, t, w, 0); SEG(w - t, t, w - t, h);
+    break;
+  case SHX_BEVEL:
+    t = (i32)((long long)s * shape_adj(0, 12500) / 100000);
+    SEG(t, t, w - t, t); SEG(w - t, t, w - t, h - t); SEG(w - t, h - t, t, h - t); SEG(t, h - t, t, t);
+    SEG(0, 0, t, t); SEG(w, 0, w - t, t); SEG(w, h, w - t, h - t); SEG(0, h, t, h - t);
+    break;
+  case SHX_FRAME:
+    t = (i32)((long long)s * shape_adj(0, 12500) / 100000);
+    SEG(t, t, w - t, t); SEG(w - t, t, w - t, h - t); SEG(w - t, h - t, t, h - t); SEG(t, h - t, t, t);
+    break;
+  case SHX_FC_INTERNAL: SEG(w / 8, 0, w / 8, h); SEG(0, h / 8, w, h / 8); break;
+  case SHX_CAN: case SHX_FC_DISK:
+    t = shape == SHX_CAN ? (i32)((long long)s * shape_adj(0, 25000) / 200000) : h / 6;
+    n = arcseg(seg, n, max, cx, t, cx, t, 0, 1800, 16);         /* the top's front rim */
+    break;
+  case SHX_FC_DRUM: n = arcseg(seg, n, max, w - w / 6, cy, w / 6, cy, 900, 2700, 16); break;
+  case SHX_FC_OR: SEG(cx, 0, cx, h); SEG(0, cy, w, cy); break;
+  case SHX_FC_SUMMING: {
+    i32 dx = (i32)((long)cx * 7071 / 10000), dy = (i32)((long)cy * 7071 / 10000);
+    SEG(cx - dx, cy - dy, cx + dx, cy + dy); SEG(cx + dx, cy - dy, cx - dx, cy + dy);
+    break; }
+  case SHX_SMILEY: {
+    /* two eyes and the smile (adj: how much it smiles, 4653 by default) */
+    long sm = shape_adj(0, 4653);
+    i32 er = s / 20, my = h * 3 / 4 - (i32)((long long)h * sm / 100000);
+    n = arcseg(seg, n, max, w * 35 / 100, h * 38 / 100, er, er * h / (w ? w : 1), 0, 3600, 8);
+    n = arcseg(seg, n, max, w * 65 / 100, h * 38 / 100, er, er * h / (w ? w : 1), 0, 3600, 8);
+    {
+      int i;
+      i32 x0 = w * 30 / 100, x1 = w * 70 / 100, d = (i32)((long long)h * sm / 100000) * 2;
+      for (i = 0; i < 8; i++) {
+        /* a parabola through the corners of the mouth, dipping d at its middle */
+        long u0 = 2 * i - 8, u1 = 2 * i - 6;
+        SEG(x0 + (x1 - x0) * i / 8, my + d - d * u0 * u0 / 64, x0 + (x1 - x0) * (i + 1) / 8, my + d - d * u1 * u1 / 64);
+      }
+    }
+    break; }
+  case SHX_MDIV: {
+    i32 th = (i32)((long long)h * shape_adj(0, 23520) / 200000), gap = (i32)((long long)h * shape_adj(1, 5880) / 100000), r = (i32)((long long)h * shape_adj(2, 11760) / 200000);
+    n = arcseg(seg, n, max, cx, cy - th - gap - r, r, r, 0, 3600, 12);
+    n = arcseg(seg, n, max, cx, cy + th + gap + r, r, r, 0, 3600, 12);
+    break; }
+  case SHX_FC_OFFLINE: SEG(cx - w / 10, h * 4 / 5, cx + w / 10, h * 4 / 5); break;
+  case SHX_CHARTX: SEG(0, 0, w, h); SEG(w, 0, 0, h); break;
+  case SHX_CHARTPLUS: SEG(cx, 0, cx, h); SEG(0, cy, w, cy); break;
+  case SHX_CHARTSTAR: SEG(0, 0, w, h); SEG(w, 0, 0, h); SEG(cx, 0, cx, h); break;
+  case SHX_AB_BLANK: case SHX_AB_HOME: case SHX_AB_HELP: case SHX_AB_INFO: case SHX_AB_FORWARD: case SHX_AB_BACK: case SHX_AB_BEGIN:
+  case SHX_AB_END: case SHX_AB_RETURN: case SHX_AB_DOC: case SHX_AB_SOUND: case SHX_AB_MOVIE: {
+    /* the button's bevel, then its picture in the middle three quarters (of the shorter side) */
+    i32 b = s / 16, g = s * 3 / 8, x0 = cx - g, x1 = cx + g, y0 = cy - g, y1 = cy + g;
+    SEG(b, b, w - b, b); SEG(w - b, b, w - b, h - b); SEG(w - b, h - b, b, h - b); SEG(b, h - b, b, b);
+    SEG(0, 0, b, b); SEG(w, 0, w - b, b); SEG(w, h, w - b, h - b); SEG(0, h, b, h - b);
+    switch (shape) {
+    case SHX_AB_FORWARD: case SHX_AB_END: SEG(x0, y0, x1, cy); SEG(x1, cy, x0, y1); SEG(x0, y1, x0, y0); if (shape == SHX_AB_END) SEG(x1, y0, x1, y1); break;
+    case SHX_AB_BACK: case SHX_AB_BEGIN: SEG(x1, y0, x0, cy); SEG(x0, cy, x1, y1); SEG(x1, y1, x1, y0); if (shape == SHX_AB_BEGIN) SEG(x0, y0, x0, y1); break;
+    case SHX_AB_HOME: SEG(x0, cy, cx, y0); SEG(cx, y0, x1, cy); SEG(x0 + g / 4, cy, x0 + g / 4, y1); SEG(x0 + g / 4, y1, x1 - g / 4, y1); SEG(x1 - g / 4, y1, x1 - g / 4, cy); break;
+    case SHX_AB_DOC: SEG(x0 + g / 3, y0, x1 - g / 2, y0); SEG(x1 - g / 2, y0, x1 - g / 3, y0 + g / 3); SEG(x1 - g / 3, y0 + g / 3, x1 - g / 3, y1); SEG(x1 - g / 3, y1, x0 + g / 3, y1); SEG(x0 + g / 3, y1, x0 + g / 3, y0); break;
+    case SHX_AB_HELP: n = arcseg(seg, n, max, cx, y0 + g / 2, g / 2, g / 2, 1800, 4500, 8); SEG(cx, cy, cx, y1 - g / 3); SEG(cx, y1 - g / 6, cx, y1); break;
+    case SHX_AB_INFO: n = arcseg(seg, n, max, cx, cy, g, g, 0, 3600, 16); SEG(cx, y0 + g / 2, cx, y0 + g * 2 / 3); SEG(cx, cy - g / 6, cx, y1 - g / 3); break;
+    case SHX_AB_RETURN: SEG(x1, y0, x1, cy); n = arcseg(seg, n, max, cx, cy, g, g, 0, 1800, 8); SEG(x0, cy, x0, y0); SEG(x0 - g / 4, y0 + g / 3, x0, y0); SEG(x0, y0, x0 + g / 4, y0 + g / 3); break;
+    case SHX_AB_SOUND: SEG(x0, cy - g / 3, x0 + g / 2, cy - g / 3); SEG(x0 + g / 2, cy - g / 3, cx + g / 4, y0); SEG(cx + g / 4, y0, cx + g / 4, y1); SEG(cx + g / 4, y1, x0 + g / 2, cy + g / 3); SEG(x0 + g / 2, cy + g / 3, x0, cy + g / 3); SEG(x0, cy + g / 3, x0, cy - g / 3); break;
+    case SHX_AB_MOVIE: SEG(x0, y0 + g / 2, cx + g / 3, y0 + g / 2); SEG(cx + g / 3, y0 + g / 2, cx + g / 3, y1 - g / 2); SEG(cx + g / 3, y1 - g / 2, x0, y1 - g / 2); SEG(x0, y1 - g / 2, x0, y0 + g / 2); SEG(cx + g / 3, cy, x1, y0 + g / 2); SEG(x1, y0 + g / 2, x1, y1 - g / 2); SEG(x1, y1 - g / 2, cx + g / 3, cy); break;
+    default: break;
+    }
+    break; }
+  case SHX_CALL1: case SHX_CALL2: case SHX_CALL3: case SHX_BCALL1: case SHX_BCALL2: case SHX_BCALL3:
+  case SHX_ACALL1: case SHX_ACALL2: case SHX_ACALL3: case SHX_ABCALL1: case SHX_ABCALL2: case SHX_ABCALL3: {
+    /* the leader from the box out to where its adjustments say (Word's defaults), an accent bar beside the box */
+    static const long d1[4] = { 18750, -8333, 112500, -38333 }, d2[6] = { 18750, -8333, 18750, -16667, 112500, -46667 },
+                      d3[8] = { 18750, -8333, 18750, -16667, 100000, -16667, 112963, -8333 };
+    int kind = (shape - SHX_CALL1) % 3, accent = shape >= SHX_ACALL1, pts = kind + 2, k;
+    const long *d = kind == 0 ? d1 : kind == 1 ? d2 : d3;
+    i32 px[4], py[4];
+    for (k = 0; k < pts; k++) {
+      py[k] = (i32)((long long)h * shape_adj(2 * k, d[2 * k]) / 100000);
+      px[k] = (i32)((long long)w * shape_adj(2 * k + 1, d[2 * k + 1]) / 100000);
+    }
+    for (k = 0; k + 1 < pts; k++) SEG(px[k], py[k], px[k + 1], py[k + 1]);
+    if (accent) SEG(px[0], 0, px[0], h);
+    break; }
+  case SHX_SUN: n = arcseg(seg, n, max, cx, cy, cx * shape_adj(0, 25000) / 50000, cy * shape_adj(0, 25000) / 50000, 0, 3600, 24); break;
+  case SHX_BRACKETPAIR: {
+    i32 r2 = (i32)((long long)s * shape_adj(0, 16667) / 100000);
+    n = arcseg(seg, n, max, w - r2, r2, r2, r2, 2700, 3600, 8); SEG(w, r2, w, h - r2); n = arcseg(seg, n, max, w - r2, h - r2, r2, r2, 0, 900, 8);
+    break; }
+  case SHX_BRACEPAIR: {
+    i32 r2 = (i32)((long long)s * shape_adj(0, 8333) / 100000);
+    n = arcseg(seg, n, max, w - 2 * r2, r2, r2, r2, 2700, 3600, 6); SEG(w - r2, r2, w - r2, cy - r2); n = arcseg(seg, n, max, w, cy - r2, r2, r2, 1800, 900, 6);
+    n = arcseg(seg, n, max, w, cy + r2, r2, r2, 2700, 1800, 6); SEG(w - r2, cy + r2, w - r2, h - r2); n = arcseg(seg, n, max, w - 2 * r2, h - r2, r2, r2, 0, 900, 6);
+    break; }
+  case SHX_RIBBON: case SHX_RIBBON2: {
+    /* the middle's edges over the ends */
+    i32 m0 = (i32)((long long)w * (100000 - shape_adj(1, 50000)) / 200000), f = h / 6, e = h * 5 / 6;
+    if (shape == SHX_RIBBON2) { f = h - f; e = h - e; }
+    SEG(m0, f, m0, e); SEG(w - m0, f, w - m0, e);
+    break; }
+  case SHX_LRRIBBON: SEG(cx, h * 45 / 100, cx, h * 55 / 100); break;
+  case SHX_VSCROLL: case SHX_HSCROLL: {
+    int tr = shape == SHX_HSCROLL;
+    i32 bw = tr ? h : w, bh = tr ? w : h, q = (i32)((long long)MIN2(bw, bh) * shape_adj(0, 12500) / 200000), a = n;
+    u32 k;
+    SEG(q, 2 * q, bw - q, 2 * q); SEG(q, 2 * q, q, bh - 2 * q); SEG(q, bh - 2 * q, bw - q, bh - 2 * q);
+    n = arcseg(seg, n, max, bw - q, q, q / 2, q / 2, 0, 3600, 8); n = arcseg(seg, n, max, q, bh - q, q / 2, q / 2, 0, 3600, 8);
+    if (tr) for (k = (u32)a; k < n; k++) { i32 x0 = seg[4 * k], x1 = seg[4 * k + 2]; seg[4 * k] = seg[4 * k + 1]; seg[4 * k + 1] = x0; seg[4 * k + 2] = seg[4 * k + 3]; seg[4 * k + 3] = x1; }
+    break; }
+  case SHX_FUNNEL: n = arcseg(seg, n, max, cx, h / 8, cx, h / 8, 0, 1800, 24); n = arcseg(seg, n, max, cx, h / 8, cx * 9 / 10, h / 10, 0, 3600, 24); break;
+  case SHX_STRIPED: SEG(0, cy - h / 4, s / 32, cy - h / 4); SEG(s / 32, cy - h / 4, s / 32, cy + h / 4); SEG(s / 32, cy + h / 4, 0, cy + h / 4); SEG(0, cy + h / 4, 0, cy - h / 4);
+    SEG(s / 16, cy - h / 4, s / 8, cy - h / 4); SEG(s / 8, cy - h / 4, s / 8, cy + h / 4); SEG(s / 8, cy + h / 4, s / 16, cy + h / 4); SEG(s / 16, cy + h / 4, s / 16, cy - h / 4); break;
+  default: break;
+  }
+  return n;
+}
+#undef SEG
 
 /* ------------------------------------------------------------------ icons */
 /* Quill's own drawings, 16 x 16 like the ribbon's (theme.c's language: L line, R box, F filled box,

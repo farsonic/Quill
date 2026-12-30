@@ -471,22 +471,22 @@ int rv_page_items(struct Layout *L, u32 page, RvItem *out, int max)
         it->x = x0 + bx->x; it->y = y;
         continue;
       }
-      if (dels && bx->kind == BX_REVHIDE && bx->f.rev == REV_DEL && kind_shown(d, RVH_INSDEL, rid_author(d, bx->f.rid))) {
-        if (last && last->kind == RVI_DELETE && last->k == bx->f.rid && last->b.para == pc->para && last->b.off == bx->off) { last->b.off = bx->off + bx->len; continue; }
+      if (dels && bx->kind == BX_REVHIDE && bx->fp->rev == REV_DEL && kind_shown(d, RVH_INSDEL, rid_author(d, bx->fp->rid))) {
+        if (last && last->kind == RVI_DELETE && last->k == bx->fp->rid && last->b.para == pc->para && last->b.off == bx->off) { last->b.off = bx->off + bx->len; continue; }
         it = &out[n++];
         memset(it, 0, sizeof *it);
-        it->kind = RVI_DELETE; it->k = bx->f.rid;
+        it->kind = RVI_DELETE; it->k = bx->fp->rid;
         it->a.para = it->b.para = pc->para; it->a.off = bx->off; it->b.off = bx->off + bx->len;
         it->x = x0 + bx->x; it->y = y;
         continue;
       }
-      if (fmts && bx->f.frev && bx->kind != BX_REVHIDE) {
-        const FmtRev *fr = rv_fmt(d, bx->f.frev);
+      if (fmts && bx->fp->frev && bx->kind != BX_REVHIDE) {
+        const FmtRev *fr = rv_fmt(d, bx->fp->frev);
         if (!fr || !kind_shown(d, RVH_FORMAT, rid_author(d, fr->rid))) continue;
-        if (last && last->kind == RVI_FORMAT && last->frev == bx->f.frev && last->b.para == pc->para && last->b.off == bx->off) { last->b.off = bx->off + bx->len; continue; }
+        if (last && last->kind == RVI_FORMAT && last->frev == bx->fp->frev && last->b.para == pc->para && last->b.off == bx->off) { last->b.off = bx->off + bx->len; continue; }
         it = &out[n++];
         memset(it, 0, sizeof *it);
-        it->kind = RVI_FORMAT; it->k = fr->rid; it->frev = bx->f.frev;
+        it->kind = RVI_FORMAT; it->k = fr->rid; it->frev = bx->fp->frev;
         it->a.para = it->b.para = pc->para; it->a.off = bx->off; it->b.off = bx->off + bx->len;
         it->x = x0 + bx->x; it->y = y;
       }
@@ -630,6 +630,7 @@ static int para_change(const Para *q, int i, u32 *s, u32 *e)
     rs = q->r[r].end; r++;
     if (i-- == 0) { *s = st; *e = en; return 1; }
   }
+  if (q->pf.mrev && i == 0) { *s = *e = q->len; return 1; }      /* (parity 2026-12-30) its mark, last */
   return 0;
 }
 int rv_next_change(Doc *d, Pos p, int dir, Pos *a, Pos *b)
@@ -699,6 +700,25 @@ int rv_resolve(Doc *d, Pos a, Pos b, int accept, int shownonly)
       cur = x0;
     }
   }
+  /* (parity 2026-12-30) paragraph marks inserted or deleted, last first: an accepted insertion or a
+     rejected deletion is a plain mark again, an accepted deletion or a rejected insertion joins the
+     paragraph to the next (which keeps that one's mark) */
+  for (pi = b.para + 1; pi-- > a.para; ) {
+    Para *p = d->p[pi];
+    if (pi >= d->np || !p->pf.mrev || (pi == b.para && b.off < p->len)) continue;
+    if (shownonly && !kind_shown(d, RVH_INSDEL, rid_author(d, p->pf.mrid))) continue;
+    if ((p->pf.mrev == REV_INS) == (accept != 0) || pi + 1 >= d->np || in_table(&p->pf) != in_table(&d->p[pi + 1]->pf)) {
+      ParaFmt v = p->pf;
+      v.mrev = REV_NONE; v.mrid = 0;
+      doc_para_format(d, pi, pi, PM_MREV, &v);
+    } else {
+      Pos x, y;
+      x.para = pi; x.off = p->len; y.para = pi + 1; y.off = 0;
+      doc_delete(d, x, y);
+      if (b.para > pi) b.para--;
+    }
+    any = 1;
+  }
   /* the paragraphs' own formatting, and their tables' and sections' kept changes */
   for (pi = a.para; pi <= b.para && pi < d->np; pi++) {
     Para *p = d->p[pi];
@@ -717,6 +737,7 @@ int rv_resolve(Doc *d, Pos a, Pos b, int accept, int shownonly)
       if (pi + 1 == d->np) any |= kept_accept(d, 0, 0);
     }
   }
+  if (!shownonly && a.para == 0 && a.off == 0 && b.para + 1 >= d->np && d->np && b.off >= d->p[d->np - 1]->len) any |= rv_resolve_styles(d, -1, accept);
   doc_end(d, a);
   return any;
 }
@@ -743,11 +764,13 @@ int rv_changes(Doc *d, RvChange *out, int max)
       if (!have) break;
       if (n < max) {
         RvChange *x = &out[n];
-        u32 r;
+        u32 r, ts, te;
         memset(x, 0, sizeof *x);
         x->a.para = x->b.para = pi; x->a.off = s; x->b.off = e;
         if (q->pf.prev && i == 0) { x->kind = RVC_PARA; x->frev = q->pf.prev; x->k = q->pf.prev <= d->nfrevs ? d->frevs[q->pf.prev - 1].rid : 0; }
-        else {
+        else if (q->pf.mrev && s == q->len && e == q->len && !para_change(q, i + 1, &ts, &te)) {
+          x->kind = (u8)(q->pf.mrev == REV_INS ? RVC_INS : RVC_DEL); x->k = q->pf.mrid;     /* (parity 2026-12-30) its mark */
+        } else {
           const CharFmt *f;
           for (r = 0; r < q->nr && q->r[r].end <= s; r++) ;
           f = &q->r[r < q->nr ? r : q->nr - 1].f;
@@ -771,6 +794,14 @@ int rv_changes(Doc *d, RvChange *out, int max)
       if (pi >= d->np) pi = d->np - 1;
       x->a.para = x->b.para = pi; x->a.off = 0; x->b.off = 0;
     }
+    n++;
+  }
+  /* (parity 2026-12-30) the styles' changes, at the document's start */
+  for (k = 0; k < d->nstyles; k++) {
+    const Style *st = &d->styles[k];
+    const FmtRev *fr = rv_fmt(d, st->x.crev ? st->x.crev : st->x.prev);
+    if ((st->type != ST_PARA && st->type != ST_CHAR) || !fr) continue;
+    if (n < max) { RvChange *x = &out[n]; memset(x, 0, sizeof *x); x->kind = RVC_STYLE; x->k = fr->rid; x->frev = (u16)k; }
     n++;
   }
   return n;
@@ -811,6 +842,11 @@ void rv_change_text(const Doc *d, const RvChange *c, char *out, size_t cap, RvTr
     snprintf(out, cap, "%s %s", tr(c->k < d->ncomments && d->comments[c->k].parent ? "Reply:" : "Comment:"), s ? s : "");
     free(s);
     break; }
+  case RVC_STYLE:
+    snprintf(t, sizeof t, "%s", c->frev < d->nstyles ? d->styles[c->frev].name : "");
+    if (t[0] >= 'a' && t[0] <= 'z') t[0] = (char)(t[0] - 32);      /* (Word's built-in names are lower case: "heading 1") */
+    snprintf(out, cap, "%s %s", tr("Formatted style:"), t);
+    break;
   case RVC_TABLE: case RVC_SECT: {
     static const char *const kinds[RK_N] = { "Formatted Table", "Formatted Table", "Formatted Table", "Inserted or deleted row", "Formatted Table",
                                              "Inserted or deleted cell", "Formatted: Section" };
@@ -930,4 +966,54 @@ void rv_free(Doc *d)
   free(d->kchg); d->kchg = NULL; d->nkchg = 0;
   if (live_doc == d) { live_doc = NULL; free(live_map); live_map = NULL; }
   if (margin_doc == d) margin_doc = NULL;
+}
+
+/* ---- (parity 2026-12-30) tracked changes of styles' definitions */
+void rv_track_style(Doc *d, int k, const Style *old)
+{
+  Style *s;
+  int rid = (int)d->rvtrack - 1, n;
+  if (!d->rvtrack || (d->rvsettings & RVS_NOFMT) || k < 0 || k >= d->nstyles) return;
+  s = &d->styles[k];
+  /* the first change is what is kept (the style as it was before anyone changed it), as in Word */
+  if (!s->x.crev) s->x.crev = old->x.crev;
+  if (!s->x.prev) s->x.prev = old->x.prev;
+  if (!s->x.crev && (old->cmask != s->cmask || (rv_cf_diff(&old->ocf, &s->ocf) & (old->cmask | s->cmask)))) {
+    if ((n = rv_add_fmt(d, rid, 0, &old->ocf, NULL, NULL, 0)) > 0) { d->frevs[n - 1].omask = old->cmask; s->x.crev = (u16)n; }
+  }
+  if (s->type == ST_PARA && !s->x.prev && (old->pmask != s->pmask || (rv_pf_diff(&old->opf, &s->opf) & (old->pmask | s->pmask)))) {
+    if ((n = rv_add_fmt(d, rid, 1, NULL, &old->opf, NULL, 0)) > 0) { d->frevs[n - 1].omask = old->pmask; s->x.prev = (u16)n; }
+  }
+}
+struct StyleRes { int k, accept, any; };
+static void style_res_edit(Doc *d, void *arg)
+{
+  struct StyleRes *r = (struct StyleRes *)arg;
+  int k;
+  for (k = 0; k < d->nstyles; k++) {
+    Style *s = &d->styles[k];
+    const FmtRev *c, *p;
+    if (r->k >= 0 && k != r->k) continue;
+    if (s->type != ST_PARA && s->type != ST_CHAR) continue;
+    c = rv_fmt(d, s->x.crev); p = rv_fmt(d, s->x.prev);
+    if (!c && !p) continue;
+    r->any = 1;
+    if (!r->accept && c) { u8 cs = s->ocf.cstyle; s->ocf = c->ocf; s->ocf.cstyle = cs; s->cmask = c->omask & CM_LOOK; }
+    if (!r->accept && p && s->type == ST_PARA) { u8 st = s->opf.style; s->opf = p->opf; s->opf.style = st; s->pmask = p->omask & PM_STYLED; }
+    s->x.crev = s->x.prev = 0;
+  }
+}
+int rv_resolve_styles(Doc *d, int k, int accept)
+{
+  struct StyleRes r;
+  u16 tr = d->rvtrack;
+  int i, any = 0;
+  for (i = 0; i < d->nstyles && !any; i++)
+    if ((k < 0 || i == k) && (d->styles[i].x.crev || d->styles[i].x.prev)) any = 1;
+  if (!any) return 0;
+  r.k = k; r.accept = accept; r.any = 0;
+  d->rvtrack = 0;                                  /* (rejecting is not itself a change to track) */
+  doc_restyle(d, style_res_edit, &r);
+  d->rvtrack = tr;
+  return r.any;
 }

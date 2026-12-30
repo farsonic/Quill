@@ -9,8 +9,10 @@ const char *const ui_languages[UI_NLANG] = { "English", "Deutsch", "Fran\347ais"
 static const char *const codes[UI_NLANG] = { "en", "de", "fr", "es", "it" };
 static const char *const names[UI_NLANG] = { "english", "deutsch", "fran\347ais", "espa\361ol", "italiano" };   /* Locale's */
 
+void (*lang_missing_hook)(const char *english);
+#ifdef QUILL_LANG_TABLE
 /* the table: English, then each other language in order (NULL: as English); generated from
-   lang/strings.txt by lang/mktable.py */
+   tools/lang by tools/mklang.py */
 typedef struct { const char *s[UI_NLANG]; } Words;
 static const Words table[] = {
 #include "lang_table.h"
@@ -34,28 +36,91 @@ void lang_set(int lang)
     qsort(byen, (size_t)nby, sizeof byen[0], cmp_words);
   }
 }
+/* the words for a key (the English, or "ctx:English"), NULL if there is no row or no translation */
+static const char *look(const char *key, int *found)
+{
+  const Words *const *w = (const Words *const *)bsearch(key, byen, (size_t)nby, sizeof byen[0], cmp_key);
+  *found = w != NULL;
+  return w ? (*w)->s[cur] : NULL;
+}
+#else
+/* (optimisation 2026-12-30) the translations packed (amiga/lang_pack.h, made by tools/mklang.py):
+   the English strings' hashes, sorted, and for each other language its translations in that order,
+   deflated. lang_set inflates only the language chosen; English needs nothing at all. The plain
+   table of all five languages took about 680 KB of memory; this takes the packed blocks (160 KB)
+   and the one language in use (about 140 KB). Built with -DQUILL_LANG_TABLE, the plain table */
+#include "lang_pack.h"
+#include "../core/zip.h"
+static char *words[UI_NLANG];           /* each language inflated so far: its strings one after another */
+static unsigned long *offs[UI_NLANG];   /* each row's string in words; ~0: as the English */
+static int cur;
+static unsigned long lang_hash(const char *s)
+{
+  unsigned long h = 0x811C9DC5UL;
+  for (; *s; s++) h = ((h ^ (unsigned char)*s) * 0x01000193UL) & 0xFFFFFFFFUL;
+  return h;
+}
+/* a language once inflated is kept: what tr() gave stays valid, as with the plain table (windows
+   and lists made before a change of language may still point at the words) */
+void lang_set(int lang)
+{
+  char *w;
+  unsigned long *of;
+  lang = lang >= 0 && lang < UI_NLANG ? lang : LANG_EN;
+  cur = LANG_EN;
+  if (lang == LANG_EN) return;
+  if (words[lang]) { cur = lang; return; }
+  w = (char *)malloc(lang_rawlen[lang] + 1);
+  of = (unsigned long *)malloc(LANG_NROWS * sizeof *of);
+  if (w && of && zinflate(lang_z[lang], lang_zlen[lang], (unsigned char *)w, lang_rawlen[lang]) == (long)lang_rawlen[lang]) {
+    unsigned long o = 0;
+    int i;
+    w[lang_rawlen[lang]] = 0;
+    for (i = 0; i < LANG_NROWS && o < lang_rawlen[lang]; i++) {
+      of[i] = w[o] ? o : ~0UL;
+      while (o < lang_rawlen[lang] && w[o]) o++;
+      o++;
+    }
+    for (; i < LANG_NROWS; i++) of[i] = ~0UL;
+    words[lang] = w; offs[lang] = of; cur = lang;
+  } else { free(w); free(of); }        /* (out of memory: English) */
+}
+static const char *look(const char *key, int *found)
+{
+  unsigned long h = lang_hash(key);
+  int lo = 0, hi = LANG_NROWS - 1;
+  *found = 0;
+  while (lo <= hi) {
+    int mid = (lo + hi) / 2;
+    if (lang_hashes[mid] == h) { *found = 1; return offs[cur][mid] == ~0UL ? NULL : words[cur] + offs[cur][mid]; }
+    if (lang_hashes[mid] < h) lo = mid + 1; else hi = mid - 1;
+  }
+  return NULL;
+}
+#endif
 /* the LANG_ lang_set chose */
 int lang_current(void) { return cur; }
 /* the words in the language chosen: a pointer into the built-in table (not to be freed or
    changed), or english itself when the table hasn't got it or has no translation for it */
-void (*lang_missing_hook)(const char *english);
 const char *tr(const char *english)
 {
-  const Words *const *w;
-  if (cur == LANG_EN || !english || !*english || !nby) return english;
-  w = (const Words *const *)bsearch(english, byen, (size_t)nby, sizeof byen[0], cmp_key);
-  if (!w && lang_missing_hook) lang_missing_hook(english);       /* (testing: a string with no row) */
-  return w && (*w)->s[cur] ? (*w)->s[cur] : english;
+  const char *t;
+  int found;
+  if (cur == LANG_EN || !english || !*english) return english;
+  t = look(english, &found);
+  if (!found && lang_missing_hook) lang_missing_hook(english);       /* (testing: a string with no row) */
+  return t ? t : english;
 }
 /* (see lang.h) a row of its own for words used in two senses: "menu:Format" */
 const char *tr_ctx(const char *ctx, const char *english)
 {
   char key[96];
-  const Words *const *w;
-  if (cur == LANG_EN || !english || !*english || !nby || strlen(ctx) + strlen(english) + 2 > sizeof key) return tr(english);
+  const char *t;
+  int found;
+  if (cur == LANG_EN || !english || !*english || strlen(ctx) + strlen(english) + 2 > sizeof key) return tr(english);
   strcpy(key, ctx); strcat(key, ":"); strcat(key, english);
-  w = (const Words *const *)bsearch(key, byen, (size_t)nby, sizeof byen[0], cmp_key);
-  return w && (*w)->s[cur] ? (*w)->s[cur] : tr(english);
+  t = look(key, &found);
+  return t ? t : tr(english);
 }
 /* the two-letter code Quill.prefs keeps (language=de); English's for a number out of range */
 const char *lang_code(int lang) { return codes[lang >= 0 && lang < UI_NLANG ? lang : 0]; }

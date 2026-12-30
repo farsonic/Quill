@@ -29,6 +29,7 @@ typedef struct FmtRev {
   CharFmt ocf;              /* the run's formatting before (its look and character style) */
   ParaFmt opf;              /* the paragraph's before */
   char *raw; u32 rawlen;    /* the old w:rPr or w:pPr exactly as read (NULL: written from ocf or opf) */
+  unsigned omask;           /* (a style's change, StyleX.crev/prev) what the style set itself before: CM_ or PM_ */
 } FmtRev;
 /* a new tracked formatting change: its number for CharFmt.frev or ParaFmt.prev (index + 1), 0 if out of
    memory. raw (rawlen bytes, may be NULL) is copied */
@@ -122,8 +123,14 @@ int  rv_next_change(Doc *d, Pos p, int dir, Pos *a, Pos *b);
    rejecting those leaves them). shownonly: only changes rv_shown_change shows. One undo step;
    0 if there was none. doc_resolve is this with shownonly 0 */
 int  rv_resolve(Doc *d, Pos a, Pos b, int accept, int shownonly);
-/* the changes in the document, in order, for the Reviewing pane */
-enum { RVC_INS, RVC_DEL, RVC_MOVEFROM, RVC_MOVETO, RVC_FORMAT, RVC_PARA, RVC_COMMENT, RVC_TABLE, RVC_SECT };
+/* (parity 2026-12-30) tracked changes of styles' definitions (StyleX.crev, prev): style k's (-1 every
+   style's) accepted (kept as they are) or rejected (the style as it was); one undo step; 0 if none.
+   rv_resolve does every style's when a..b is the whole document. rv_track_style: (doc_set_style, while
+   formatting is tracked) style k was old before it changed */
+int  rv_resolve_styles(Doc *d, int k, int accept);
+void rv_track_style(Doc *d, int k, const Style *old);
+/* the changes in the document, in order, for the Reviewing pane (RVC_STYLE: k is the style; at the end) */
+enum { RVC_INS, RVC_DEL, RVC_MOVEFROM, RVC_MOVETO, RVC_FORMAT, RVC_PARA, RVC_COMMENT, RVC_TABLE, RVC_SECT, RVC_STYLE };
 typedef struct { u8 kind; int k; u16 frev; Pos a, b; } RvChange;   /* k: Doc.revs (Doc.comments for RVC_COMMENT, Doc.kchg for kept) */
 int  rv_changes(Doc *d, RvChange *out, int max);  /* how many there are (out gets at most max) */
 void rv_change_text(const Doc *d, const RvChange *c, char *out, size_t cap, RvTr tr);   /* "Inserted: ..." */

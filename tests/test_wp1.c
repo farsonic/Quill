@@ -408,7 +408,7 @@ static void editing(void)
     L = lay_new(g, &fs); lay_update(L);
     q = g->ftr[HF_DEFAULT].p[0];
     memset(&b, 0, sizeof b);
-    b.off = 4; b.f = q->r[0].f;
+    b.off = 4; b.fp = &q->r[0].f;
     {
       Furn f;
       char got[64] = "";

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "pdf.h"
+#include "proflang.h"
 #include "field.h"
 #include "pages.h"
 #include "zip.h"
@@ -15,7 +16,7 @@
 #include "toc.h"
 #include "raster.h"
 
-PdfOpts pdf_options = { 0, 0, 1, "", "", 150, PIMG_PNG };
+PdfOpts pdf_options = { 0, 0, 1, "", "", 150, PIMG_PNG, 1 };
 #include "math.h"     /* WP14a: equations */
 #include "ink.h"      /* WP20 */
 
@@ -59,6 +60,10 @@ typedef struct {
   Layout *L;
   const PdfOpts *opt;
   int raster;                             /* drawing a picture of a page (core/raster.c): glyph ids as codes */
+  /* (performance 2026-12-30) the last plain run of text: the buffer and its length right after it, and
+     the fill colour it left set. A run that follows it with nothing written between, in the same
+     colour, doesn't set it again (every word is a run of its own, and this was a fifth of the bytes) */
+  const Buf *tbuf; const char *tdata; size_t tlen; u32 tfill;
   Buf o;
   u32 *off; u32 nobj, objcap;
   PFont fonts[64]; int nfonts;
@@ -72,6 +77,9 @@ typedef struct {
   Image wmimg;                            /* (WP22a) the picture watermark, as a picture to draw */
   Image bgimg;                            /* (parity 2026-12-30) the page background's picture */
   struct PRich { u8 *rgb, *a; i32 w, h; } *rich; int nrich;   /* WP17/WP18: objects drawn by objfx_render, as /R0... */
+  /* (parity 2026-12-30) tagged PDF: each marked-content sequence's paragraph (its MCID is its index
+     less the first of its page's, pgmc[page index]), and whether a sequence is open */
+  u32 *mcpara; u32 nmc, mccap, *pgmc, pgfirst;
 } Pdf;
 /* a link's area (twips, as the content stream draws) noted for the page being written; a box
    just right of the last area of the same link on the same line joins it */
@@ -197,6 +205,51 @@ static void show_kerned(Pdf *p, Buf *b, int fi, Face *face, const u32 *cps, u32 
   }
   buf_adds(b, "] TJ ");
 }
+/* (parity 2026-12-30) text with OpenType features (ty: TYB_ of charfx.h): ligatures and old-style
+   figures shown by their glyphs (a ligature's ToUnicode entry its letters: uni 0x40000000 | its
+   index in the face's list), kerned between other letters if kern; a TJ array. Embedded fonts only */
+static void show_ty(Pdf *p, Buf *b, int fi, Face *face, const u32 *cps, u32 n, int ty, int kern)
+{
+  PFont *pf = &p->fonts[fi];
+  u32 i = 0;
+  if (pf->kind == PF_SIMPLE || !pf->used) { if (kern) show_kerned(p, b, fi, face, cps, n); else show(p, b, fi, cps, n); return; }
+  buf_adds(b, "[<");
+  while (i < n) {
+    u32 sh, gc, take = 1;
+    u16 g = 0;
+    if (ty & TYB_LIGA) {
+      char u8s[16];
+      u32 m = 0, j, used;
+      for (j = 0; j < 4 && i + j < n && cps[i + j] < 256; j++) m += (u32)utf8_put(u8s + m, cps[i + j]);
+      if (j >= 2 && fonts_lig(face, u8s, m, &g, &used)) {
+        int li;
+        for (take = 0, m = 0; m < used; take++) m += cps[i + take] < 0x80 ? 1 : 2;
+        for (li = 0; li < face->nlig; li++) if (face->lig[li].g == g) break;
+        if (g < face->nglyphs) {
+          pf->used[g >> 3] |= (u8)(1 << (g & 7));
+          if (!pf->uni[g]) pf->uni[g] = 0x40000000UL | (u32)li;
+        } else g = 0;
+        if (!g) take = 1;
+      } else g = 0;
+    }
+    if (!g && TYB_SUBST(ty) && (g = fonts_ty_glyph(face, cps[i], ty)) && g < face->nglyphs) {
+      pf->used[g >> 3] |= (u8)(1 << (g & 7));
+      if (!pf->uni[g]) pf->uni[g] = cps[i];
+    }
+    if (!g || g >= face->nglyphs) g = font_glyph(pf, cps[i], &sh);
+    gc = glyph_code(pf, g);
+    buf_printf(b, "%04lX", (unsigned long)gc);
+    i += take;
+    if (kern && take == 1 && i < n && cps[i - 1] < 256 && cps[i] < 256 && face->upm) {
+      i32 k = fonts_kern(face, cps[i - 1], cps[i]);
+      if (k) {
+        long t = -(long)k * 10000L / (long)face->upm;
+        buf_printf(b, t < 0 ? "> -%ld.%ld <" : "> %ld.%ld <", (t < 0 ? -t : t) / 10, (t < 0 ? -t : t) % 10);
+      }
+    }
+  }
+  buf_adds(b, ">] TJ ");
+}
 static void show(Pdf *p, Buf *b, int fi, const u32 *cps, u32 n)
 {
   PFont *pf = &p->fonts[fi];
@@ -208,7 +261,15 @@ static void show(Pdf *p, Buf *b, int fi, const u32 *cps, u32 n)
     pdf_string(b, enc);
   } else {
     buf_addc(b, '<');
-    for (i = 0; i < n; i++) { u32 sh; buf_printf(b, "%04lX", (unsigned long)glyph_code(pf, font_glyph(pf, cps[i], &sh))); }
+    static const char hx[] = "0123456789ABCDEF";
+    if (!buf_reserve(b, (size_t)n * 4)) return;
+    for (i = 0; i < n; i++) {                /* (four hex digits a glyph, written here: no printf per letter) */
+      u32 sh, g = glyph_code(pf, font_glyph(pf, cps[i], &sh));
+      char *o = b->data + b->len;
+      o[0] = hx[(g >> 12) & 15]; o[1] = hx[(g >> 8) & 15]; o[2] = hx[(g >> 4) & 15]; o[3] = hx[g & 15];
+      b->len += 4;
+    }
+    b->data[b->len] = 0;
     buf_addc(b, '>');
   }
   buf_adds(b, " Tj ");
@@ -228,28 +289,45 @@ static void obj_start(Pdf *p, u32 n)
 }
 /* a new object number */
 static u32 obj_new(Pdf *p) { return p->nobj++; }
-/* a stream object, deflated */
-static void stream(Pdf *p, u32 n, const char *dict, const u8 *data, size_t len)
+/* data deflated in zlib's wrapper (FlateDecode wants it round zdeflate's raw deflate): malloc'd,
+   its length in *zlen; NULL if out of memory */
+static u8 *zlib_pack(const u8 *data, size_t len, size_t *zlen)
 {
-  size_t clen = 0;
-  u8 *c = zdeflate(data, len, &clen);
+  size_t clen = 0, i;
+  u8 *c = zdeflate(data, len, &clen), *z;
+  u32 a = 1, b = 0;
+  if (!c) return NULL;
+  if (!(z = (u8 *)malloc(clen + 6))) { free(c); return NULL; }
+  for (i = 0; i < len; ) {                   /* (in blocks of 5552 bytes, as zlib: no overflow, one division each) */
+    size_t e = len - i > 5552 ? i + 5552 : len;
+    for (; i < e; i++) { a += data[i]; b += a; }
+    a %= 65521; b %= 65521;
+  }
+  z[0] = 0x78; z[1] = 0x01;
+  memcpy(z + 2, c, clen);
+  z[clen + 2] = (u8)(b >> 8); z[clen + 3] = (u8)b; z[clen + 4] = (u8)(a >> 8); z[clen + 5] = (u8)a;
+  free(c);
+  *zlen = clen + 6;
+  return z;
+}
+/* a stream object: data deflated already (packed: zlib_pack's), deflated here, or as it is if
+   memory ran out */
+static void stream_obj(Pdf *p, u32 n, const char *dict, const u8 *data, size_t len, int packed)
+{
+  size_t zlen = 0;
+  u8 *z = packed ? NULL : zlib_pack(data, len, &zlen);
   obj_start(p, n);
-  if (c) {
-    /* zdeflate makes raw deflate; FlateDecode wants the zlib wrapper around it */
-    u32 a = 1, b = 0;
-    size_t i;
-    for (i = 0; i < len; i++) { a = (a + data[i]) % 65521; b = (b + a) % 65521; }
-    buf_printf(&p->o, "<<%s /Filter /FlateDecode /Length %lu>>\nstream\n", dict, (unsigned long)(clen + 6));
-    buf_addc(&p->o, 0x78); buf_addc(&p->o, 0x01);
-    buf_add(&p->o, c, clen);
-    buf_addc(&p->o, (char)(b >> 8)); buf_addc(&p->o, (char)b); buf_addc(&p->o, (char)(a >> 8)); buf_addc(&p->o, (char)a);
-    free(c);
+  if (packed || z) {
+    buf_printf(&p->o, "<<%s /Filter /FlateDecode /Length %lu>>\nstream\n", dict, (unsigned long)(packed ? len : zlen));
+    buf_add(&p->o, packed ? data : z, packed ? len : zlen);
+    free(z);
   } else {
     buf_printf(&p->o, "<<%s /Length %lu>>\nstream\n", dict, (unsigned long)len);
     buf_add(&p->o, data, len);
   }
   buf_adds(&p->o, "\nendstream\nendobj\n");
 }
+static void stream(Pdf *p, u32 n, const char *dict, const u8 *data, size_t len) { stream_obj(p, n, dict, data, len, 0); }
 /* a PDF literal string, escaped: brackets and backslashes get a backslash, bytes outside
    printable ASCII an octal escape */
 static void pdf_string(Buf *b, const char *s)
@@ -267,10 +345,18 @@ static void pdf_string(Buf *b, const char *s)
    point; the automatic colour prints black */
 static void colour(Buf *b, u32 c, const char *op)
 {
+  /* (performance 2026-12-30) written by hand: "d.ddd d.ddd d.ddd op" as printf gave it, for every run */
+  char t[32], *o = t;
+  int k;
   if (c == COLOR_AUTO) c = 0;
-  buf_printf(b, "%d.%03d %d.%03d %d.%03d %s\n", (int)((c >> 16) & 255) / 255, (int)(((c >> 16) & 255) * 1000 / 255) % 1000,
-             (int)((c >> 8) & 255) / 255, (int)(((c >> 8) & 255) * 1000 / 255) % 1000,
-             (int)(c & 255) / 255, (int)((c & 255) * 1000 / 255) % 1000, op);
+  for (k = 16; k >= 0; k -= 8) {
+    int v = (int)((c >> k) & 255), m = v * 1000 / 255 % 1000;
+    *o++ = (char)('0' + v / 255); *o++ = '.';
+    *o++ = (char)('0' + m / 100); *o++ = (char)('0' + m / 10 % 10); *o++ = (char)('0' + m % 10); *o++ = ' ';
+  }
+  while (*op && o < t + sizeof t - 2) *o++ = *op++;
+  *o++ = '\n';
+  buf_add(b, t, (size_t)(o - t));
 }
 /* an underline or strike line of a kind (UL_) from x, w wide, at y (its middle), for text size twips */
 static void deco_line(Buf *b, int kind, i32 x, i32 y, i32 w, i32 size)
@@ -401,7 +487,8 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   u8 low[512];
   u32 i = 0, k = 0, j;
   i32 size = f->size * 10, ssize;              /* twips */
-  int small = (f->fx & FX_SMALLCAPS) && !(f->flags & CF_CAPS), synth_b, synth_i;
+  int small = (f->fx & FX_SMALLCAPS) && !(f->flags & CF_CAPS), synth_b, synth_i, onepass = 1;
+  u32 fc;
   if (!z) return;
   if (wp19_pdf_text(p, b, f, s, n, x, y)) return;     /* (WP19) WordArt */
   if (f->flags & (CF_SUPER | CF_SUB)) {
@@ -426,7 +513,9 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   /* tracked changes as Word prints them: insertions underlined, deletions struck through, in colour */
   {
     static const u32 revc[] = { 0xC00000, 0x1F4FC8, 0x008040, 0x8A2BB0, 0xB85C00, 0x007A87 };   /* as the screen shows them */
-    colour(b, f->rev ? revc[f->rid % 6] : f->color, "rg");
+    fc = f->rev ? revc[f->rid % 6] : f->color;
+    if (fc == COLOR_AUTO) fc = 0;
+    if (!(p->tbuf == b && p->tdata == b->data && p->tlen == b->len && p->tfill == fc)) colour(b, fc, "rg");
     if ((f->flags & (CF_UNDERLINE | CF_STRIKE)) || f->rev || (f->fx & FX_DSTRIKE)) colour(b, f->rev ? revc[f->rid % 6] : f->color, "RG");
   }
   /* a family without a bold or italic face: the regular one, stroked (bold) or slanted (italic) */
@@ -439,7 +528,7 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
     i32 off = size / 24 + 4, dx[2] = { 0, 0 }, dy[2] = { 0, 0 };
     u32 pc[2] = { 0, 0 };
     if (f->fx2 & (FX2_SHADOW | FX2_EMBOSS | FX2_ENGRAVE)) {
-      npass = 2; pc[0] = 0x808080;
+      npass = 2; pc[0] = 0x808080; onepass = 0;
       dx[0] = f->fx2 & FX2_ENGRAVE ? -off : off; dy[0] = f->fx2 & FX2_ENGRAVE ? off : -off;
     }
     for (pass = 0; pass < npass; pass++) {
@@ -467,7 +556,8 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
         int fi = font_index(p, z->face);
         while (e < k && low[e] == low[j]) e++;
         if (small) { fi = font_index(p, (low[j] && zs ? zs : z)->face); buf_printf(b, "/F%d %ld Tf ", fi, (long)(low[j] ? ssize : size)); }
-        if (!small && !(f->flags & CF_CAPS) && f->rx && cf_kerned(f)) show_kerned(p, b, fi, z->face, cps + j, e - j);
+        if (!small && !(f->flags & CF_CAPS) && f->rx && ((CF_TY(f) & TYB_LIGA) || TYB_SUBST(CF_TY(f)))) show_ty(p, b, fi, z->face, cps + j, e - j, CF_TY(f), cf_kerned(f));
+        else if (!small && !(f->flags & CF_CAPS) && f->rx && cf_kerned(f)) show_kerned(p, b, fi, z->face, cps + j, e - j);
         else show(p, b, fi, cps + j, e - j);
         j = e;
       }
@@ -481,23 +571,25 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
   if (f->ulcolor && (f->flags & CF_UNDERLINE) && !f->rev) { colour(b, f->color, "rg"); colour(b, f->color, "RG"); }
   if ((f->flags & CF_STRIKE) || f->rev == REV_DEL) deco_line(b, UL_SINGLE, x, y + size / 4, w, size);
   if (f->fx & FX_DSTRIKE) deco_line(b, UL_DOUBLE, x, y + size / 4, w, size);
+  /* the fill colour this leaves set: fc after one pass (outlines and bold are drawn inside q ... Q) */
+  p->tbuf = onepass ? b : NULL; p->tdata = b->data; p->tlen = b->len; p->tfill = fc;
 }
 static void pdf_object(Pdf *p, Buf *b, int k, i32 x, i32 y);
 /* (WP9) enclosed characters: the circle, square, triangle or diamond round the box, the text in
    its middle (shrunk to seven tenths unless the symbol is enlarged) */
 static void wp9_pdf_enclosed(Pdf *p, Buf *b, const Box *bx, const char *t, i32 lx, i32 base)
 {
-  CharFmt f = bx->f;
+  CharFmt f = *bx->fp;
   FaceSize *z;
   i32 size = f.size * 10, w = bx->w, x0 = lx + bx->x, cx = x0 + w / 2, h = size * (f.fx2 & FX2_ENLARGE ? 3 : 2) / 2 - size / 5,
       cy = base + size * 3 / 10, tw, r = w / 2 < h / 2 ? w / 2 : h / 2;
   int shape = (int)ENCLOSURE(&f);
   f.fx2 &= (u16)~(FX2_ENCLOSE | FX2_ENLARGE);
-  if (!(bx->f.fx2 & FX2_ENLARGE)) f.size = (u16)((f.size * 7 + 5) / 10);
+  if (!(bx->fp->fx2 & FX2_ENLARGE)) f.size = (u16)((f.size * 7 + 5) / 10);
   z = lay_face(p->L, &f);
   tw = z ? (i32)((fonts_text(z, t + bx->off, bx->len) + QFINE / 2) / QFINE) : w;
-  text(p, b, &f, t + bx->off, bx->len, cx - tw / 2, base + (bx->f.fx2 & FX2_ENLARGE ? 0 : size / 12), tw);
-  colour(b, bx->f.color, "RG");
+  text(p, b, &f, t + bx->off, bx->len, cx - tw / 2, base + (bx->fp->fx2 & FX2_ENLARGE ? 0 : size / 12), tw);
+  colour(b, bx->fp->color, "RG");
   buf_printf(b, "%ld w ", (long)(size / 20 + 4));
   if (shape == EN_CIRCLE) {
     /* four Bezier quarters (0.552 of the radius for the control points) */
@@ -580,45 +672,45 @@ static void pdf_line(Pdf *p, Buf *b, ParaLay *pl, u32 line, i32 lx, i32 base)
   /* highlighting behind the text first (trailing spaces left out); character shading under it (WP9) */
   for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
     Box *bx = &pl->boxes[k];
-    i32 size = bx->f.size * 10;
-    if (bx->f.shade && !bx->f.hl && bx->w > 0 && bx->kind != BX_BREAK && bx->kind != BX_PIC && !(bx->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) {
-      colour(b, bx->f.shade & 0xFFFFFF, "rg");
+    i32 size = bx->fp->size * 10;
+    if (bx->fp->shade && !bx->fp->hl && bx->w > 0 && bx->kind != BX_BREAK && bx->kind != BX_PIC && !(bx->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) {
+      colour(b, bx->fp->shade & 0xFFFFFF, "rg");
       buf_printf(b, "%ld %ld %ld %ld re f\n", (long)(lx + bx->x), (long)(base - size / 4), (long)bx->w, (long)(size * 23 / 20));
     }
-    if (!bx->f.hl || bx->kind == BX_BREAK || bx->kind == BX_PIC || (bx->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) continue;
-    colour(b, bx->f.hl & 0xFFFFFF, "rg");
+    if (!bx->fp->hl || bx->kind == BX_BREAK || bx->kind == BX_PIC || (bx->kind == BX_SPACE && k + 1 == ln->box0 + ln->nbox)) continue;
+    colour(b, bx->fp->hl & 0xFFFFFF, "rg");
     buf_printf(b, "%ld %ld %ld %ld re f\n", (long)(lx + bx->x), (long)(base - size / 4), (long)bx->w, (long)(size * 23 / 20));
   }
   /* character borders: one box round each stretch of bordered boxes (a trailing space left out) */
   for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
     u32 e = k;
     i32 size = 0, x1;
-    if (!(pl->boxes[k].f.fx & FX_BORDER)) continue;
-    while (e < ln->box0 + ln->nbox && (pl->boxes[e].f.fx & FX_BORDER)) { if (pl->boxes[e].f.size * 10 > size) size = pl->boxes[e].f.size * 10; e++; }
+    if (!(pl->boxes[k].fp->fx & FX_BORDER)) continue;
+    while (e < ln->box0 + ln->nbox && (pl->boxes[e].fp->fx & FX_BORDER)) { if (pl->boxes[e].fp->size * 10 > size) size = pl->boxes[e].fp->size * 10; e++; }
     x1 = e == ln->box0 + ln->nbox && e - 1 > k && pl->boxes[e - 1].kind == BX_SPACE ? pl->boxes[e - 1].x : pl->boxes[e - 1].x + pl->boxes[e - 1].w;
-    colour(b, pl->boxes[k].f.color, "RG");
+    colour(b, pl->boxes[k].fp->color, "RG");
     buf_printf(b, "10 w %ld %ld %ld %ld re S\n", (long)(lx + pl->boxes[k].x), (long)(base - size * 3 / 10), (long)(x1 - pl->boxes[k].x), (long)(size * 12 / 10));
     k = e - 1;
   }
   for (k = ln->box0; k < ln->box0 + ln->nbox; k++) {
     Box *bx = &pl->boxes[k];
     if (LAY_HIDDEN(p->L, bx)) continue;                     /* (WP9: hidden text isn't printed) */
-    if (ENCLOSURE(&bx->f) && bx->kind == BX_TEXT) { wp9_pdf_enclosed(p, b, bx, pl->p->t, lx, base); continue; }   /* (WP9) */
-    if (bx->f.link && (bx->kind == BX_TEXT || bx->kind == BX_SPACE || bx->kind == BX_FIELD) && bx->w > 0) {
-      i32 size = bx->f.size * 10;
-      link_area(p, LK_URI, bx->f.link, lx + bx->x, base - size / 4, lx + bx->x + bx->w, base + size * 9 / 10);
+    if (ENCLOSURE(bx->fp) && bx->kind == BX_TEXT) { wp9_pdf_enclosed(p, b, bx, pl->p->t, lx, base); continue; }   /* (WP9) */
+    if (bx->fp->link && (bx->kind == BX_TEXT || bx->kind == BX_SPACE || bx->kind == BX_FIELD) && bx->w > 0) {
+      i32 size = bx->fp->size * 10;
+      link_area(p, LK_URI, bx->fp->link, lx + bx->x, base - size / 4, lx + bx->x + bx->w, base + size * 9 / 10);
     }
     if (wp27_pdf_box(p, b, pl, bx, lx, base)) ;          /* (WP27) */
     else if (bx->kind == BX_TEXT) {
-      FaceSize *z = bx->nspace ? lay_face(p->L, &bx->f) : NULL;
+      FaceSize *z = bx->nspace ? lay_face(p->L, bx->fp) : NULL;
       i32 hw = z ? (i32)((fonts_text(z, "-", 1) + QFINE / 2) / QFINE) : 0;
-      text(p, b, &bx->f, pl->p->t + bx->off, bx->len, lx + bx->x, base, bx->w - hw);
-      if (z) text(p, b, &bx->f, "-", 1, lx + bx->x + bx->w - hw, base, hw);      /* hyphenated here */
+      text(p, b, bx->fp, pl->p->t + bx->off, bx->len, lx + bx->x, base, bx->w - hw);
+      if (z) text(p, b, bx->fp, "-", 1, lx + bx->x + bx->w - hw, base, hw);      /* hyphenated here */
     }
-    else if (bx->kind == BX_DROP) text(p, b, &bx->f, pl->p->t + bx->off, bx->len, lx + bx->x, base - lay_drop_dy(pl, bx), bx->w);
+    else if (bx->kind == BX_DROP) text(p, b, bx->fp, pl->p->t + bx->off, bx->len, lx + bx->x, base - lay_drop_dy(pl, bx), bx->w);
     else if (bx->kind == BX_TAB && bx->nspace && bx->w > 0) {
       /* the tab's leader: dots, hyphens or a line up to the stop */
-      CharFmt f = bx->f;
+      CharFmt f = *bx->fp;
       FaceSize *z;
       f.flags &= (u8)~(CF_UNDERLINE | CF_STRIKE);
       if (bx->nspace == LEAD_LINE) {
@@ -644,10 +736,10 @@ static void pdf_line(Pdf *p, Buf *b, ParaLay *pl, u32 line, i32 lx, i32 base)
       int ni = note_index(pl->p->t + bx->off), en = bx->kind == BX_ENOTE;
       Doc *d = p->L->d;
       lay_note_label(pl, k, num);
-      text(p, b, &bx->f, num, (u32)strlen(num), lx + bx->x, base, bx->w);
+      text(p, b, bx->fp, num, (u32)strlen(num), lx + bx->x, base, bx->w);
       if (ni >= 0 && ni < (en ? d->nenotes : d->nnotes)) {
         /* a link to the note, and the place its number links back to */
-        i32 size = bx->f.size * 10;
+        i32 size = bx->fp->size * 10;
         PDest *ref = en ? p->eref : p->fref;
         link_area(p, en ? LK_ENOTE : LK_NOTE, (u32)ni, lx + bx->x, base - size / 4, lx + bx->x + bx->w, base + size * 9 / 10);
         dest_note(ref ? &ref[ni] : NULL, p->page, lx + bx->x, base + ln->ascent);
@@ -656,19 +748,19 @@ static void pdf_line(Pdf *p, Buf *b, ParaLay *pl, u32 line, i32 lx, i32 base)
     else if (bx->kind == BX_FIELD) {
       char num[LAY_FIELD_TEXT];
       lay_field_text(p->L, pl->p, bx, p->page, num);
-      text(p, b, &bx->f, num, (u32)strlen(num), lx + bx->x, base, bx->w);
+      text(p, b, bx->fp, num, (u32)strlen(num), lx + bx->x, base, bx->w);
     }
-    else if (bx->kind == BX_MATH) pdf_math(p, b, pl->p->t + bx->off, &bx->f, lx + bx->x, base);     /* WP14a */
+    else if (bx->kind == BX_MATH) pdf_math(p, b, pl->p->t + bx->off, bx->fp, lx + bx->x, base);     /* WP14a */
     else if (bx->kind == BX_PIC) {
       int k = pic_index(pl->p->t + bx->off);
       Doc *d = p->L->d;
       if (k < d->nimages) pdf_object(p, b, k, lx + bx->x, base);       /* its bottom on the baseline */
     }
-    else if (bx->kind == BX_SPACE && (bx->f.flags & CF_UNDERLINE) && bx->f.ul != UL_WORDS && k + 1 < ln->box0 + ln->nbox) {
-      i32 size = bx->f.size * 10;
-      colour(b, bx->f.color, "rg");
-      colour(b, bx->f.color, "RG");
-      deco_line(b, bx->f.ul, lx + bx->x, base + bx->f.position * 10 - size / 9, bx->w, size);
+    else if (bx->kind == BX_SPACE && (bx->fp->flags & CF_UNDERLINE) && bx->fp->ul != UL_WORDS && k + 1 < ln->box0 + ln->nbox) {
+      i32 size = bx->fp->size * 10;
+      colour(b, bx->fp->color, "rg");
+      colour(b, bx->fp->color, "RG");
+      deco_line(b, bx->fp->ul, lx + bx->x, base + bx->fp->position * 10 - size / 9, bx->w, size);
     }
   }
   wp27_pdf_marks(p, b, pl, ln, lx, base);                  /* (WP27: phonetic guides, emphasis marks) */
@@ -931,20 +1023,31 @@ static void pdf_leaf(Pdf *p, Buf *b, const ObjPart *pt, i32 cx, i32 cy)
   } else {
     i32 xy[2 * SHAPE_MAXPTS];
     int closed, i;
-    u32 n = shape_points(im->kind == OBJ_TEXTBOX ? SH_RECT : im->shape, w, h, xy, SHAPE_MAXPTS, &closed);
+    u32 n = shape_points_im(im, im->kind == OBJ_TEXTBOX ? SH_RECT : im->shape, w, h, xy, SHAPE_MAXPTS, &closed);
     int fill = closed && im->fill != COLOR_AUTO;
     if (fill || outline) {
       for (i = 0; i < (int)n; i++) buf_printf(b, "%ld %ld %s ", (long)(xy[2 * i] - w / 2), (long)(h / 2 - xy[2 * i + 1]), i ? "l" : "m");
       if (closed) buf_adds(b, "h ");
       if (fill) colour(b, im->fill, "rg");
-      if (outline) { colour(b, im->lcolor, "RG"); buf_printf(b, "%ld w 1 j ", (long)lw); dash(b, im->lstyle, lw); }
+      if (outline) { colour(b, im->lcolor, "RG"); buf_printf(b, "%ld w 1 j ", (long)lw); dash(b, im->lstyle, lw); if (im->fx.cap == 1 || im->fx.cap == 2) buf_printf(b, "%d J ", im->fx.cap); }
       buf_adds(b, fill && outline ? "B\n" : fill ? "f\n" : "S\n");
-      if (im->shape == SH_ARROW && im->kind == OBJ_SHAPE && outline) {
-        i32 ah[6];
-        shape_arrowhead(w, h, lw, ah);
-        colour(b, im->lcolor, "rg");
-        buf_printf(b, "%ld %ld m %ld %ld l %ld %ld l h f\n", (long)(ah[0] - w / 2), (long)(h / 2 - ah[1]), (long)(ah[2] - w / 2), (long)(h / 2 - ah[3]),
-                   (long)(ah[4] - w / 2), (long)(h / 2 - ah[5]));
+      if (outline && im->kind == OBJ_SHAPE) {
+        /* (parity 2026-12-30) the lines inside (a cube's edges, a can's rim, a smiley's face) */
+        i32 sg[4 * SHAPE_MAXSEGS];
+        u32 ns = shape_inner_im(im, im->shape, w, h, sg, SHAPE_MAXSEGS), q;
+        for (q = 0; q < ns; q++) buf_printf(b, "%ld %ld m %ld %ld l ", (long)(sg[4 * q] - w / 2), (long)(h / 2 - sg[4 * q + 1]), (long)(sg[4 * q + 2] - w / 2), (long)(h / 2 - sg[4 * q + 3]));
+        if (ns) buf_adds(b, "S\n");
+      }
+      if (outline) {
+        /* a line's ends: arrowheads, diamonds, ovals ((parity 2026-12-30) every a:headEnd/a:tailEnd kind) */
+        i32 ah[4 * AE_MAXPTS];
+        int np[2], ne = shape_ends(im, w, h, lw, ah, np), e, q;
+        if (ne) colour(b, im->lcolor, "rg");
+        for (e = 0; e < ne; e++) {
+          const i32 *a = ah + e * 2 * AE_MAXPTS;
+          for (q = 0; q < np[e]; q++) buf_printf(b, "%ld %ld %s ", (long)(a[2 * q] - w / 2), (long)(h / 2 - a[2 * q + 1]), q ? "l" : "m");
+          buf_adds(b, "h f\n");
+        }
       }
     }
   }
@@ -1003,6 +1106,28 @@ static void note_marks(Pdf *p, Furn *f, u32 page, int end, i32 H, i32 left);
    behind the text, paragraph shading and borders, column lines, table cells, the text, headers,
    footers and notes, then the floating objects in front. After the opening 1/20 scale every
    coordinate is in twips, with y counting up from the foot of the page as PDF does */
+/* (parity 2026-12-30) tagged PDF: a paragraph's structure type (H1-H6 for headings, P otherwise) */
+static const char *para_tag(const Doc *d, u32 para)
+{
+  static const char *const h[6] = { "H1", "H2", "H3", "H4", "H5", "H6" };
+  int lv = para < d->np ? d->p[para]->pf.outlvl : 0;
+  return lv >= 1 && lv <= 9 ? h[lv > 6 ? 5 : lv - 1] : "P";
+}
+/* a line of paragraph para starts a marked-content sequence (its MCID the next of the page's). (No
+   /ActualText: readers find the spaces from the gaps between the words, as in an untagged file, and
+   the text twice made a long document's PDF 44% bigger) */
+static void mc_begin(Pdf *p, Buf *b, u32 para)
+{
+  if (!p->mcpara) return;
+  if (p->nmc == p->mccap) {
+    u32 *n = (u32 *)realloc(p->mcpara, (p->mccap * 2 + 64) * sizeof(u32));
+    if (!n) { b->oom = 1; return; }
+    p->mcpara = n; p->mccap = p->mccap * 2 + 64;
+  }
+  buf_printf(b, "/%s <</MCID %lu>> BDC\n", para_tag(p->L->d, para), (unsigned long)(p->nmc - p->pgmc[p->page - p->pgfirst]));
+  p->mcpara[p->nmc++] = para;
+}
+static void mc_end(Pdf *p, Buf *b) { if (p->mcpara) buf_adds(b, "EMC\n"); }
 static void page_content(Pdf *p, u32 page, Buf *b)
 {
   Layout *L = p->L;
@@ -1011,7 +1136,9 @@ static void page_content(Pdf *p, u32 page, Buf *b)
   i32 H = pg->height;
   u32 a, e, i;
   p->page = page;
+  p->tbuf = NULL;                        /* (no colour known at a page's start) */
   buf_adds(b, "0.05 0 0 0.05 0 0 cm\n");
+  if (p->mcpara) buf_adds(b, "/Artifact BMC\n");     /* (tagged: what is behind the text is no part of the structure) */
   if (d->pagecolor) {
     /* the page colour, under everything */
     colour(b, d->pagecolor & 0xFFFFFF, "rg");
@@ -1093,6 +1220,7 @@ static void page_content(Pdf *p, u32 page, Buf *b)
     cell_edge(b, c, E_LEFT, x0, y0, x0, y1);
     cell_edge(b, c, E_RIGHT, x1, y0, x1, y1);
   }
+  if (p->mcpara) buf_adds(b, "EMC\n");
   lay_page_lines(L, page, &a, &e);
   for (i = a; i < e; i++) {
     Placed *pc = &L->placed[i];
@@ -1100,6 +1228,7 @@ static void page_content(Pdf *p, u32 page, Buf *b)
     Line *ln = &pl->lines[pc->line];
     i32 lx = pg->left + pc->x + ln->left, base = H - (pc->y + ln->ascent);
     if (pc->page != page) continue;
+    mc_begin(p, b, pc->para);                     /* (parity 2026-12-30: tagged PDF) */
     if (pc->turn) {
       /* WP21b: turned text in a table cell, drawn through a turned frame (the line laid out across) */
       if (pc->turn == TD_DOWN) buf_printf(b, "q 0 -1 1 0 %ld %ld cm\n", (long)(pg->left + pc->x + ln->height), (long)(H - pc->y - pc->tshift));
@@ -1108,9 +1237,11 @@ static void page_content(Pdf *p, u32 page, Buf *b)
       pdf_line(p, b, pl, pc->line, ln->left, -ln->ascent);
       wp27_vert = 0;
       buf_adds(b, "Q\n");
+      mc_end(p, b);
       continue;
     }
     pdf_line(p, b, pl, pc->line, lx, base);
+    mc_end(p, b);
     if (p->tocto && pc->para < d->np && p->tocto[pc->para] >= 0 && ln->width > 0)      /* a table of contents entry: to its heading */
       link_area(p, LK_PARA, (u32)p->tocto[pc->para], lx, H - pc->y - ln->height, lx + ln->width, H - pc->y);
     if (pc->lnum) {
@@ -1126,7 +1257,8 @@ static void page_content(Pdf *p, u32 page, Buf *b)
       text(p, b, &f, num, (u32)strlen(num), pg->left + pc->x - pc->lnd - nw, base, nw);
     }
   }
-  /* the header and footer, and the footnotes under a short line */
+  /* the header and footer, and the footnotes under a short line (tagged: as artifacts) */
+  if (p->mcpara) buf_adds(b, "/Artifact BMC\n");
   {
     int w;
     for (w = 0; w < 4; w++) {
@@ -1138,6 +1270,16 @@ static void page_content(Pdf *p, u32 page, Buf *b)
       if (w >= 2 && sepy >= 0) buf_printf(b, "0 0 0 RG 10 w %ld %ld m %ld %ld l S\n", (long)pg->left, (long)(H - sepy), (long)(pg->left + L->sepw), (long)(H - sepy));   /* (WP22b: L->sepw) */
       for (j = 0; j < f.n; j++) {
         i32 y = f.f[j].y;
+        if (f.f[j].cell) {
+          /* (parity 2026-12-30) a table cell in a header or footer: its fill and lines */
+          CellBox c = *f.f[j].cell;
+          c.y += f.f[j].y;
+          if (c.shade != COLOR_AUTO) { colour(b, c.shade, "rg"); buf_printf(b, "%ld %ld %ld %ld re f\n", (long)c.x, (long)(H - c.y - c.h), (long)c.w, (long)c.h); }
+          cell_edge(b, &c, E_TOP, c.x, H - c.y, c.x + c.w, H - c.y);
+          cell_edge(b, &c, E_BOTTOM, c.x, H - c.y - c.h, c.x + c.w, H - c.y - c.h);
+          cell_edge(b, &c, E_LEFT, c.x, H - c.y, c.x, H - c.y - c.h);
+          cell_edge(b, &c, E_RIGHT, c.x + c.w, H - c.y, c.x + c.w, H - c.y - c.h);
+        }
         for (k = 0; k < f.f[j].pl.nlines; k++) {
           Line *ln = &f.f[j].pl.lines[k];
           pdf_line(p, b, &f.f[j].pl, k, pg->left + ln->left, H - (y + ln->ascent));
@@ -1149,6 +1291,7 @@ static void page_content(Pdf *p, u32 page, Buf *b)
     }
   }
   pdf_floats(p, b, L->floats, L->nfloats, page, 0);
+  if (p->mcpara) buf_adds(b, "EMC\n");
 }
 /* a PostScript name for the face (the family without spaces or PDF delimiters, plus -Bold
    and so on); o needs room for 52 bytes */
@@ -1245,7 +1388,7 @@ static void note_start(Pdf *p, FPara *fp, int kind, u32 n, PDest *dst, i32 H, i3
   dest_note(dst, p->page, lx, H - fp->y);
   if (!ln->nbox) return;
   bx = &fp->pl.boxes[ln->box0];
-  size = bx->f.size * 10;
+  size = bx->fp->size * 10;
   link_area(p, kind, n, lx + bx->x, base - size / 4, lx + bx->x + bx->w, base + size * 9 / 10);
 }
 /* the notes laid out at the foot of a page (end: the endnotes after the text): which paragraph
@@ -1462,7 +1605,15 @@ static u32 font_write(Pdf *p, int i)
         for (j = k; j < e; j++) {
           u32 u = gu[j].uni;
           if (!u) continue;
-          if (u > 0xFFFF) { u -= 0x10000; buf_printf(&cm, "<%04lX> <%04lX%04lX>\n", (unsigned long)gu[j].code, (unsigned long)(0xD800 + (u >> 10)), (unsigned long)(0xDC00 + (u & 0x3FF))); }
+          if ((u & 0x40000000UL) && (u & 0xFFFF) < f->nlig) {
+            /* (parity 2026-12-30) a ligature: its letters */
+            const FLig *lg = &f->lig[u & 0xFFFF];
+            int q;
+            buf_printf(&cm, "<%04lX> <", (unsigned long)gu[j].code);
+            for (q = 0; q < lg->n; q++) buf_printf(&cm, "%04X", (unsigned)lg->c[q]);
+            buf_adds(&cm, ">\n");
+          } else if (u & 0x40000000UL) continue;
+          else if (u > 0xFFFF) { u -= 0x10000; buf_printf(&cm, "<%04lX> <%04lX%04lX>\n", (unsigned long)gu[j].code, (unsigned long)(0xD800 + (u >> 10)), (unsigned long)(0xDC00 + (u & 0x3FF))); }
           else buf_printf(&cm, "<%04lX> <%04lX>\n", (unsigned long)gu[j].code, (unsigned long)u);
         }
         buf_adds(&cm, "endbfchar\n");
@@ -1483,6 +1634,89 @@ static int name_cmp(const void *a, const void *b) { return strcmp(*(const char *
    named destinations, the catalog (1), page tree (2) and document information (3). The result is
    malloc'd */
 static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len);
+/* (parity 2026-12-30) the structure tree of a tagged PDF, from the marked-content sequences the pages
+   made (p->mcpara): a Document element holding, in reading order, an element per paragraph (H1-H6 or
+   P) and per table a Table of TR rows of TD cells holding their paragraphs; each paragraph element's
+   kids are its lines' marked content (MCRs on the pages they are on); the parent tree maps each page's
+   MCIDs back to their elements. Returns the StructTreeRoot's object, 0 if out of memory */
+typedef struct { const char *tag; u32 parent, page; } SElem;
+typedef struct { u32 owner, elem, mcid, page; } SKid;     /* elem: a child element's index, or ~0 for an MCR */
+static u32 struct_write(Pdf *p, const PRange *r, u32 npg)
+{
+  Doc *d = p->L->d;
+  SElem *el = (SElem *)malloc(((size_t)p->nmc * 4 + 2) * sizeof(SElem));
+  SKid *kid = (SKid *)malloc(((size_t)p->nmc * 5 + 2) * sizeof(SKid)), *sk = NULL;
+  u32 *pe = (u32 *)malloc(((size_t)d->np + 1) * sizeof(u32)), *mce = (u32 *)malloc(((size_t)p->nmc + 1) * sizeof(u32));
+  u32 *cnt = NULL, nel = 1, nkid = 0, i, k, root = 0, base, ptree, curt = 0, ct = 0, crow = ~0U, ccol = ~0U, cr = 0, cc = 0, pg = 0;
+  if (!el || !kid || !pe || !mce) goto out;
+  for (i = 0; i < d->np; i++) pe[i] = ~0U;
+  el[0].tag = "Document"; el[0].parent = ~0U; el[0].page = 0;
+  for (i = 0; i < p->nmc; i++) {
+    u32 para = p->mcpara[i], e;
+    while (pg + 1 < npg && i >= p->pgmc[pg + 1]) pg++;
+    if (para >= d->np) para = d->np ? d->np - 1 : 0;
+    if ((e = pe[para]) == ~0U) {
+      /* a paragraph met for the first time: its element, inside its table's cell if in one */
+      const Cell *c = d->p[para]->pf.cell.table ? cell_in(&d->p[para]->pf, d->p[para]->pf.cell.table) : NULL;
+      u32 parent = 0;
+      if (c) {
+        if (curt != d->p[para]->pf.cell.table) {
+          curt = d->p[para]->pf.cell.table; ct = nel++; el[ct].tag = "Table"; el[ct].parent = 0; el[ct].page = pg;
+          kid[nkid].owner = 0; kid[nkid].elem = ct; nkid++;
+          crow = ccol = ~0U;
+        }
+        if (c->row != crow) {
+          crow = c->row; ccol = ~0U; cr = nel++; el[cr].tag = "TR"; el[cr].parent = ct; el[cr].page = pg;
+          kid[nkid].owner = ct; kid[nkid].elem = cr; nkid++;
+        }
+        if (c->col != ccol) {
+          ccol = c->col; cc = nel++; el[cc].tag = c->header ? "TH" : "TD"; el[cc].parent = cr; el[cc].page = pg;
+          kid[nkid].owner = cr; kid[nkid].elem = cc; nkid++;
+        }
+        parent = cc;
+      } else curt = 0;
+      e = pe[para] = nel++;
+      el[e].tag = para_tag(d, para); el[e].parent = parent; el[e].page = pg;
+      kid[nkid].owner = parent; kid[nkid].elem = e; nkid++;
+    }
+    mce[i] = e;
+    kid[nkid].owner = e; kid[nkid].elem = ~0U; kid[nkid].mcid = i - p->pgmc[pg]; kid[nkid].page = pg; nkid++;
+  }
+  /* the kids sorted by owner, keeping their order */
+  if (!(cnt = (u32 *)calloc((size_t)nel + 1, sizeof(u32))) || !(sk = (SKid *)malloc((size_t)nkid * sizeof(SKid) + 1))) goto out;
+  for (i = 0; i < nkid; i++) cnt[kid[i].owner + 1]++;
+  for (i = 0; i < nel; i++) cnt[i + 1] += cnt[i];
+  for (i = 0; i < nkid; i++) sk[cnt[kid[i].owner]++] = kid[i];
+  for (i = nel; i > 0; i--) cnt[i] = cnt[i - 1];
+  cnt[0] = 0;
+  root = obj_new(p); base = p->nobj;
+  for (i = 0; i < nel; i++) obj_new(p);
+  ptree = obj_new(p);
+  obj_start(p, root);
+  buf_printf(&p->o, "<</Type /StructTreeRoot /K %lu 0 R /ParentTree %lu 0 R /ParentTreeNextKey %lu>>\nendobj\n", (unsigned long)base, (unsigned long)ptree, (unsigned long)npg);
+  for (i = 0; i < nel; i++) {
+    obj_start(p, base + i);
+    buf_printf(&p->o, "<</Type /StructElem /S /%s /P %lu 0 R /Pg %lu 0 R /K [", el[i].tag,
+               (unsigned long)(el[i].parent == ~0U ? root : base + el[i].parent), (unsigned long)r->pgobj[el[i].page]);
+    for (k = cnt[i]; k < cnt[i + 1]; k++) {
+      if (sk[k].elem != ~0U) buf_printf(&p->o, "%lu 0 R ", (unsigned long)(base + sk[k].elem));
+      else if (sk[k].page == el[i].page) buf_printf(&p->o, "%lu ", (unsigned long)sk[k].mcid);
+      else buf_printf(&p->o, "<</Type /MCR /Pg %lu 0 R /MCID %lu>> ", (unsigned long)r->pgobj[sk[k].page], (unsigned long)sk[k].mcid);
+    }
+    buf_adds(&p->o, "]>>\nendobj\n");
+  }
+  obj_start(p, ptree);
+  buf_adds(&p->o, "<</Nums [");
+  for (k = 0; k < npg; k++) {
+    buf_printf(&p->o, "%lu [", (unsigned long)k);
+    for (i = p->pgmc[k]; i < p->pgmc[k + 1]; i++) buf_printf(&p->o, "%lu 0 R ", (unsigned long)(base + mce[i]));
+    buf_adds(&p->o, "] ");
+  }
+  buf_adds(&p->o, "]>>\nendobj\n");
+out:
+  free(el); free(kid); free(sk); free(pe); free(mce); free(cnt);
+  return p->o.oom ? 0 : root;
+}
 /* (WP9) hidden text is left out of the PDF: the layout without it while the PDF is made, then as it was */
 u8 *pdf_export_opts(Layout *L, const PdfOpts *o, size_t *len)
 {
@@ -1499,8 +1733,9 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
 {
   Pdf p;
   Doc *d = L->d;
-  u32 i, k, xref, npg, *fobj = NULL, *imobj = NULL, *annobj = NULL, outl = 0, nout = 0, names = 0, richobj = 0;
+  u32 i, k, xref, npg, *fobj = NULL, *imobj = NULL, *annobj = NULL, outl = 0, nout = 0, names = 0, richobj = 0, stree = 0;
   Buf *pages;
+  u8 *packed = NULL;                      /* pages[k] holds its content deflated already */
   PRange r;
   PDest *ldest = NULL;
   OItem *it = NULL;
@@ -1520,7 +1755,24 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
   /* the pages' content first: it tells which fonts are used */
   r.pgobj = (u32 *)calloc(npg, sizeof(u32));
   if (!(pages = (Buf *)calloc(npg, sizeof(Buf))) || !r.pgobj) goto fail;
-  for (k = 0; k < npg; k++) { buf_init(&pages[k]); page_content(&p, r.first + k, &pages[k]); }
+  /* (performance 2026-12-30) each page's content deflated as soon as it is made (packed[k]): a long
+     document's content was all held at once, about ten times its packed size */
+  if (!(packed = (u8 *)calloc(npg, 1))) goto fail;
+  if (o->tags) {                                     /* (parity 2026-12-30) tagged */
+    if (!(p.pgmc = (u32 *)calloc(npg + 1, sizeof(u32))) || !(p.mcpara = (u32 *)malloc(64 * sizeof(u32)))) goto fail;
+    p.mccap = 64; p.pgfirst = r.first;
+  }
+  for (k = 0; k < npg; k++) {
+    size_t zl;
+    u8 *z;
+    if (p.pgmc) p.pgmc[k] = p.nmc;
+    buf_init(&pages[k]); page_content(&p, r.first + k, &pages[k]);
+    if (!pages[k].oom && (z = zlib_pack((const u8 *)pages[k].data, pages[k].len, &zl))) {
+      buf_free(&pages[k]);
+      pages[k].data = (char *)z; pages[k].len = pages[k].cap = zl; packed[k] = 1;
+    }
+  }
+  if (p.pgmc) p.pgmc[npg] = p.nmc;
   p.nobj = 4;
   /* 1.4, or 1.6 for an OpenType font (CFF outlines) embedded */
   for (i = 0; i < (u32)p.nfonts; i++) if (p.fonts[i].face->cff && fonts_embeddable(p.fonts[i].face)) v6 = 1;
@@ -1594,8 +1846,9 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
     /* its links' annotations */
     for (j = 0; j < p.nlinks; j++) if (p.links[j].page == page && annobj[j]) { buf_adds(&p.o, any ? " " : " /Annots ["); buf_printf(&p.o, "%lu 0 R", (unsigned long)annobj[j]); any = 1; }
     if (any) buf_adds(&p.o, "]");
+    if (p.pgmc) buf_printf(&p.o, " /StructParents %lu", (unsigned long)k);
     buf_adds(&p.o, " >>\nendobj\n");
-    stream(&p, co, "", (const u8 *)pages[k].data, pages[k].len);
+    stream_obj(&p, co, "", (const u8 *)pages[k].data, pages[k].len, packed[k]);
     buf_free(&pages[k]);
   }
   for (i = 0; i < (u32)p.nlinks; i++) {
@@ -1663,8 +1916,14 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
     }
     free(nm);
   }
+  if (p.pgmc && p.nmc && !(stree = struct_write(&p, &r, npg))) goto fail;
   obj_start(&p, 1);
   buf_adds(&p.o, "<</Type /Catalog /Pages 2 0 R");
+  if (stree) {
+    const char *lt = plang_tag(d->nstyles ? d->styles[0].cf.lang : 0);
+    buf_printf(&p.o, " /MarkInfo <</Marked true>> /StructTreeRoot %lu 0 R", (unsigned long)stree);
+    if (lt[0]) { buf_adds(&p.o, " /Lang "); pdf_string(&p.o, lt); }
+  }
   if (outl) buf_printf(&p.o, " /Outlines %lu 0 R /PageMode /UseOutlines", (unsigned long)outl);
   if (names) buf_printf(&p.o, " /Names <</Dests %lu 0 R>>", (unsigned long)names);
   if (d->title[0]) buf_adds(&p.o, " /ViewerPreferences <</DisplayDocTitle true>>");   /* (WordCraft #6465: viewers show the title, not the file name) */
@@ -1687,9 +1946,11 @@ static u8 *pdf_export_laid(Layout *L, const PdfOpts *o, size_t *len)
   ok = !p.o.oom;
 fail:
   if (pages) { for (k = 0; k < npg; k++) buf_free(&pages[k]); free(pages); }
+  free(packed);
   free(r.pgobj); free(fobj); free(imobj); free(annobj); free(ldest); free(it);
   for (i = 0; i < (u32)p.nrich; i++) { free(p.rich[i].rgb); free(p.rich[i].a); }
   free(p.rich);
+  free(p.mcpara); free(p.pgmc);
   free(p.links); free(p.off); free(p.fnote); free(p.fref); free(p.enote); free(p.eref); free(p.tocto);
   fonts_release(&p);
   if (!ok) { buf_free(&p.o); return NULL; }

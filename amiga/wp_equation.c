@@ -193,7 +193,7 @@ static void draw_eq(struct RastPort *rp, int k, LONG x0, LONG y0, LONG w, LONG h
   x = x0 + (w - ml->w * zoom / 2000) / 2;
   base = y0 + (h - (ml->asc + ml->desc) * zoom / 2000) / 2 + ml->asc * zoom / 2000;
   memset(&L, 0, sizeof L); L.d = pdoc; L.fs = pfs;
-  memset(&b, 0, sizeof b); b.kind = BX_MATH; b.f = f; b.len = 4;
+  memset(&b, 0, sizeof b); b.kind = BX_MATH; b.fp = &f; b.len = 4;
   math_utf8(ref, k);
   wp14a_draw(rp, &L, &b, ref, x, base, zoom, pop_pen);
   if ((e = doc_math(pdoc, k))) {

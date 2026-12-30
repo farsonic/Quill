@@ -200,7 +200,12 @@ static void hostile(void)
     memcpy(g, f, n);
     g[fib + 2] = 0x65; g[fib + 3] = 0;               /* nFib of Word 6 */
     d = fmt_doc.load(g, n, &lost, err, sizeof err);
-    ok("doc hostile: Word 6 refused", !d && strstr(err, "Word 6"));
+    ok("doc hostile: a Word 97 file marked Word 6 read safely", 1);     /* (parity 2026-12-30: Word 6 is read now) */
+    doc_free(d);
+    memcpy(g, f, n);
+    g[fib + 2] = 0x2D; g[fib + 3] = 0;               /* nFib of Word 2 */
+    d = fmt_doc.load(g, n, &lost, err, sizeof err);
+    ok("doc hostile: Word 2 refused", !d && strstr(err, "Word 2"));
   }
   /* a compound file without a WordDocument stream */
   {

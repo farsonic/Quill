@@ -498,17 +498,21 @@ int objfx_render(const Image *im, long num, long den, ObjRaster *r)
     free(ic);
     np = 0;
   } else {
-    np = shape_points(shape, im->cx, im->cy, pts, SHAPE_MAXPTS, &closed);
+    np = shape_points_im(im, shape, im->cx, im->cy, pts, SHAPE_MAXPTS, &closed);
     for (i = 0; i < (int)np; i++) { xy[2 * i] = SC((long)pts[2 * i] * 16) + m * 16L; xy[2 * i + 1] = SC((long)pts[2 * i + 1] * 16) + m * 16L; }
     if (closed) mask_poly(mask, cw, ch, xy, (int)np, 0);
     if (lw) {
       for (i = 0; i + 1 < (int)np + closed; i++) mask_line(line, cw, ch, xy[2 * i], xy[2 * i + 1], xy[2 * ((i + 1) % np)], xy[2 * ((i + 1) % np) + 1], lw, 1, 0);
-      if (im->kind == OBJ_SHAPE && shape == SH_ARROW) {
-        i32 ah[6];
-        long hx[6];
-        shape_arrowhead(im->cx, im->cy, im->lwidth * 5 / 2, ah);
-        for (i = 0; i < 3; i++) { hx[2 * i] = SC((long)ah[2 * i] * 16) + m * 16L; hx[2 * i + 1] = SC((long)ah[2 * i + 1] * 16) + m * 16L; }
-        mask_poly(line, cw, ch, hx, 3, 0);
+      {
+        /* a line's ends ((parity 2026-12-30) every a:headEnd/a:tailEnd kind) */
+        i32 ah[4 * AE_MAXPTS];
+        long hx[2 * AE_MAXPTS];
+        int np[2], ne = shape_ends(im, im->cx, im->cy, im->lwidth * 5 / 2, ah, np), e;
+        for (e = 0; e < ne; e++) {
+          const i32 *a = ah + e * 2 * AE_MAXPTS;
+          for (i = 0; i < np[e]; i++) { hx[2 * i] = SC((long)a[2 * i] * 16) + m * 16L; hx[2 * i + 1] = SC((long)a[2 * i + 1] * 16) + m * 16L; }
+          mask_poly(line, cw, ch, hx, np[e], 0);
+        }
       }
     }
   }

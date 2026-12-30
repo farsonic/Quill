@@ -267,7 +267,15 @@ void objfx_write_geom(Buf *o, const Image *im, const char *prst)
 {
   const char *x = im->shape >= SHX_FIRST ? shapex_prst(im->shape) : prst;
   if (im->shape == SHX_ICON) { objicon_custgeom(o, im->fx.icon ? im->fx.icon - 1 : 0); return; }
-  buf_printf(o, "<a:prstGeom prst=\"%s\"><a:avLst/></a:prstGeom>", x ? x : "rect");
+  if (!im->fx.adjset) { buf_printf(o, "<a:prstGeom prst=\"%s\"><a:avLst/></a:prstGeom>", x ? x : "rect"); return; }
+  {
+    /* (parity 2026-12-30) the preset's adjustments as read (adj alone, or adj1-adj8) */
+    int k, one = im->fx.adjone && im->fx.adjset == 1;
+    buf_printf(o, "<a:prstGeom prst=\"%s\"><a:avLst>", x ? x : "rect");
+    for (k = 0; k < 8; k++)
+      if (im->fx.adjset & (1 << k)) { if (one) buf_printf(o, "<a:gd name=\"adj\" fmla=\"val %ld\"/>", (long)im->fx.adj[k]); else buf_printf(o, "<a:gd name=\"adj%d\" fmla=\"val %ld\"/>", k + 1, (long)im->fx.adj[k]); }
+    buf_adds(o, "</a:avLst></a:prstGeom>");
+  }
 }
 static void srgb(Buf *o, u32 c, int alpha)
 {

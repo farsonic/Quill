@@ -39,7 +39,15 @@ typedef struct Face {
   /* (parity 2026-12-30) kerning between Latin-1 characters, read on first use (fonts_kern): pairs
      (first << 8 | second, as Latin-1 codes) sorted, and their values in font units */
   u16 *kpair; i16 *kval; u32 nkern; u8 kernread;
+  /* (parity 2026-12-30) GSUB, read on first use (fonts_lig): standard ligatures ('liga') whose
+     letters are all Latin-1, and old-style figures ('onum') for 0-9 (0: none) */
+  struct FLig *lig; u16 nlig; u8 gsubread; u16 onum[10];
+  /* single substitutions of other features (tnum, pnum, lnum, ss01...), each read when first asked
+     for (fonts_subst): glyph pairs sorted by the glyph replaced */
+  struct FSub *subs; u8 nsubs;
 } Face;
+typedef struct FSub { char tag[4]; u16 n; u16 *in, *out; } FSub;
+typedef struct FLig { u8 c[4]; u8 n; u16 g; } FLig;    /* the letters (Latin-1, n of them, 2-4) and the glyph */
 
 /* one face at one size: widths of Latin-1 characters and the line metrics, in twips (fine) */
 typedef struct FaceSize {
@@ -97,6 +105,19 @@ int   ttf_load(Face *f);
    width of n bytes of text with it (fine units; fonts_text plus each pair's adjustment) */
 i32   fonts_kern(Face *f, u32 a, u32 b);
 u32   fonts_text_kern(FaceSize *z, const char *s, u32 n);
+/* (parity 2026-12-30) OpenType features: the ligature starting at s (n bytes, Latin-1 letters as
+   UTF-8) if the face has one, its glyph in *g and the bytes it takes in *used (0 none; the longest
+   wins); the old-style figure for a digit (0 none); and the width of text with ty's features
+   (TYB_ of charfx.h: ligatures, old-style figures) and, if kern, kerning (fine units) */
+int   fonts_lig(Face *f, const char *s, u32 n, u16 *g, u32 *used);
+u16   fonts_onum(Face *f, u32 c);
+u32   fonts_text_ty(FaceSize *z, const char *s, u32 n, int ty, int kern);
+/* glyph g after feature tag's single substitution ("tnum", "ss03"; g itself if none), and the glyph
+   character c is drawn with under ty's features other than ligatures (0: the plain one) */
+u16   fonts_subst(Face *f, const char *tag, u16 g);
+u16   fonts_ty_glyph(Face *f, u32 c, int ty);
+/* a glyph's advance in fine units at z's size */
+u32   fonts_glyph_fine(FaceSize *z, u16 g);
 /* the glyph id of a BMP code point (0, .notdef, if the face has none) */
 u16   ttf_glyph(Face *f, u32 cp);
 

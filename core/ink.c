@@ -11,6 +11,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "ink.h"
+#include "layout.h"   /* (parity 2026-12-30: shape_ends) */
 
 /* ------------------------------------------------------------------ small arithmetic */
 static i32 isqrt64(long long v)
@@ -88,6 +89,38 @@ Freeform *ff_copy(const Freeform *f)
   for (k = 0; k < f->np; k++) if (!ff_add_path(c, f->p[k].xy, f->p[k].n, f->p[k].closed)) { ff_unref(c); return NULL; }
   if ((f->raw && !(c->raw = str_dup(f->raw))) || (f->rawpart && !(c->rawpart = str_dup(f->rawpart)))) { ff_unref(c); return NULL; }
   return c;
+}
+/* see ink.h */
+Freeform *ff_connector(int curved, i32 w, i32 h, long adj)
+{
+  i32 a, xy[2 * 20];
+  Freeform *f;
+  u32 n = 0;
+  if (w <= 0) w = 1;
+  if (h <= 0) h = 1;
+  if (adj < -100000) adj = -100000;
+  if (adj > 200000) adj = 200000;
+  a = (i32)((long long)w * adj / 100000);
+  if (!(f = ff_new(w, h))) return NULL;
+  if (!curved) {
+    xy[0] = 0; xy[1] = 0; xy[2] = a; xy[3] = 0; xy[4] = a; xy[5] = h; xy[6] = w; xy[7] = h; n = 4;
+  } else {
+    /* two cubic curves, (0,0)-(a,h/2) and (a,h/2)-(w,h), each in eight pieces */
+    i32 c[2][8];
+    int k, t;
+    c[0][0] = 0; c[0][1] = 0; c[0][2] = a / 2; c[0][3] = 0; c[0][4] = a; c[0][5] = h / 4; c[0][6] = a; c[0][7] = h / 2;
+    c[1][0] = a; c[1][1] = h / 2; c[1][2] = a; c[1][3] = 3 * (h / 4); c[1][4] = a + (w - a) / 2; c[1][5] = h; c[1][6] = w; c[1][7] = h;
+    xy[0] = 0; xy[1] = 0; n = 1;
+    for (k = 0; k < 2; k++)
+      for (t = 1; t <= 8; t++) {
+        long long u = 8 - t, v = t;
+        xy[2 * n] = (i32)((u * u * u * c[k][0] + 3 * u * u * v * c[k][2] + 3 * u * v * v * c[k][4] + v * v * v * c[k][6]) / 512);
+        xy[2 * n + 1] = (i32)((u * u * u * c[k][1] + 3 * u * u * v * c[k][3] + 3 * u * v * v * c[k][5] + v * v * v * c[k][7]) / 512);
+        n++;
+      }
+  }
+  if (!ff_add_path(f, xy, n, 0)) { ff_unref(f); return NULL; }
+  return f;
 }
 void ff_point(const Freeform *f, i32 cx, i32 cy, u32 k, u32 i, i32 *u, i32 *v)
 {
@@ -927,6 +960,16 @@ void ff_pdf(Buf *b, const ObjPart *pt, i32 cx, i32 cy)
       if (f->p[k].closed) buf_adds(b, "h ");
     }
     buf_adds(b, "S\n");
+    {
+      /* (parity 2026-12-30) an open freeform's line ends (a connector's arrowheads) */
+      i32 ah[4 * AE_MAXPTS];
+      int np[2], ne = shape_ends(im, w, h, lw, ah, np), e, q;
+      if (ne) pdf_rgb(b, im->lcolor, "rg");
+      for (e = 0; e < ne; e++) {
+        for (q = 0; q < np[e]; q++) buf_printf(b, "%ld %ld %s ", (long)(ah[e * 2 * AE_MAXPTS + 2 * q] - w / 2), (long)(h / 2 - ah[e * 2 * AE_MAXPTS + 2 * q + 1]), q ? "l" : "m");
+        buf_adds(b, "h f\n");
+      }
+    }
   }
   buf_adds(b, "Q\n");
 }

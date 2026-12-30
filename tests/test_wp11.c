@@ -193,7 +193,7 @@ static void toc_and_layout(void)
   L->oplain = d->styles[0].cf;
   lay_update(L);
   ok("layout: first line only", L->pl[7].nlines == 1 && L->pl[7].ocut);
-  ok("layout: plain text", L->pl[0].nboxes && L->pl[0].boxes[0].f.size == d->styles[0].cf.size && !(L->pl[0].boxes[0].f.flags & CF_BOLD));
+  ok("layout: plain text", L->pl[0].nboxes && L->pl[0].boxes[0].fp->size == d->styles[0].cf.size && !(L->pl[0].boxes[0].fp->flags & CF_BOLD));
   L->outline = 0;
   lay_update(L);
   ok("layout: back to normal", L->pl[7].nlines > 1 && L->pl[0].lines[0].left == 0);

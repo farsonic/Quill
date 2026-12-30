@@ -142,7 +142,7 @@ static int intl_glyphs(Layout *L, const Box *b, const char *t, u32 *g, u32 *src,
     o += (u32)used;
   }
   if (arabic) {
-    FaceSize *z = lay_face(L, &b->f);
+    FaceSize *z = lay_face(L, b->fp);
     u32 cb = 0, ca = 0;
     int used;
     if (b->off > 0) cb = utf8_get(t + utf8_prev(t, b->off), 4, &used);
@@ -194,9 +194,9 @@ static u32 intl_prefix_w(Layout *L, const Box *b, const char *t, u32 off)
   u32 g[INTL_MAXG], src[INTL_MAXG];
   char s[INTL_MAXG * 4 + 8];
   int n = intl_glyphs(L, b, t, g, src, INTL_MAXG), k;
-  FaceSize *z = lay_face(L, &b->f);
+  FaceSize *z = lay_face(L, b->fp);
   for (k = 0; k < n && src[k] < off; k++) ;
-  return z ? measure(L, z, s, intl_utf8(g, 0, k, 0, s, sizeof s), &b->f) : 0;
+  return z ? measure(L, z, s, intl_utf8(g, 0, k, 0, s, sizeof s), b->fp) : 0;
 }
 /* lay_text_x for a box laid out by WP27: right to left from its right edge, or measured as glyphs */
 static i32 intl_text_x(Layout *L, const Box *b, const char *t, u32 off)
@@ -237,8 +237,8 @@ void lay_ruby_look(Layout *L, const Box *b, const Ruby *r, CharFmt *rf)
   FaceSize *z;
   u32 cp;
   int used;
-  *rf = b->f;
-  rf->size = (u16)(r->hps ? r->hps : (b->f.size + 1) / 2);
+  *rf = *b->fp;
+  rf->size = (u16)(r->hps ? r->hps : (b->fp->size + 1) / 2);
   rf->ruby = 0; rf->em = 0; rf->eal = 0; rf->flags &= (u8)~(CF_UNDERLINE | CF_STRIKE | CF_SUPER | CF_SUB);
   rf->spacing = 0; rf->scale = 0; rf->position = 0;
   cp = r->text[0] ? utf8_get(r->text, strlen(r->text), &used) : 0;
@@ -271,30 +271,30 @@ static int intl_plain(Layout *L, const Para *p)
 /* the width (fine) of box b as laid out: its glyphs, two lines in one at half size */
 static i32 intl_box_w(Layout *L, Para *p, Box *b)
 {
-  FaceSize *z = lay_face(L, &b->f);
+  FaceSize *z = lay_face(L, b->fp);
   if (!z) return 0;
-  if (b->f.eal & EAL_COMBINE) {
+  if (b->fp->eal & EAL_COMBINE) {
     /* two lines in one: the longer half at half the size, and brackets */
-    CharFmt hf = b->f;
+    CharFmt hf = *b->fp;
     u32 mid = b->off, k = 0, n = 0, o;
     i32 w1, w2;
     FaceSize *hz;
     for (o = b->off; o < b->off + b->len; o = (u32)utf8_next(p->t, b->off + b->len, o)) n++;
     for (o = b->off; o < b->off + b->len && k < (n + 1) / 2; o = (u32)utf8_next(p->t, b->off + b->len, o)) k++;
     mid = o;
-    hf.size = (u16)((b->f.size + 1) / 2);
+    hf.size = (u16)((b->fp->size + 1) / 2);
     if (!(hz = lay_face(L, &hf))) return 0;
     w1 = (i32)measure(L, hz, p->t + b->off, mid - b->off, &hf);
     w2 = (i32)measure(L, hz, p->t + mid, b->off + b->len - mid, &hf);
-    return (w1 > w2 ? w1 : w2) + (EAL_BRACKETS(&b->f) ? (i32)fonts_text(z, "()", 2) : 0);
+    return (w1 > w2 ? w1 : w2) + (EAL_BRACKETS(b->fp) ? (i32)fonts_text(z, "()", 2) : 0);
   }
   if (b->vis) {
     u32 g[INTL_MAXG], src[INTL_MAXG];
     char s[INTL_MAXG * 4 + 8];
     int n = intl_glyphs(L, b, p->t, g, src, INTL_MAXG);
-    return (i32)measure(L, z, s, intl_utf8(g, 0, n, 0, s, sizeof s), &b->f);
+    return (i32)measure(L, z, s, intl_utf8(g, 0, n, 0, s, sizeof s), b->fp);
   }
-  return (i32)measure(L, z, p->t + b->off, b->len, &b->f);
+  return (i32)measure(L, z, p->t + b->off, b->len, b->fp);
 }
 /* the script a character counts as for its look (neutrals take the one before, else after) */
 static int intl_scr(u32 cp) { return bidi_script(cp); }
@@ -303,17 +303,17 @@ static int intl_scr(u32 cp) { return bidi_script(cp); }
 static void intl_piece(Layout *L, Para *p, Box *nb, int scr, u32 strong)
 {
   FaceSize *z;
-  intl_look(L->d, &nb->f, scr);
-  if (strong && (z = lay_face(L, &nb->f)) && !ttf_glyph(z->face, strong)) {
-    int k = intl_cover(L, &nb->f, strong);
-    if (k >= 0) nb->f.font = (u8)k;
+  { CharFmt t = *nb->fp; intl_look(L->d, &t, scr); nb->fp = lay_cf(&t); }
+  if (strong && (z = lay_face(L, nb->fp)) && !ttf_glyph(z->face, strong)) {
+    int k = intl_cover(L, nb->fp, strong);
+    if (k >= 0) { CharFmt t = *nb->fp; t.font = (u8)k; nb->fp = lay_cf(&t); }
   }
   nb->vis = (u8)intl_needs(nb, p->t);
-  if (intl_cpitch && scr == SCR_EA && !(p->pf.asian & AS_NOSNAP) && !(nb->f.eal & EAL_COMBINE) && (z = lay_face(L, &nb->f))) {
+  if (intl_cpitch && scr == SCR_EA && !(p->pf.asian & AS_NOSNAP) && !(nb->fp->eal & EAL_COMBINE) && (z = lay_face(L, nb->fp))) {
     /* the character grid: each wide character as wide as the pitch */
     int used;
     i32 adv = (i32)((fonts_fine(z, utf8_get(p->t + nb->off, nb->len, &used)) + QFINE / 2) / QFINE);
-    if (adv > 0 && adv < 2 * intl_cpitch) nb->f.spacing = (i16)(nb->f.spacing + intl_cpitch - adv);
+    if (adv > 0 && adv < 2 * intl_cpitch) { CharFmt t = *nb->fp; t.spacing = (i16)(t.spacing + intl_cpitch - adv); nb->fp = lay_cf(&t); }
   }
   nb->w = intl_box_w(L, p, nb);
   if (LAY_HIDDEN(L, nb)) nb->w = 0;
@@ -342,7 +342,7 @@ static void intl_autospace(Layout *L, Para *p, Box *b, u32 n)
       if (!digit && !intl_letter(o)) continue;
       if (p->pf.asian & (digit ? AS_NOSPACEDN : AS_NOSPACEDE)) continue;
     }
-    b[k].w += (ea ? b[k].f.size : b[k + 1].f.size) * 10 / 4 * QFINE;
+    b[k].w += (ea ? b[k].fp->size : b[k + 1].fp->size) * 10 / 4 * QFINE;
   }
 }
 /* punctuation that may hang past the line's end (overflowPunct, East Asian rules on): an ideographic comma or full stop */
@@ -402,11 +402,11 @@ static int intl_boxes(Layout *L, ParaLay *pl, Para *p, Work *w)
     }
     b.lvl = (u8)(k < n ? lev[k] : plevel);
     b.brk = 0; b.vis = 0;
-    if (b.kind != BX_TEXT || ENCLOSURE(&b.f) || !b.len) { nb[nn++] = b; continue; }
+    if (b.kind != BX_TEXT || ENCLOSURE(b.fp) || !b.len) { nb[nn++] = b; continue; }
     {
       /* walk its characters: a new piece where the level or script changes, or East Asian text may break */
       u32 end = b.off + b.len, q, start = k, strong = 0;
-      int scr = SCR_NEUTRAL, combine = (b.f.eal & EAL_COMBINE) != 0;
+      int scr = SCR_NEUTRAL, combine = (b.fp->eal & EAL_COMBINE) != 0;
       u8 pbrk = (u8)(k > 0 && bi > 0 && w->b[bi - 1].kind == BX_TEXT && w->b[bi - 1].off + w->b[bi - 1].len == b.off &&
                      !combine && bidi_can_break(cp[k - 1], cp[k], kinsoku));
       for (q = k; q < n && offs[q] < end; q++) {
@@ -454,10 +454,10 @@ static i32 intl_above(Layout *L, Para *p, Work *w, u32 a, u32 b)
     const Box *bx = &w->b[k];
     i32 e = 0;
     if (bx->kind != BX_TEXT && bx->kind != BX_SPACE) continue;
-    if (bx->f.ruby) {
-      const Ruby *r = intl_ruby(L->d, bx->f.ruby);
-      e = (r && r->hps ? r->hps : (bx->f.size + 1) / 2) * 10 * 6 / 5;
-    } else if (bx->f.em && bx->kind == BX_TEXT) e = bx->f.size * 10 / 3;
+    if (bx->fp->ruby) {
+      const Ruby *r = intl_ruby(L->d, bx->fp->ruby);
+      e = (r && r->hps ? r->hps : (bx->fp->size + 1) / 2) * 10 * 6 / 5;
+    } else if (bx->fp->em && bx->kind == BX_TEXT) e = bx->fp->size * 10 / 3;
     if (e > up) up = e;
   }
   (void)p;

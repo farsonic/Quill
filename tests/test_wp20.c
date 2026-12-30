@@ -6,6 +6,7 @@
 #include "testutil.h"
 #include "../core/ink.h"
 #include "../core/zip.h"
+#include "../core/objfx.h"
 #include "../core/keep.h"
 #include "../core/layout.h"
 #include "../core/pdf.h"
@@ -227,6 +228,254 @@ static void docx_ink(void)
     if (d) doc_free(d);
   }
 }
+/* (parity 2026-12-30) inserting elbow and curved connectors, with and without an arrowhead */
+static void insert_connectors(void)
+{
+  int k;
+  for (k = SHX_CONN_ELBOW; k <= SHX_CONN_CURVEDARROW; k++) {
+    Doc *d = doc_new();
+    int i = d ? doc_add_shape(d, k, 2880, 1440) : -1;
+    const Image *o = i >= 0 ? &d->images[i] : NULL;
+    int arrow = k == SHX_CONN_ELBOWARROW || k == SHX_CONN_CURVEDARROW;
+    char *xml = NULL;
+    i32 ah[4 * AE_MAXPTS];
+    int np[2];
+    ok("connector inserted as a freeform", o && o->shape == SH_FREEFORM && o->ff && o->ff->np == 1 && !o->ff->p[0].closed && o->fill == COLOR_AUTO
+       && o->ff->p[0].n == (k >= SHX_CONN_CURVED ? 17u : 4u));
+    ok("connector's arrowhead", o && shape_ends(o, o->cx, o->cy, 20, ah, np) == arrow);
+    if (o) {
+      char t[8];
+      Pos at = doc_start(d);
+      pic_utf8(t, i);
+      doc_insert(d, &at, t, 4, NULL);
+      xml = wp9_saved_xml(d, "word/document.xml");
+    }
+    ok("connector written", xml && strstr(xml, "<a:custGeom>") && (strstr(xml, "<a:tailEnd type=\"triangle\"/>") != NULL) == arrow);
+    free(xml);
+    if (d) doc_free(d);
+  }
+}
+/* (parity 2026-12-30) presets with lines inside them, and open ones: read, drawn, written back */
+/* (parity 2026-12-30) the curved and circular arrows, sun, bracket pairs, ribbons, scrolls and funnel: read, drawn inside a wide and a tall box, written back */
+static void preset_more(void)
+{
+  static const char *const prst[19] = { "curvedRightArrow", "curvedLeftArrow", "curvedUpArrow", "curvedDownArrow", "circularArrow", "leftCircularArrow",
+    "leftRightCircularArrow", "swooshArrow", "sun", "bracketPair", "bracePair", "ribbon", "ribbon2", "ellipseRibbon", "ellipseRibbon2", "leftRightRibbon",
+    "verticalScroll", "horizontalScroll", "funnel" };
+  int k, read = 0, inside = 0, back = 0, pass;
+  for (pass = 0; pass < 2; pass++)
+  for (k = 0; k < 19; k++) {
+    Buf body;
+    Doc *d;
+    const Image *o;
+    char *xml, want_s[64];
+    long cx = pass ? 700000 : 1600000, cy = pass ? 1500000 : 800000;
+    buf_init(&body);
+    buf_printf(&body, "<w:p><w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH>"
+               "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"%ld\" cy=\"%ld\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Shape 1\"/>"
+               "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"%ld\" cy=\"%ld\"/></a:xfrm>"
+               "<a:prstGeom prst=\"%s\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"FFFF00\"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+               "</wp:anchor></w:drawing></w:r></w:p>", NS, cx, cy, cx, cy, prst[k]);
+    d = wp9_mini_docx(body.data, NULL);
+    buf_free(&body);
+    o = d ? first_obj(d) : NULL;
+    if (o && o->shape >= SHX_CURVEDR && o->shape <= SHX_FUNNEL && !strcmp(shapex_prst(o->shape), prst[k])) {
+      i32 xy[2 * SHAPE_MAXPTS], sg[4 * SHAPE_MAXSEGS];
+      int closed, in = 1, i;
+      u32 n = shape_points_im(o, o->shape, o->cx, o->cy, xy, SHAPE_MAXPTS, &closed), ns = shape_inner_im(o, o->shape, o->cx, o->cy, sg, SHAPE_MAXSEGS);
+      read++;
+      for (i = 0; i < (int)n; i++) if (xy[2 * i] < -1 || xy[2 * i] > o->cx + 1 || xy[2 * i + 1] < -1 || xy[2 * i + 1] > o->cy + 1) in = 0;
+      for (i = 0; i < (int)ns * 2; i++) if (sg[2 * i] < -1 || sg[2 * i] > o->cx + 1 || sg[2 * i + 1] < -1 || sg[2 * i + 1] > o->cy + 1) in = 0;
+      if (n >= 6 && n < SHAPE_MAXPTS && in) inside++;
+      else printf("  %s (%s box): %u points, inside %d\n", prst[k], pass ? "tall" : "wide", (unsigned)n, in);
+    }
+    xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+    snprintf(want_s, sizeof want_s, "prst=\"%s\"", prst[k]);
+    if (xml && strstr(xml, want_s)) back++;
+    free(xml);
+    doc_free(d);
+  }
+  ok("19 more presets read as their own shapes", read == 38);
+  ok("19 more presets drawn inside their boxes, wide and tall", inside == 38);
+  ok("19 more presets written back by name", back == 38);
+}
+static void preset_inner(void)
+{
+  static const char *const prst[6] = { "cube", "can", "smileyFace", "leftBrace", "donut", "flowChartSummingJunction" };
+  static const int want[6] = { SHX_CUBE, SHX_CAN, SHX_SMILEY, SHX_LBRACE, SHX_DONUT, SHX_FC_SUMMING };
+  int k;
+  for (k = 0; k < 6; k++) {
+    Buf body;
+    Doc *d;
+    const Image *o;
+    char *xml, what[80];
+    buf_init(&body);
+    buf_printf(&body, "<w:p><w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH>"
+               "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"1270000\" cy=\"1270000\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Shape 1\"/>"
+               "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"1270000\"/></a:xfrm>"
+               "<a:prstGeom prst=\"%s\"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val=\"FFFF00\"/></a:solidFill><a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"000000\"/></a:solidFill></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+               "</wp:anchor></w:drawing></w:r></w:p>", NS, prst[k]);
+    d = wp9_mini_docx(body.data, NULL);
+    buf_free(&body);
+    o = d ? first_obj(d) : NULL;
+    snprintf(what, sizeof what, "preset %s read", prst[k]);
+    ok(what, o && o->shape == want[k]);
+    if (o) {
+      i32 xy[2 * SHAPE_MAXPTS], sg[4 * SHAPE_MAXSEGS];
+      int closed, inside = 1, i;
+      u32 n = shape_points_im(o, o->shape, o->cx, o->cy, xy, SHAPE_MAXPTS, &closed), ns = shape_inner_im(o, o->shape, o->cx, o->cy, sg, SHAPE_MAXSEGS);
+      for (i = 0; i < (int)n; i++) if (xy[2 * i] < -1 || xy[2 * i] > o->cx + 1 || xy[2 * i + 1] < -1 || xy[2 * i + 1] > o->cy + 1) inside = 0;
+      for (i = 0; i < (int)ns * 2; i++) if (sg[2 * i] < -1 || sg[2 * i] > o->cx + 1 || sg[2 * i + 1] < -1 || sg[2 * i + 1] > o->cy + 1) inside = 0;
+      snprintf(what, sizeof what, "preset %s drawn inside its box", prst[k]);
+      ok(what, n >= 4 && inside && (k == 3 ? !closed && ns == 0 : closed) && (k == 0 ? ns == 3 : k == 1 ? ns == 16 : k == 2 ? ns == 24 : k == 5 ? ns == 2 : 1));
+    }
+    xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+    snprintf(what, sizeof what, "preset %s written back", prst[k]);
+    {
+      char want_s[64];
+      snprintf(want_s, sizeof want_s, "prst=\"%s\"", prst[k]);
+      ok(what, xml && strstr(xml, want_s));
+    }
+    if (k == 0 && d) {
+      size_t pn = 0, q;
+      Layout *L = lay_new(d, &fs);
+      u8 *pdf = L ? pdf_export(L, &pn) : NULL, *buf = (u8 *)malloc((1 << 20) + 1);
+      int edges = 0;
+      for (q = 0; pdf && buf && q + 20 < pn; q++)
+        if (!memcmp(pdf + q, "stream\n", 7) && q >= 3 && pdf[q - 1] != 'd') {
+          long m = zinflate(pdf + q + 9, pn - q - 9, buf, 1 << 20);
+          if (m > 0) { buf[m] = 0; if (strstr((char *)buf, " l S\n")) edges = 1; }
+        }
+      ok("cube's edges in the PDF", edges);
+      free(buf);
+      free(pdf);
+      if (L) lay_free(L);
+    }
+    free(xml);
+    if (d) doc_free(d);
+  }
+}
+/* (parity 2026-12-30) presets' adjustments (a:avLst): read, drawn where the handles put them, written back */
+static void preset_adjust(void)
+{
+  static const char *const kinds[3] = { "roundRect\"><a:avLst><a:gd name=\"adj\" fmla=\"val 50000\"/>", "wedgeRectCallout\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 70000\"/><a:gd name=\"adj2\" fmla=\"val -10000\"/>",
+                                        "rightArrow\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 20000\"/><a:gd name=\"adj2\" fmla=\"val 50000\"/>" };
+  int k;
+  for (k = 0; k < 3; k++) {
+    Buf body;
+    Doc *d;
+    const Image *o;
+    char *xml;
+    buf_init(&body);
+    buf_printf(&body, "<w:p><w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH>"
+               "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"1270000\" cy=\"635000\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Shape 1\"/>"
+               "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1270000\" cy=\"635000\"/></a:xfrm>"
+               "<a:prstGeom prst=\"%s</a:avLst></a:prstGeom><a:solidFill><a:srgbClr val=\"00FF00\"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+               "</wp:anchor></w:drawing></w:r></w:p>", NS, kinds[k]);
+    d = wp9_mini_docx(body.data, NULL);
+    buf_free(&body);
+    o = d ? first_obj(d) : NULL;
+    if (o) {
+      i32 xy[2 * SHAPE_MAXPTS], plain[2 * SHAPE_MAXPTS];
+      int closed, i, found = 0;
+      u32 n = shape_points_im(o, o->shape, o->cx, o->cy, xy, SHAPE_MAXPTS, &closed), m = shape_points(o->shape, o->cx, o->cy, plain, SHAPE_MAXPTS, &closed);
+      if (k == 0) ok("adjusted rounded rectangle: corners half the shorter side", o->shape == SH_ROUNDRECT && o->fx.adjset == 1 && o->fx.adj[0] == 50000 && n == m && xy[0] == o->cx - 500 && plain[0] == o->cx - 166);
+      else if (k == 1) {
+        /* the point at (w/2 + 0.7w, h/2 - 0.1h): to the right of the box */
+        for (i = 0; i < (int)n; i++) if (xy[2 * i] == o->cx / 2 + o->cx * 7 / 10 && xy[2 * i + 1] == o->cy / 2 - o->cy / 10) found = 1;
+        ok("adjusted callout: its point where adj1/adj2 put it", o->fx.adjset == 3 && found);
+      } else {
+        for (i = 0; i < (int)n; i++) if (xy[2 * i + 1] == o->cy / 2 - o->cy / 10) found = 1;
+        ok("adjusted arrow: its shaft a fifth of the height", o->shape == SH_RARROW && found && xy[1] == o->cy / 2 - o->cy / 10);
+      }
+    } else ok("adjusted preset read", 0);
+    xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+    ok("adjustments written back", xml && (k == 0 ? strstr(xml, "<a:gd name=\"adj\" fmla=\"val 50000\"/>") != NULL : k == 1 ? strstr(xml, "<a:gd name=\"adj1\" fmla=\"val 70000\"/><a:gd name=\"adj2\" fmla=\"val -10000\"/>") != NULL
+                                       : strstr(xml, "<a:gd name=\"adj1\" fmla=\"val 20000\"/>") != NULL));
+    free(xml);
+    if (d) doc_free(d);
+  }
+}
+/* (parity 2026-12-30) a line's ends: each a:headEnd/a:tailEnd kind and size read, drawn, written back */
+static void line_ends(void)
+{
+  Buf body;
+  Doc *d, *e = NULL;
+  const Image *o;
+  char *xml;
+  buf_init(&body);
+  buf_printf(&body, "<w:p><w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH>"
+             "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"1000000\" cy=\"0\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Line 1\"/>"
+             "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1000000\" cy=\"0\"/></a:xfrm>"
+             "<a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>"
+             "<a:ln w=\"25400\" cap=\"rnd\"><a:solidFill><a:srgbClr val=\"0000FF\"/></a:solidFill><a:headEnd type=\"oval\" w=\"sm\" len=\"sm\"/><a:tailEnd type=\"stealth\" w=\"lg\" len=\"lg\"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+             "</wp:anchor></w:drawing></w:r></w:p>", NS);
+  d = wp9_mini_docx(body.data, NULL);
+  buf_free(&body);
+  o = d ? first_obj(d) : NULL;
+  ok("line ends read", o && o->shape == SH_ARROW && o->fx.head == AE_OVAL && o->fx.headw == 0 && o->fx.headl == 0 && o->fx.tail == AE_STEALTH && o->fx.tailw == 2 && o->fx.taill == 2 && o->fx.cap == 1);
+  if (o) {
+    i32 xy[4 * AE_MAXPTS];
+    int np[2], n = shape_ends(o, o->cx, o->cy, 40, xy, np), k, right = 1;
+    for (k = 0; k < np[1] && n == 2; k++) if (xy[2 * AE_MAXPTS + 2 * k] > o->cx) right = 0;
+    ok("line ends: an oval at the start, a stealth arrow at the end", n == 2 && np[0] == AE_MAXPTS && np[1] == 4 && xy[2 * AE_MAXPTS] == o->cx && right
+       && xy[0] < 0 && xy[0] > -200 && xy[2 * AE_MAXPTS + 3] - xy[2 * AE_MAXPTS + 7] == 200);
+  }
+  {
+    Image plain;
+    i32 xy[4 * AE_MAXPTS];
+    int np[2];
+    memset(&plain, 0, sizeof plain);
+    plain.kind = OBJ_SHAPE; plain.shape = SH_ARROW;
+    ok("line ends: an arrow's own end, a triangle", shape_ends(&plain, 1440, 0, 20, xy, np) == 1 && np[0] == 3 && xy[0] == 1440);
+    plain.shape = SH_LINE;
+    ok("line ends: a plain line has none", shape_ends(&plain, 1440, 0, 20, xy, np) == 0);
+  }
+  xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+  ok("line ends written back", xml && strstr(xml, "cap=\"rnd\"") && strstr(xml, "<a:headEnd type=\"oval\" w=\"sm\" len=\"sm\"/><a:tailEnd type=\"stealth\" w=\"lg\" len=\"lg\"/>"));
+  free(xml);
+  if (e) doc_free(e);
+  if (d) doc_free(d);
+}
+/* (parity 2026-12-30) elbow and curved connectors come in as freeforms with their turn where adj1 says */
+static void docx_connectors(void)
+{
+  static const char *const kinds[2] = { "bentConnector3", "curvedConnector3" };
+  int k;
+  for (k = 0; k < 2; k++) {
+    Buf body;
+    Doc *d;
+    const Image *o;
+    char *xml;
+    buf_init(&body);
+    buf_printf(&body, "<w:p><w:r><w:drawing><wp:anchor behindDoc=\"0\" relativeHeight=\"5\" %s><wp:simplePos x=\"0\" y=\"0\"/><wp:positionH relativeFrom=\"column\"><wp:posOffset>0</wp:posOffset></wp:positionH>"
+               "<wp:positionV relativeFrom=\"paragraph\"><wp:posOffset>0</wp:posOffset></wp:positionV><wp:extent cx=\"1000000\" cy=\"500000\"/><wp:wrapNone/><wp:docPr id=\"1\" name=\"Connector 1\"/>"
+               "<a:graphic><a:graphicData uri=\"http://schemas.microsoft.com/office/word/2010/wordprocessingShape\"><wps:wsp><wps:cNvCnPr/><wps:spPr><a:xfrm flipV=\"1\"><a:off x=\"0\" y=\"0\"/><a:ext cx=\"1000000\" cy=\"500000\"/></a:xfrm>"
+               "<a:prstGeom prst=\"%s\"><a:avLst><a:gd name=\"adj1\" fmla=\"val 25000\"/></a:avLst></a:prstGeom>"
+               "<a:ln w=\"12700\"><a:solidFill><a:srgbClr val=\"FF0000\"/></a:solidFill><a:tailEnd type=\"triangle\"/></a:ln></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic>"
+               "</wp:anchor></w:drawing></w:r></w:p>", NS, kinds[k]);
+    d = wp9_mini_docx(body.data, NULL);
+    buf_free(&body);
+    o = d ? first_obj(d) : NULL;
+    ok(k ? "curved connector read as a freeform" : "elbow connector read as a freeform", o && o->shape == SH_FREEFORM && o->ff && o->ff->np == 1 && !o->ff->p[0].closed
+       && o->lcolor == 0xFF0000 && o->fill == COLOR_AUTO && (o->flip & 2));
+    if (k == 0) ok("elbow connector: turns at a quarter of its width", o && o->ff && o->ff->p[0].n == 4 && o->ff->p[0].xy[2] == 250000 && o->ff->p[0].xy[5] == 500000 && o->ff->p[0].xy[6] == 1000000);
+    else ok("curved connector: through the middle at a quarter of its width", o && o->ff && o->ff->p[0].n == 17 && o->ff->p[0].xy[16] == 250000 && o->ff->p[0].xy[17] == 250000
+            && o->ff->p[0].xy[32] == 1000000 && o->ff->p[0].xy[33] == 500000);
+    xml = d ? wp9_saved_xml(d, "word/document.xml") : NULL;
+    ok(k ? "curved connector written back" : "elbow connector written back", xml && strstr(xml, "<a:custGeom>") && strstr(xml, "FF0000") && strstr(xml, "<a:tailEnd type=\"triangle\"/>"));
+    if (o) {
+      /* (its arrowhead at its end, pointing along its last stretch) */
+      i32 ah[4 * AE_MAXPTS];
+      int np[2], ne = shape_ends(o, o->cx, o->cy, 20, ah, np);
+      i32 u, v;
+      ff_point(o->ff, o->cx, o->cy, 0, o->ff->p[0].n - 1, &u, &v);
+      ok(k ? "curved connector's arrowhead" : "elbow connector's arrowhead", o->fx.tail == AE_TRIANGLE && ne == 1 && np[0] == 3 && ah[0] == u && ah[1] == v);
+    }
+    free(xml);
+    if (d) doc_free(d);
+  }
+}
 static void docx_canvas(void)
 {
   Image c, sh;
@@ -359,5 +608,11 @@ void test_wp20(void)
   strokes();
   docx_ink();
   docx_canvas();
+  docx_connectors();
+  line_ends();
+  preset_adjust();
+  preset_inner();
+  preset_more();
+  insert_connectors();
   docx_native();
 }

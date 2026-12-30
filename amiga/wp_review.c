@@ -331,7 +331,7 @@ static ULONG rv_sig_shown;
 static void rpane_fill(void)
 {
   Doc *d = wp_doc();
-  int i, n, cnt[9];
+  int i, n, cnt[10];
   char line[400], au[80], txt[300], sum[300];
   static char sumshown[300];
   if (!rvwin || !rvlist || (rv_sig_shown == doc_sig(d) && rvn)) return;
@@ -345,7 +345,7 @@ static void rpane_fill(void)
   for (i = 0; i < rvn; i++) {
     const char *a = rv_change_author(d, &rvch[i]);
     char u[600];
-    if (rvch[i].kind < 9) cnt[rvch[i].kind]++;
+    if (rvch[i].kind < 10) cnt[rvch[i].kind]++;
     utf8_to_latin1(a, (u32)strlen(a), au, sizeof au);
     rv_change_text(d, &rvch[i], u, sizeof u, trs);
     utf8_to_latin1(u, (u32)strlen(u), txt, sizeof txt);
@@ -355,7 +355,7 @@ static void rpane_fill(void)
   if (!rvn) DoMethod(rvlist, MUIM_List_InsertSingle, (ULONG)tr("No changes or comments"), MUIV_List_Insert_Bottom);
   set(rvlist, MUIA_List_Quiet, FALSE);
   snprintf(sum, sizeof sum, tr("%d revisions: %d insertions, %d deletions, %d moves, %d formatting, %d comments"),
-           n - cnt[RVC_COMMENT], cnt[RVC_INS], cnt[RVC_DEL], cnt[RVC_MOVEFROM] + cnt[RVC_MOVETO], cnt[RVC_FORMAT] + cnt[RVC_PARA] + cnt[RVC_TABLE] + cnt[RVC_SECT],
+           n - cnt[RVC_COMMENT], cnt[RVC_INS], cnt[RVC_DEL], cnt[RVC_MOVEFROM] + cnt[RVC_MOVETO], cnt[RVC_FORMAT] + cnt[RVC_PARA] + cnt[RVC_TABLE] + cnt[RVC_SECT] + cnt[RVC_STYLE],
            cnt[RVC_COMMENT]);
   strcpy(sumshown, sum);
   set(rvsum, MUIA_Text_Contents, (ULONG)sumshown);
@@ -413,7 +413,7 @@ static void rpane_resolve(int accept)
   wp_story_close();
   if (c.kind == RVC_COMMENT) { if (accept) { rv_set_done(d, c.k, 1); changed(c.a, c.a); } else delete_thread(c.k); panes_fill(); return; }
   if ((c.kind == RVC_TABLE || c.kind == RVC_SECT) && !accept) { wp_ask("OK", "%s", tr("Quill keeps this change as it was read: it can be accepted, not rejected.")); return; }
-  if (!rv_resolve(d, c.a, c.b, accept, 0)) { DisplayBeep(NULL); return; }
+  if (c.kind == RVC_STYLE ? !rv_resolve_styles(d, c.frev, accept) : !rv_resolve(d, c.a, c.b, accept, 0)) { DisplayBeep(NULL); return; }   /* (a style's change: parity 2026-12-30) */
   changed(c.a, c.a);
   panes_fill();
 }

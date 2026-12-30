@@ -102,20 +102,20 @@ static void blit(struct RastPort *rp, const WaCache *c, LONG x, LONG y, LONG ban
 int wp19_draw_run(struct RastPort *rp, Layout *L, const Box *b, const char *t, LONG x, LONG base, LONG zoom,
                   const LONG *cube, int lv, LONG band0, LONG band1)
 {
-  const TextFx *fx = b->f.rx ? wa_get(b->f.rx) : NULL;
+  const TextFx *fx = b->fp->rx ? wa_get(b->fp->rx) : NULL;
   u32 key = 2166136261UL;
   WaCache *c;
   if (!fx || lv < 2 || !L) return 0;
-  key = fnv(key, &b->f.rx, sizeof b->f.rx); key = fnv(key, &b->f.font, 1); key = fnv(key, &b->f.size, sizeof b->f.size);
-  key = fnv(key, &b->f.flags, 1); key = fnv(key, &b->f.fx, 1); key = fnv(key, &b->f.spacing, sizeof b->f.spacing);
-  key = fnv(key, &b->f.scale, sizeof b->f.scale); key = fnv(key, &b->f.position, sizeof b->f.position); key = fnv(key, &b->f.color, sizeof b->f.color);
+  key = fnv(key, &b->fp->rx, sizeof b->fp->rx); key = fnv(key, &b->fp->font, 1); key = fnv(key, &b->fp->size, sizeof b->fp->size);
+  key = fnv(key, &b->fp->flags, 1); key = fnv(key, &b->fp->fx, 1); key = fnv(key, &b->fp->spacing, sizeof b->fp->spacing);
+  key = fnv(key, &b->fp->scale, sizeof b->fp->scale); key = fnv(key, &b->fp->position, sizeof b->fp->position); key = fnv(key, &b->fp->color, sizeof b->fp->color);
   key = fnv(key, &zoom, sizeof zoom); key = fnv(key, t + b->off, b->len);
   if (!(c = cache_find(key))) {
     WaPath p;
     WaRaster r;
     wa_path_init(&p);
-    if (!wa_path_run(&p, L, &b->f, t + b->off, b->len, 0, 0)) { wa_path_free(&p); return 1; }     /* (spaces: nothing to draw) */
-    if (!wa_render(&p, fx, b->f.color, zoom, 2000, WL_ALL, &r)) { wa_path_free(&p); return 0; }
+    if (!wa_path_run(&p, L, b->fp, t + b->off, b->len, 0, 0)) { wa_path_free(&p); return 1; }     /* (spaces: nothing to draw) */
+    if (!wa_render(&p, fx, b->fp->color, zoom, 2000, WL_ALL, &r)) { wa_path_free(&p); return 0; }
     wa_path_free(&p);
     c = cache_put(key, &r, cube, lv);
     wa_raster_free(&r);

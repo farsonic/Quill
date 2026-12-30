@@ -14,9 +14,17 @@
  * borders, shading, heading rows, row heights; nested tables flattened into their cell), sections (page
  * size and margins, columns, how each starts, title page, vertical alignment), headers and footers,
  * footnotes and endnotes, fields (their results kept as text; HYPERLINK as a link), page and column
- * breaks, special characters. Not read: pictures and drawn objects (LOST_PICTURES), comments
- * (LOST_COMMENTS), tracked changes (accepted: deletions left out, LOST_TRACKED), Word 6/95 files and
- * encrypted files (refused with a message).
+ * breaks, special characters; (parity 2026-12-30) pictures, in line (PICF and its blip in the Data
+ * stream) and floating (PlcfSpaMom, the OfficeArt BStore). Not read: drawn objects (LOST_PICTURES), comments
+ * (LOST_COMMENTS), tracked changes (accepted: deletions left out, LOST_TRACKED), encrypted files
+ * (refused with a message), Word 2 and older.
+ *
+ * (parity 2026-12-30) Word 6.0 and Word 95 files (wIdent 0xA5DC, nFib 101-105) go through the same
+ * code: R.w6 says the table stream is the WordDocument stream, the FIB is Word 6's fixed one, sprms are
+ * one byte (sprms6 passes each on as its Word 97 sprm, BRCs and TCs widened), FKPs have two-byte page
+ * numbers and 7-byte BXs, the text, style names and font names are 8-bit (Windows-1252), and a file
+ * saved whole (no piece table) is one piece from fcMin. Their numbering (ANLDs) and comments are not
+ * read.
  *
  * Files are hostile input: every offset and count is checked against its stream; a damaged structure
  * is left out rather than read past its end. WP7's encrypted .docx files are compound files too: they
@@ -31,6 +39,10 @@
 #include "fmtio.h"
 #include "codepage.h"
 #include "field.h"
+#include "metafile.h"
+#include "ink.h"
+#include "objfx.h"
+#include "zip.h"
 
 /* an OLE compound file: D0 CF 11 E0 A1 B1 1A E1 */
 static int sniff_cfb(const u8 *b, size_t n) { return n >= 8 && b[0] == 0xD0 && b[1] == 0xCF && b[2] == 0x11 && b[3] == 0xE0; }
@@ -81,6 +93,7 @@ typedef struct R {
   DLst *lst; int nlst;
   u32 *lfo; int nlfo;       /* LFO number - 1: its lsid */
   int *lfolist;             /* and the Doc list made for it, 0 none */
+  i32 *lfost; u16 *lfoov;   /* (parity 2026-12-30) its LFOLVLs: each level's new start (9 a LFO) and which levels are overridden */
   u32 *sed; int nsed;       /* section boundaries (nsed + 1 CPs) and each Sepx's FC */
   u32 *sepx;
   u32 *fref, *ftxt; int nfn;   /* footnotes: references' CPs, text CPs (nfn + 1) */
@@ -91,6 +104,18 @@ typedef struct R {
   u32 *bks, *bke; u16 *bkn; int nbk;
   u32 *aref, *as, *ae; int *acom; int nan;
   int depth;                /* stories read inside stories (notes in notes are left out) */
+  int w6;                   /* (parity 2026-12-30) a Word 6.0/95 file: one-byte sprms, 8-bit text and names, no table stream */
+  u8 **cvt; int ncvt;       /*   operands turned into Word 97's form (kept: PapArg keeps pointers into them) */
+  const u8 *dat; size_t dn; /* (parity 2026-12-30) the Data stream: in-line pictures (PICF and their blips) */
+  /* (parity 2026-12-30) floating pictures: the main text's shapes (PlcfSpaMom: CPs, FSPAs in the table
+     stream), each drawn shape's id and picture (its pib, the BStore's entry from 1), the BStore's FBSEs */
+  u32 *spacp; u32 spafc; int nspa;
+  u32 *spid, *sppib; int nsp;
+  u32 *spopt;               /* (parity 2026-12-30) each shape's FOPT record (its offset in the table stream), for crop and line */
+  u16 *spspt; u16 *spfl;    /* its shape type (FSP's instance) and FSP flags (flips); shapes without a picture have pib 0 */
+  u32 txfc, txlcb;          /* PlcftxbxTxt: the text boxes' stories */
+  u16 cspt, cfl;            /* (while walking: the shape's FSP) */
+  u32 *bse; int nbse;
 } R;
 
 static void *rmalloc(R *r, size_t n) { void *p = malloc(n ? n : 1); if (!p) r->oom = 1; return p; }
@@ -114,14 +139,111 @@ static u32 sprm_size(const u8 *g, u32 n, u32 i, u32 sprm)
 }
 /* calls each sprm of a grpprl: f(r, sprm, operand bytes, their count, arg) */
 typedef void (*SprmFn)(R *r, u32 sprm, const u8 *op, u32 opn, void *arg);
+static void sprms6(R *r, const u8 *g, u32 n, SprmFn f, void *arg);
 static void sprms(R *r, const u8 *g, u32 n, SprmFn f, void *arg)
 {
   u32 i = 0;
+  if (r->w6) { sprms6(r, g, n, f, arg); return; }
   while (i + 2 <= n) {
     u32 sprm = g16(g, n, i), sz = sprm_size(g, n, i + 2, sprm);
     if (i + 2 + sz > n) break;
     f(r, sprm, g + i + 2, sz, arg);
     i += 2 + sz;
+  }
+}
+
+/* ---- (parity 2026-12-30) Word 6.0/95's sprms: one byte each, numbered differently, some operands
+   smaller (BRC in two bytes, TC in ten). Each is passed on as its Word 97 sprm with its operand in
+   Word 97's form, so the handlers below serve both. Sizes: 1-4 bytes, 0xFF a length byte first,
+   0xFE a two-byte cb first (the operand's size less one), 0xFD tabs (as 0xFF, 255 the long form),
+   0 not a sprm (the rest of the grpprl is left) */
+static const u8 w6size[256] = {
+  0, 0, 2, 0xFF, 1, 1, 1, 1, 1, 1, 1, 1, 0xFF, 1, 1, 0xFF,                               /*   0- 15 */
+  2, 2, 2, 2, 4, 2, 2, 0xFD, 1, 1, 2, 2, 2, 1, 2, 2,                                    /*  16- 31 */
+  2, 2, 2, 2, 2, 1, 2, 2, 2, 2, 2, 2, 1, 2, 2, 2,                                       /*  32- 47 */
+  2, 2, 1, 1, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,                                     /*  48- 63 */
+  0, 1, 1, 1, 4, 2, 4, 1, 2, 3, 0xFF, 1, 0, 0, 0, 0,                                     /*  64- 79 */
+  2, 0xFF, 0x80, 0x80, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 3,                               /*  80- 95 (0x80: no operand) */
+  2, 2, 1, 2, 1, 2, 1, 0xFF, 1, 0xFF, 0xFF, 2, 0xFF, 2, 2, 0,                            /*  96-111 */
+  0, 0, 0, 0, 0, 1, 1, 1, 0xFF, 2, 2, 2, 2, 0, 0, 0,                                     /* 112-127 */
+  0, 0, 0, 1, 1, 0xFF, 0, 0, 3, 3, 1, 1, 2, 2, 1, 1,                                     /* 128-143 */
+  2, 2, 1, 1, 2, 2, 1, 1, 1, 1, 2, 2, 2, 2, 1, 1,                                        /* 144-159 */
+  2, 2, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 0, 0, 0, 0,                                        /* 160-175 */
+  0, 0, 0, 0, 0, 0, 2, 2, 2, 1, 1, 12, 0xFE, 2, 0xFE, 0xFF,                              /* 176-191 */
+  4, 5, 4, 2, 4, 2, 2, 5, 4, 0, 0, 0, 0, 0, 0, 0                                         /* 192-207 */
+};
+static u16 w6sprm(u32 s)
+{
+  static const u16 m[][2] = {
+    { 5, 0x2403 }, { 7, 0x2405 }, { 8, 0x2406 }, { 9, 0x2407 }, { 15, 0xC60D }, { 16, 0x840E }, { 17, 0x840F }, { 19, 0x8411 },
+    { 20, 0x6412 }, { 21, 0xA413 }, { 22, 0xA414 }, { 23, 0xC615 }, { 24, 0x2416 }, { 25, 0x2417 }, { 38, 0x6424 }, { 39, 0x6425 },
+    { 40, 0x6426 }, { 41, 0x6427 }, { 42, 0x6428 }, { 47, 0x442D }, { 51, 0x2431 },
+    { 65, 0x0800 }, { 66, 0x0801 }, { 80, 0x4A30 }, { 85, 0x0835 }, { 86, 0x0836 }, { 87, 0x0837 }, { 88, 0x0838 }, { 89, 0x0839 },
+    { 90, 0x083A }, { 91, 0x083B }, { 92, 0x083C }, { 93, 0x4A4F }, { 94, 0x2A3E }, { 96, 0x8840 }, { 98, 0x2A42 }, { 99, 0x4A43 },
+    { 101, 0x4845 }, { 104, 0x2A48 },
+    { 142, 0x3009 }, { 143, 0x300A }, { 144, 0x500B }, { 145, 0x900C }, { 152, 0x3013 }, { 154, 0x5015 }, { 156, 0xB017 }, { 157, 0xB018 },
+    { 158, 0x3019 }, { 159, 0x301A }, { 164, 0xB01F }, { 165, 0xB020 }, { 166, 0xB021 }, { 167, 0xB022 }, { 168, 0x9023 }, { 169, 0x9024 },
+    { 170, 0xB025 },
+    { 182, 0x5400 }, { 183, 0x9601 }, { 184, 0x9602 }, { 185, 0x3403 }, { 186, 0x3404 }, { 187, 0xD605 }, { 189, 0x9407 }, { 190, 0xD608 }
+  };
+  size_t i;
+  for (i = 0; i < sizeof m / sizeof m[0]; i++) if (m[i][0] == s) return m[i][1];
+  return 0;
+}
+/* a Word 6 BRC (width in pixels:3, type:2, shadow:1, ico:5, space:5) as a Word 97 BRC80 */
+static void brc6(u32 v, u8 *o)
+{
+  u32 w = v & 7, t = v >> 3 & 3;
+  o[0] = (u8)(t ? (w ? w : 1) * 6 : 0); o[1] = (u8)t; o[2] = (u8)(v >> 6 & 31); o[3] = (u8)((v >> 11 & 31) | (v >> 5 & 1) << 5);
+}
+static u8 *cvt_buf(R *r, u32 n)
+{
+  u8 **q, *b;
+  if (!(q = (u8 **)realloc(r->cvt, (size_t)(r->ncvt + 1) * sizeof(u8 *)))) { r->oom = 1; return NULL; }
+  r->cvt = q;
+  if (!(b = (u8 *)calloc(1, n ? n : 1))) { r->oom = 1; return NULL; }
+  r->cvt[r->ncvt++] = b;
+  return b;
+}
+static void sprms6(R *r, const u8 *g, u32 n, SprmFn f, void *arg)
+{
+  u32 i = 0;
+  while (i < n) {
+    u32 s = g[i], z = w6size[s], sz;
+    u16 to;
+    const u8 *op = g + i + 1;
+    if (!z) break;                                   /* (not a sprm Quill knows the size of: the rest left) */
+    sz = z == 0x80 ? 0 : z == 0xFF || z == 0xFD ? 1 + g8(g, n, i + 1) : z == 0xFE ? g16(g, n, i + 1) + 1 : z;
+    if (z == 0xFD && g8(g, n, i + 1) == 255) {      /* (the tabs' long form, as Word 97's) */
+      u32 del = g8(g, n, i + 2), add = g8(g, n, i + 3 + del * 4);
+      sz = 1 + 1 + del * 4 + 1 + add * 3;
+    }
+    if (i + 1 + sz > n) break;
+    to = w6sprm(s);
+    if (to >= 0x6424 && to <= 0x6428) {
+      u8 b[4];
+      brc6(g16(op, sz, 0), b);
+      f(r, to, b, 4, arg);
+    } else if (to == 0xD608) {
+      /* TDefTable: cb, itcMac, the cells' edges, then TCs of 10 bytes (flags, four BRCs) made 20 */
+      u32 itc = g8(op, sz, 2), k, e, on = 3 + (itc + 1) * 2 + itc * 20;
+      u8 *b = itc <= 64 ? cvt_buf(r, on) : NULL;
+      if (b) {
+        b[0] = (u8)((on - 1) & 0xFF); b[1] = (u8)((on - 1) >> 8); b[2] = (u8)itc;
+        for (k = 0; k < (itc + 1) * 2; k++) b[3 + k] = (u8)g8(op, sz, 3 + k);
+        for (k = 0; k < itc; k++) {
+          u32 si = 3 + (itc + 1) * 2 + k * 10, di = 3 + (itc + 1) * 2 + k * 20;
+          b[di] = (u8)g8(op, sz, si); b[di + 1] = (u8)g8(op, sz, si + 1);
+          for (e = 0; e < 4; e++) brc6(g16(op, sz, si + 2 + e * 2), b + di + 4 + e * 4);
+        }
+        f(r, to, b, on, arg);
+      }
+    } else if (to == 0xD605) {
+      u8 *b = cvt_buf(r, 25);
+      u32 k;
+      if (b) { b[0] = 24; for (k = 0; k < 6; k++) brc6(g16(op, sz, k * 2), b + 1 + k * 4); f(r, to, b, 25, arg); }
+    } else if (to) f(r, to, op, sz, arg);
+    i += 1 + sz;
   }
 }
 
@@ -372,9 +494,9 @@ static void read_styles(R *r, u32 fc, u32 lcb)
   cbstshi = g16(r->t, end, fc);
   cstd = g16(r->t, end, fc + 2);
   cbbase = g16(r->t, end, fc + 4);
-  if (cbbase < 10) cbbase = 10;
+  if (cbbase < (r->w6 ? 8u : 10u)) cbbase = r->w6 ? 8 : 10;
   /* the default font (ftcAsci) under every style */
-  if (cbstshi >= 18 && (k = font_of(r, g16(r->t, end, fc + 2 + 12))) >= 0) d->defcf.font = (u8)k;
+  if (cbstshi >= (r->w6 ? 14u : 18u) && (k = font_of(r, g16(r->t, end, fc + 2 + 12))) >= 0) d->defcf.font = (u8)k;
   if (cstd > 4096) cstd = 4096;
   if (!(r->st = (DStyle *)calloc(cstd ? cstd : 1, sizeof(DStyle)))) { r->oom = 1; return; }
   r->nst = (int)cstd;
@@ -391,9 +513,9 @@ static void read_styles(R *r, u32 fc, u32 lcb)
     s->next = (u16)(g16(r->t, se, s0 + 4) >> 4);
     nupx = g16(r->t, se, s0 + 4) & 0xF;
     x = s0 + cbbase;
-    cch = g16(r->t, se, x);
+    cch = r->w6 ? g8(r->t, se, x) : g16(r->t, se, x);
     for (j = 0; j < cch && j < sizeof s->name - 4; ) {
-      u32 c = g16(r->t, se, x + 2 + j * 2);
+      u32 c = r->w6 ? cp_to_unicode(1252, g8(r->t, se, x + 1 + j)) : g16(r->t, se, x + 2 + j * 2);
       char u8s[8];
       int l = utf8_put(u8s, c ? c : '?');
       size_t have = strlen(s->name);
@@ -401,7 +523,8 @@ static void read_styles(R *r, u32 fc, u32 lcb)
       memcpy(s->name + have, u8s, (size_t)l); s->name[have + l] = 0;
       j++;
     }
-    upx = x + 2 + cch * 2 + 2;
+    upx = r->w6 ? x + 1 + cch + 1 : x + 2 + cch * 2 + 2;
+    if ((upx - s0) & 1) upx++;                       /* (UPXs start on an even offset in the STD) */
     for (u = 0; u < nupx && upx + 2 <= se; u++) {
       u32 n = g16(r->t, se, upx);
       if (upx + 2 + n > se) break;
@@ -508,6 +631,26 @@ static void read_fonts(R *r, u32 fc, u32 lcb)
   if (!lcb || fc >= r->tn || lcb > r->tn - fc) return;
   end = fc + lcb;
   n = g16(r->t, end, fc);
+  if (r->w6) {
+    /* (Word 6: the table's size, then FFNs: cbFfnM1, flags, weight (2), chs, ixchSzAlt, an 8-bit name) */
+    if (n < end - fc) end = fc + n;
+    for (o = fc + 2, i = 0; o < end && i < 512; i++) {
+      u32 cb = g8(r->t, end, o), j;
+      char name[48];
+      size_t l = 0;
+      for (j = o + 6; j < o + 1 + cb && j < end && g8(r->t, end, j); j++) {
+        char u[8];
+        int ul = utf8_put(u, cp_to_unicode(1252, g8(r->t, end, j)));
+        if (l + (size_t)ul >= sizeof name) break;
+        memcpy(name + l, u, (size_t)ul); l += (size_t)ul;
+      }
+      name[l] = 0;
+      r->ftc[i] = doc_font(r->d, name[0] ? name : "Times New Roman");
+      r->nftc = (int)i + 1;
+      o += 1 + cb;
+    }
+    return;
+  }
   if (n == 0xFFFF) return;                    /* (an extended table: not how fonts are stored) */
   o = fc + 4;
   for (i = 0; i < n && i < 512 && o < end; i++) {
@@ -556,22 +699,23 @@ static void read_fkps(R *r, u32 fc, u32 lcb, int pap)
 {
   int n, i, cap = 0, np = 0;
   Prop *p = NULL;
-  u32 *cps = read_cps(r, fc, lcb, 4, &n);
+  u32 pns = r->w6 ? 2 : 4, bx = r->w6 ? 7 : 13;          /* (Word 6: two-byte page numbers, 7-byte BXs) */
+  u32 *cps = read_cps(r, fc, lcb, pns, &n);
   if (!cps) return;
   for (i = 0; i < n; i++) {
-    u32 pn = g32(r->t, r->tn, fc + (u32)(n + 1) * 4 + (u32)i * 4) & 0x3FFFFF, pg = pn * 512, cnt, j;
+    u32 pn = (r->w6 ? g16(r->t, r->tn, fc + (u32)(n + 1) * 4 + (u32)i * 2) : g32(r->t, r->tn, fc + (u32)(n + 1) * 4 + (u32)i * 4)) & 0x3FFFFF, pg = pn * 512, cnt, j;
     if (pg + 512 > r->wn || pg + 512 < pg) continue;
     cnt = r->w[pg + 511];
     for (j = 0; j < cnt; j++) {
       u32 a = g32(r->w, r->wn, pg + j * 4), b = g32(r->w, r->wn, pg + (j + 1) * 4), off, len;
       if (pap) {
         u32 bo, cb;
-        if ((cnt + 1) * 4 + j * 13 >= 511) break;
-        bo = (u32)r->w[pg + (cnt + 1) * 4 + j * 13] * 2;
+        if ((cnt + 1) * 4 + j * bx >= 511) break;
+        bo = (u32)r->w[pg + (cnt + 1) * 4 + j * bx] * 2;
         off = 0; len = 0;
         if (bo) {
           cb = r->w[pg + bo];
-          if (cb) { off = pg + bo + 1; len = 2 * cb - 1; }
+          if (cb) { off = pg + bo + 1; len = r->w6 ? 2 * cb : 2 * cb - 1; }   /* (Word 6: cw words follow) */
           else if (bo + 1 < 511) { off = pg + bo + 2; len = 2 * (u32)r->w[pg + bo + 1]; }
           if (off + len > pg + 512) { off = 0; len = 0; }
         }
@@ -639,6 +783,7 @@ static int read_clx(R *r, u32 fc, u32 lcb)
         u32 e = p + (u32)(n + 1) * 4 + (u32)i * 8;
         r->pfc[i] = g32(r->t, end, e + 2);
         r->pprm[i] = (u16)g16(r->t, end, e + 6);
+        if (r->w6) r->pfc[i] = (r->pfc[i] & 0x1FFFFFFFUL) * 2 | 0x40000000UL;   /* (Word 6: 8-bit text, as a compressed piece) */
       }
       /* pieces whose CPs don't grow, or whose text isn't in the stream, end the table (damaged) */
       for (i = 0; i < n; i++) {
@@ -693,6 +838,12 @@ static int list_for(R *r, u32 ilfo)
   if (r->lfolist[ilfo - 1]) return r->lfolist[ilfo - 1];
   for (i = 0; i < r->nlst; i++) if (r->lst[i].lsid == r->lfo[ilfo - 1]) { l = &r->lst[i]; break; }
   if (!l) return 0;
+  if (!r->lfoov || !r->lfoov[ilfo - 1]) {
+    /* (parity 2026-12-30) as in Word, LFOs of one list without overrides are numbered as one */
+    u32 j;
+    for (j = 0; j < (u32)r->nlfo; j++)
+      if (j != ilfo - 1 && r->lfolist[j] && r->lfo[j] == r->lfo[ilfo - 1] && (!r->lfoov || !r->lfoov[j])) return r->lfolist[ilfo - 1] = r->lfolist[j];
+  }
   memset(&ld, 0, sizeof ld);
   ld.id = (u16)ilfo;
   o = l->off;
@@ -747,6 +898,8 @@ static int list_for(R *r, u32 ilfo)
     v->text[tl] = 0;
     o = x + 2 + cch * 2;
   }
+  if (r->lfoov && r->lfoov[ilfo - 1])
+    for (lv = 0; lv < 9; lv++) if (r->lfoov[ilfo - 1] & (1u << lv)) ld.lvl[lv].start = (u16)r->lfost[(ilfo - 1) * 9 + lv];
   i = doc_add_list(r->d, &ld);
   r->lfolist[ilfo - 1] = i;
   return i;
@@ -778,6 +931,28 @@ static void read_lists(R *r, u32 fcl, u32 lcbl, u32 fco, u32 lcbo)
     if (n > 0 && n < 32768 && (r->lfo = (u32 *)calloc(n, sizeof(u32))) && (r->lfolist = (int *)calloc(n, sizeof(int)))) {
       for (i = 0; i < n; i++) r->lfo[i] = g32(r->t, r->tn, fco + 4 + i * 16);
       r->nlfo = (int)n;
+      /* (parity 2026-12-30) the LFOData after them: a cp, then each LFOLVL (a start, the level and its
+         fStartAt/fFormatting bits, an LVL when it formats the level anew: its own start) */
+      if ((r->lfost = (i32 *)calloc((size_t)n * 9, sizeof(i32))) && (r->lfoov = (u16 *)calloc(n, sizeof(u16)))) {
+        u32 e = fco + lcbo;
+        o = fco + 4 + n * 16;
+        for (i = 0; i < n && o + 4 <= e; i++) {
+          u32 cl = g8(r->t, r->tn, fco + 4 + i * 16 + 12), k;
+          o += 4;
+          for (k = 0; k < cl && o + 8 <= e; k++) {
+            i32 st = (i32)g32(r->t, r->tn, o);
+            u32 fl = g32(r->t, r->tn, o + 4), lv = fl & 15;
+            o += 8;
+            if (fl & 0x20) {                                   /* fFormatting: an LVL follows */
+              u32 cbc = g8(r->t, r->tn, o + 24), cbp = g8(r->t, r->tn, o + 25), x = o + 28 + cbc + cbp;
+              if (x + 2 > e) { o = e; break; }
+              if (!(fl & 0x10)) { st = (i32)g32(r->t, r->tn, o); fl |= 0x10; }
+              o = x + 2 + g16(r->t, r->tn, x) * 2;
+            }
+            if ((fl & 0x10) && lv < 9) { r->lfost[i * 9 + lv] = st < 0 ? 0 : st > 32767 ? 32767 : st; r->lfoov[i] |= (u16)(1u << lv); }
+          }
+        }
+      }
     }
   }
 }
@@ -877,6 +1052,12 @@ static void piece_sprms(R *r, int piece, SprmFn f, void *arg)
     static int init;
     u32 isprm = prm >> 1 & 0x7F;
     u8 op[2];
+    if (r->w6) {                                     /* (Word 6: the sprm itself, with a one-byte operand) */
+      u16 to = w6sprm(isprm);
+      op[0] = (u8)(prm >> 8); op[1] = 0;
+      if (to && w6size[isprm] == 1) f(r, to, op, 1, arg);
+      return;
+    }
     if (!init) {
       u16 *t = tab;
       t[0x04] = 0x2403; t[0x05] = 0x2405; t[0x06] = 0x2406; t[0x07] = 0x2407; t[0x0C] = 0x2416; t[0x0D] = 0x2417;
@@ -889,6 +1070,7 @@ static void piece_sprms(R *r, int piece, SprmFn f, void *arg)
     f(r, tab[isprm], op, 1, arg);
   }
 }
+static void cistd_sprm(R *r, u32 sprm, const u8 *op, u32 n, void *arg) { if (sprm == 0x4A30) apply_cstyle(r, (int)g16(op, n, 0), (CharFmt *)arg, 0); }
 /* the text's look at a character: the paragraph style's, then the CHPX run's sprms, then the piece's */
 static void char_fmt(R *r, const DStyle *ps, u32 fc, int piece, CharFmt *cf)
 {
@@ -897,16 +1079,7 @@ static void char_fmt(R *r, const DStyle *ps, u32 fc, int piece, CharFmt *cf)
   CharFmt base;
   *cf = ps ? ps->cf : r->d->defcf;
   /* a character style first (sprmCIstd), so toggles measure against it */
-  if (p && p->n) {
-    const u8 *g = r->w + p->off;
-    u32 i = 0;
-    while (i + 2 <= p->n) {
-      u32 sprm = g16(g, p->n, i), sz = sprm_size(g, p->n, i + 2, sprm);
-      if (i + 2 + sz > p->n) break;
-      if (sprm == 0x4A30) apply_cstyle(r, (int)g16(g, p->n, i + 2), cf, 0);
-      i += 2 + sz;
-    }
-  }
+  if (p && p->n) sprms(r, r->w + p->off, p->n, cistd_sprm, cf);
   base = *cf;
   a.cf = cf; a.base = &base; a.skipstyle = 1;
   if (p && p->n) sprms(r, r->w + p->off, p->n, chp_sprm, &a);
@@ -923,6 +1096,474 @@ static int char_rev(R *r, u32 fc, int piece)
   return del;
 }
 
+/* (parity 2026-12-30) in-line pictures: a 0x01 character whose sprmCPicLocation gives its PICF in
+   the Data stream, the picture an OfficeArt blip after it (in an FBSE, or a blip record of its own) */
+typedef struct { u32 loc; int has, data; } PicArg;
+static void pic_sprm(R *r, u32 sprm, const u8 *op, u32 n, void *arg)
+{
+  PicArg *a = (PicArg *)arg;
+  if (sprm == 0x6A03) { a->loc = g32(op, n, 0); a->has = 1; }
+  if (sprm == 0x0806 && g8(op, n, 0)) a->data = 1;       /* sprmCFData: a form field's data, not a picture */
+}
+/* one blip record at i (its header's type t, instance inst, length l): the picture's file, malloc'd */
+static u8 *blip_file(const u8 *d, size_t n, size_t i, u32 *len)
+{
+  u32 vi = g16(d, n, i), t = g16(d, n, i + 2), l = g32(d, n, i + 4), inst = vi >> 4;
+  size_t at = i + 8, end;
+  u8 *out;
+  if (l > n || i + 8 + l > n) return NULL;
+  end = i + 8 + l;
+  if (t == 0xF01A || t == 0xF01B) {               /* EMF, WMF: a metafile header, the data deflated (zlib) */
+    u32 raw, csize;
+    at += (inst == 0x3D5 || inst == 0x217) ? 32 : 16;
+    if (at + 34 > end) return NULL;
+    raw = g32(d, n, at); csize = g32(d, n, at + 28);
+    if (raw == 0 || raw > 16 * 1024 * 1024UL) return NULL;
+    if (d[at + 32] == 0) {
+      long got;
+      at += 34;
+      if (csize > end - at) csize = (u32)(end - at);
+      if (csize < 2 || !(out = (u8 *)malloc(raw))) return NULL;
+      got = zinflate(d + at + 2, csize - 2, out, raw);
+      if (got <= 0) { free(out); return NULL; }
+      *len = (u32)got;
+      return out;
+    }
+    at += 34;
+    if (raw > end - at) return NULL;
+    if (!(out = (u8 *)malloc(raw))) return NULL;
+    memcpy(out, d + at, raw); *len = raw;
+    return out;
+  }
+  if (t == 0xF01D || t == 0xF02A || t == 0xF01E || t == 0xF01F) {   /* JPEG, PNG, DIB: uid(s), a tag byte, the file */
+    int two = inst == 0x46B || inst == 0x6E3 || inst == 0x6E1 || inst == 0x7A9;
+    at += (two ? 32 : 16) + 1;
+    if (at >= end) return NULL;
+    if (t == 0xF01F) return mf_dib_bmp(d + at, (u32)(end - at), len);
+    if (!(out = (u8 *)malloc(end - at))) return NULL;
+    memcpy(out, d + at, end - at); *len = (u32)(end - at);
+    return out;
+  }
+  return NULL;
+}
+/* the picture whose PICF is at loc: its index (doc_add_image), -1 if none could be read */
+/* (parity 2026-12-30) a picture's FOPT (at a in t): its cropping (cropFromTop/Bottom/Left/Right, 16.16
+   fractions of the picture) and its line (fLine in the line's booleans, lineColor, lineWidth in EMUs) */
+static void fopt_apply(const u8 *t, size_t n, size_t a, Image *im)
+{
+  u32 vi = g16(t, n, a), l = g32(t, n, a + 4), k, np = vi >> 4, col = 0, width = 9525;
+  int line = -1;
+  if (g16(t, n, a + 2) != 0xF00B || l > n - a - 8) return;
+  for (k = 0; k < np && 6 * (k + 1) <= l; k++) {
+    u32 op = g16(t, n, a + 8 + k * 6) & 0x3FFF, v = g32(t, n, a + 8 + k * 6 + 2);
+    long fr = (long)(i32)v;
+    if (op >= 0x100 && op <= 0x103 && fr > -65536 && fr < 65536) {
+      static const u8 side[4] = { 1, 3, 0, 2 };              /* (top, bottom, left, right as Image.crop's left, top, right, bottom) */
+      im->crop[side[op - 0x100]] = (i32)(fr * 100000 / 65536);
+    }
+    else if (op == 0x1C0 && !(v >> 24)) col = (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF);
+    else if (op == 0x1CB) width = v;
+    else if (op == 0x1FF && (v & 0x80000)) line = (v & 0x8) != 0;
+  }
+  if (line == 1) {
+    im->lstyle = PB_SINGLE; im->lcolor = col;
+    im->lwidth = (u8)(width / 1587 > 96 ? 96 : width / 1587 < 1 ? 1 : width / 1587);
+  }
+}
+static void picf_finish(R *r, int k, const i32 *crop, size_t fopt)
+{
+  Image *im = &r->d->images[k];
+  int e;
+  for (e = 0; e < 4; e++) im->crop[e] = crop[e];
+  if (fopt) {
+    i32 had[4];
+    for (e = 0; e < 4; e++) had[e] = im->crop[e];
+    fopt_apply(r->dat, r->dn, fopt, im);
+    for (e = 0; e < 4; e++) if (had[e]) im->crop[e] = had[e];        /* (the PICF's figures, which the size was made from, win) */
+  }
+}
+static int read_picf(R *r, u32 loc)
+{
+  const u8 *d = r->dat;
+  size_t n = r->dn, i, end;
+  u32 lcb, cb, mm, mx, my, len = 0;
+  i32 cx, cy, crop[4] = { 0, 0, 0, 0 };
+  int depth = 0;
+  size_t fopt = 0;
+  if (!d || loc >= n || n - loc < 68) return -1;
+  lcb = g32(d, n, loc); cb = g16(d, n, loc + 4); mm = g16(d, n, loc + 6);
+  if (cb < 68 || lcb < cb || lcb > n - loc) return -1;
+  mx = g16(d, n, loc + 32); my = g16(d, n, loc + 34);
+  cx = (i32)(i16)g16(d, n, loc + 28); cy = (i32)(i16)g16(d, n, loc + 30);
+  {
+    /* (parity 2026-12-30) the PICF's cropping (twips of the picture's own size, dxaGoal/dyaGoal): shown that much smaller */
+    i32 cl = (i16)g16(d, n, loc + 36), ct = (i16)g16(d, n, loc + 38), cr = (i16)g16(d, n, loc + 40), cb2 = (i16)g16(d, n, loc + 42);
+    if (cx > 0 && cy > 0 && cl + cr < cx && ct + cb2 < cy && (cl || ct || cr || cb2)) {
+      crop[0] = (i32)((long)cl * 100000 / cx); crop[1] = (i32)((long)ct * 100000 / cy);
+      crop[2] = (i32)((long)cr * 100000 / cx); crop[3] = (i32)((long)cb2 * 100000 / cy);
+      cx -= cl + cr; cy -= ct + cb2;
+    }
+  }
+  if (mx && mx < 10000) cx = cx * (i32)mx / 1000;
+  if (my && my < 10000) cy = cy * (i32)my / 1000;
+  if (cx < 0) cx = 0;
+  if (cy < 0) cy = 0;
+  i = loc + cb; end = loc + lcb;
+  if (mm == 0x66 && i < end) i += 1 + d[i];        /* MM_SHAPEFILE: the picture's name first */
+  if (mm != 0x64 && mm != 0x66) return -1;          /* (older forms: a bare metafile, left out) */
+  while (i + 8 <= end) {
+    u32 vi = g16(d, n, i), t = g16(d, n, i + 2), l = g32(d, n, i + 4);
+    if ((vi & 15) == 15 && t >= 0xF000 && t <= 0xF004 && ++depth < 8) { i += 8; continue; }   /* a container: its children */
+    if (t == 0xF00B && !fopt) fopt = i;
+    if (t == 0xF007 && l >= 36 && i + 8 + l <= end) {            /* an FBSE: 36 bytes, a name, its blip */
+      size_t b = i + 8 + 36 + d[i + 8 + 33];
+      u8 *f;
+      if (b + 8 <= i + 8 + l && (f = blip_file(d, i + 8 + l, b, &len))) {
+        int k;
+        if (mf_kind(f, len)) f = mf_convert(f, &len, cx > 0 ? NULL : &cx, cy > 0 ? NULL : &cy);
+        if ((k = doc_add_image(r->d, f, len, cx, cy)) >= 0) { picf_finish(r, k, crop, fopt); return k; }
+        return -1;
+      }
+    }
+    if (t >= 0xF018 && t <= 0xF117) {
+      u8 *f = blip_file(d, end, i, &len);
+      if (f) {
+        int k;
+        if (mf_kind(f, len)) f = mf_convert(f, &len, cx > 0 ? NULL : &cx, cy > 0 ? NULL : &cy);
+        if ((k = doc_add_image(r->d, f, len, cx, cy)) >= 0) { picf_finish(r, k, crop, fopt); return k; }
+        return -1;
+      }
+    }
+    if (l > end - i - 8) break;
+    i += 8 + l;
+  }
+  return -1;
+}
+static int pic_char(R *r, u32 fc, int piece)
+{
+  const Prop *p = prop_at(r->chp, r->nchp, fc);
+  PicArg a;
+  memset(&a, 0, sizeof a);
+  if (p && p->n) sprms(r, r->w + p->off, p->n, pic_sprm, &a);
+  piece_sprms(r, piece, pic_sprm, &a);
+  if (!a.has || a.data) return -1;
+  return read_picf(r, a.loc);
+}
+/* (parity 2026-12-30) floating pictures: the shapes' table (PlcfSpaMom) and the OfficeArt content
+   (OfficeArtContent at fcDggInfo: the BStore, then the drawings with each shape's FSP and FOPT) */
+static void dgg_walk(R *r, size_t a, size_t e, int depth, u32 *curid)
+{
+  const u8 *t = r->t;
+  size_t n = r->tn;
+  while (a + 8 <= e && !r->oom) {
+    u32 vi = g16(t, n, a), ty = g16(t, n, a + 2), l = g32(t, n, a + 4);
+    if (l > e - a - 8) return;
+    if ((vi & 15) == 15 && depth < 8) {
+      u32 id = 0;
+      dgg_walk(r, a + 8, a + 8 + l, depth + 1, ty == 0xF004 ? &id : curid);
+    } else if (ty == 0xF007 && r->nbse < 4096) {
+      u32 *q = (u32 *)realloc(r->bse, (size_t)(r->nbse + 1) * sizeof(u32));
+      if (!q) { r->oom = 1; return; }
+      r->bse = q; r->bse[r->nbse++] = (u32)a;
+    } else if (ty == 0xF00A && l >= 8 && curid) { *curid = g32(t, n, a + 8); r->cspt = (u16)(vi >> 4); r->cfl = (u16)g32(t, n, a + 12); }
+    else if (ty == 0xF00B && curid && *curid && r->nsp < 4096) {
+      /* each shape: its id, picture (pib, 0 none), FOPT, type and flags */
+      u32 k, np = vi >> 4, pib = 0, *q1, *q2;
+      u16 *q3;
+      for (k = 0; k < np && 6 * (k + 1) <= l; k++)
+        if ((g16(t, n, a + 8 + k * 6) & 0x3FFF) == 0x104) pib = g32(t, n, a + 8 + k * 6 + 2);
+      if (!(q1 = (u32 *)realloc(r->spid, (size_t)(r->nsp + 1) * sizeof(u32)))) { r->oom = 1; return; }
+      r->spid = q1;
+      if (!(q2 = (u32 *)realloc(r->sppib, (size_t)(r->nsp + 1) * sizeof(u32)))) { r->oom = 1; return; }
+      r->sppib = q2;
+      if (!(q2 = (u32 *)realloc(r->spopt, (size_t)(r->nsp + 1) * sizeof(u32)))) { r->oom = 1; return; }
+      r->spopt = q2;
+      if (!(q3 = (u16 *)realloc(r->spspt, (size_t)(r->nsp + 1) * sizeof(u16)))) { r->oom = 1; return; }
+      r->spspt = q3;
+      if (!(q3 = (u16 *)realloc(r->spfl, (size_t)(r->nsp + 1) * sizeof(u16)))) { r->oom = 1; return; }
+      r->spfl = q3;
+      r->spid[r->nsp] = *curid; r->sppib[r->nsp] = pib; r->spopt[r->nsp] = (u32)a; r->spspt[r->nsp] = r->cspt; r->spfl[r->nsp] = r->cfl; r->nsp++;
+    }
+    a += 8 + l;
+  }
+}
+static void read_shapes(R *r, u32 fcspa, u32 lcbspa, u32 fcdgg, u32 lcbdgg)
+{
+  size_t a, e;
+  int n;
+  if (!lcbspa || !lcbdgg || fcdgg > r->tn || lcbdgg > r->tn - fcdgg) return;
+  if (!(r->spacp = read_cps(r, fcspa, lcbspa, 26, &n))) return;
+  r->nspa = n; r->spafc = fcspa + (u32)(n + 1) * 4;
+  a = fcdgg; e = fcdgg + lcbdgg;
+  /* the DggContainer (the BStore in it), then each drawing: a dgglbl byte and a DgContainer */
+  while (a + 8 <= e && !r->oom) {
+    u32 l = g32(r->t, r->tn, a + 4);
+    if (l > e - a - 8) break;
+    dgg_walk(r, a, a + 8 + l, 0, NULL);
+    a += 8 + l;
+    if (a < e) a++;
+  }
+}
+/* the picture the 0x08 character at cp anchors: its index, -1 if none */
+/* (parity 2026-12-30) where a floating object is placed (the FSPA at o: its box, what it is placed from, its wrapping) */
+static void fspa_place(R *r, u32 o, Image *im)
+{
+  u32 fl = g16(r->t, r->tn, o + 20), bx = (fl >> 1) & 3, by = (fl >> 3) & 3, wr = (fl >> 5) & 15;
+  im->hrel = (u8)(bx == 1 ? POS_PAGE : bx == 0 ? POS_MARGIN : POS_COLUMN);
+  im->vrel = (u8)(by == 1 ? POS_PAGE : by == 0 ? POS_MARGIN : POS_PARA);
+  im->x = (i32)g32(r->t, r->tn, o + 4); im->y = (i32)g32(r->t, r->tn, o + 8);
+  im->wrap = (u8)(wr == 1 ? WRAP_TOPBOTTOM : wr == 3 ? ((fl & 0x4000) ? WRAP_BEHIND : WRAP_FRONT) : wr == 4 || wr == 5 ? WRAP_TIGHT : WRAP_SQUARE);
+  if (wr == 5) im->wrapthrough = 1;
+}
+/* a shape's complex property (pVertices 0x145, pSegmentInfo 0x146): its bytes after the FOPT's table, *len */
+static size_t fopt_complex(const u8 *t, size_t n, size_t a, u32 want, u32 *len)
+{
+  u32 vi = g16(t, n, a), l = g32(t, n, a + 4), k, np = vi >> 4, sum = 0, arrays = 0, extra = 0;
+  size_t at = a + 8 + (size_t)np * 6;
+  if (l > n - a - 8 || (size_t)np * 6 > l) return 0;
+  /* (Word counts an array's 6-byte header in its size; LibreOffice doesn't: what is left over says which) */
+  for (k = 0; k < np; k++) {
+    u32 op = g16(t, n, a + 8 + k * 6), v = g32(t, n, a + 8 + k * 6 + 2), id = op & 0x3FFF;
+    if (!(op & 0x8000)) continue;
+    if (v > l) return 0;
+    sum += v;
+    if ((id >= 0x145 && id <= 0x158) || id == 0x383 || id == 0x1CE) arrays++;
+  }
+  if (sum < l - np * 6 && l - np * 6 - sum == arrays * 6) extra = 6;
+  for (k = 0; k < np; k++) {
+    u32 op = g16(t, n, a + 8 + k * 6), v = g32(t, n, a + 8 + k * 6 + 2), id = op & 0x3FFF;
+    if (!(op & 0x8000)) continue;                       /* (fComplex: its data follows the table, in order) */
+    if ((id >= 0x145 && id <= 0x158) || id == 0x383 || id == 0x1CE) v += extra;
+    if (v > a + 8 + l - at) return 0;
+    if (id == want) { *len = v; return at; }
+    at += v;
+  }
+  return 0;
+}
+/* a custom shape's outline (pVertices and pSegmentInfo, in geoLeft..geoBottom's space) as freeform paths */
+static Freeform *msodraw_ff(const u8 *t, size_t n, size_t a, i32 w, i32 h)
+{
+  u32 vlen = 0, slen = 0, k;
+  size_t va = fopt_complex(t, n, a, 0x145, &vlen), sa = fopt_complex(t, n, a, 0x146, &slen);
+  u32 nv, cb, gw = 0, gh = 0, np2 = g16(t, n, a) >> 4, iv = 0;
+  i32 *xy = NULL, *vx = NULL;
+  Freeform *f = NULL;
+  u32 m = 0;
+  if (!va || vlen < 6) return NULL;
+  for (k = 0; k < np2; k++) {
+    u32 op = g16(t, n, a + 8 + k * 6) & 0x3FFF, v = g32(t, n, a + 8 + k * 6 + 2);
+    if (op == 0x142 && v > 0 && v < 0x1000000) gw = v;        /* geoRight, geoBottom (geoLeft/Top 0 as written) */
+    if (op == 0x143 && v > 0 && v < 0x1000000) gh = v;
+  }
+  nv = g16(t, n, va); cb = g16(t, n, va + 4);
+  if (cb == 0xFFF0) cb = 4;                                   /* (two 16-bit numbers a point) */
+  if ((cb != 4 && cb != 8) || nv > 4000 || 6 + (size_t)nv * cb > vlen) return NULL;
+  if (!(vx = (i32 *)malloc((size_t)nv * 2 * sizeof(i32) + 1)) || !(xy = (i32 *)malloc((size_t)(nv * 8 + 8) * 2 * sizeof(i32)))) goto out;
+  if (!gw || !gh) {
+    /* (no geoRight/geoBottom, or 0 as LibreOffice writes them: the points' own extent, else Word's 21600) */
+    long mx = 0, my = 0;
+    for (k = 0; k < nv; k++) {
+      long x = cb == 4 ? (long)(i16)g16(t, n, va + 6 + k * 4) : (long)(i32)g32(t, n, va + 6 + k * 8);
+      long y = cb == 4 ? (long)(i16)g16(t, n, va + 8 + k * 4) : (long)(i32)g32(t, n, va + 10 + k * 8);
+      if (x > mx) mx = x;
+      if (y > my) my = y;
+    }
+    if (!gw) gw = mx > 0 && mx < 0x1000000 ? (u32)mx : 21600;
+    if (!gh) gh = my > 0 && my < 0x1000000 ? (u32)my : 21600;
+  }
+  for (k = 0; k < nv; k++) {
+    long x = cb == 4 ? (long)(i16)g16(t, n, va + 6 + k * 4) : (long)(i32)g32(t, n, va + 6 + k * 8);
+    long y = cb == 4 ? (long)(i16)g16(t, n, va + 8 + k * 4) : (long)(i32)g32(t, n, va + 10 + k * 8);
+    if ((cb == 4 && (x < 0 || y < 0)) || (cb == 8 && (x < -0x7FFF0000L || y < -0x7FFF0000L))) goto out;   /* (a point from the guides' formulas: not drawn) */
+    vx[2 * k] = (i32)((long long)x * w / (i32)gw); vx[2 * k + 1] = (i32)((long long)y * h / (i32)gh);
+  }
+  if (!(f = ff_new(w > 0 ? w : 1, h > 0 ? h : 1))) goto out;
+  if (!sa || slen < 6) {                                      /* (no segments: one closed path through the points) */
+    if (!ff_add_path(f, vx, nv, 1)) { ff_unref(f); f = NULL; }
+    goto out;
+  }
+  {
+    u32 ns = g16(t, n, sa), scb = g16(t, n, sa + 4), s2;
+    if (scb == 0xFFF0) scb = 2;
+    if (scb != 2 || 6 + (size_t)ns * 2 > slen) { ff_unref(f); f = NULL; goto out; }
+    for (s2 = 0; s2 < ns; s2++) {
+      u32 seg = g16(t, n, sa + 6 + s2 * 2), kind = seg >> 13, cnt = seg & 0x1FFF, c;
+      if (!cnt && (kind == 0 || kind == 1)) cnt = 1;
+      if (kind == 2) {                                        /* moveto: a new path */
+        if (m > 1 && !ff_add_path(f, xy, m, 0)) break;
+        m = 0;
+        if (iv < nv) { xy[0] = vx[2 * iv]; xy[1] = vx[2 * iv + 1]; m = 1; iv++; }
+      } else if (kind == 0) {                                 /* lineto */
+        for (c = 0; c < cnt && iv < nv && m < nv * 8; c++, iv++) { xy[2 * m] = vx[2 * iv]; xy[2 * m + 1] = vx[2 * iv + 1]; m++; }
+      } else if (kind == 1) {                                 /* curveto: three points each, flattened into eight pieces */
+        for (c = 0; c < cnt && iv + 2 < nv && m >= 1 && m + 8 <= nv * 8; c++, iv += 3) {
+          long long x0 = xy[2 * m - 2], y0 = xy[2 * m - 1];
+          int q;
+          for (q = 1; q <= 8; q++) {
+            long long u = 8 - q, v2 = q;
+            xy[2 * m] = (i32)((u * u * u * x0 + 3 * u * u * v2 * vx[2 * iv] + 3 * u * v2 * v2 * vx[2 * iv + 2] + v2 * v2 * v2 * vx[2 * iv + 4]) / 512);
+            xy[2 * m + 1] = (i32)((u * u * u * y0 + 3 * u * u * v2 * vx[2 * iv + 1] + 3 * u * v2 * v2 * vx[2 * iv + 3] + v2 * v2 * v2 * vx[2 * iv + 5]) / 512);
+            m++;
+          }
+        }
+      } else if (kind == 3) {                                 /* close */
+        if (m > 1 && !ff_add_path(f, xy, m, 1)) break;
+        m = 0;
+      } else if (kind == 4) break;                            /* end */
+      /* (escapes, kind 5, and the rest: their points are skipped) */
+    }
+    if (m > 1) ff_add_path(f, xy, m, 0);
+    if (!f->np) { ff_unref(f); f = NULL; }
+  }
+out:
+  free(vx); free(xy);
+  return f;
+}
+/* the shape types (msospt) Quill draws as its own */
+static int spt_shape(u32 spt)
+{
+  switch (spt) {
+  case 1: case 202: case 75: return SH_RECT;
+  case 2: return SH_ROUNDRECT;
+  case 3: return SH_ELLIPSE;
+  case 4: return SH_DIAMOND;
+  case 5: return SH_TRIANGLE;
+  case 6: return SH_RTRIANGLE;
+  case 7: return SH_PARALLELOGRAM;
+  case 8: return SH_TRAPEZOID;
+  case 9: return SH_HEXAGON;
+  case 10: return SH_OCTAGON;
+  case 11: return SH_PLUS;
+  case 12: return SH_STAR;
+  case 13: return SH_RARROW;
+  case 15: return SH_HOMEPLATE;
+  case 16: return SHX_CUBE;
+  case 20: case 32: return SH_LINE;
+  case 21: return SHX_PLAQUE;
+  case 22: return SHX_CAN;
+  case 23: return SHX_DONUT;
+  case 55: return SH_CHEVRON;
+  case 56: return SH_PENTAGON;
+  case 61: return SH_CALLOUT;
+  case 66: return SH_LARROW;
+  case 67: return SH_DARROW;
+  case 68: return SH_UARROW;
+  case 69: return SHX_LRARROW;
+  case 70: return SHX_UDARROW;
+  case 74: return SH_HEART;
+  case 96: return SHX_SMILEY;
+  case 109: return SHX_FC_PROCESS;
+  case 110: return SH_DIAMOND;
+  case 116: return SHX_FC_TERMINATOR;
+  case 184: return SH_STAR4;
+  case 187: return SH_STAR;
+  default: return -1;
+  }
+}
+static void read_story(R *r, u32 cpa, u32 cpb, ParaList *l, int main, u32 cpbase);
+/* a drawn shape or text box at the FSPA at o (shape j of the drawing): its kind, fill, line, flips and text */
+static int drawn_shape(R *r, u32 o, int j)
+{
+  Image im;
+  i32 x0 = (i32)g32(r->t, r->tn, o + 4), y0 = (i32)g32(r->t, r->tn, o + 8), x1 = (i32)g32(r->t, r->tn, o + 12), y1 = (i32)g32(r->t, r->tn, o + 16);
+  u32 a = r->spopt[j], vi = g16(r->t, r->tn, a), l = g32(r->t, r->tn, a + 4), k, np = vi >> 4, fillc = 0xFFFFFF, txid = 0, fl = r->spfl[j];
+  int sh = spt_shape(r->spspt[j]), filled = 1, kk;
+  if (l > r->tn - a - 8) return -1;
+  img_defaults(&im);
+  im.kind = OBJ_SHAPE; im.shape = SH_RECT;
+  im.cx = x1 > x0 ? x1 - x0 : 1; im.cy = y1 > y0 ? y1 - y0 : 1;
+  im.lstyle = PB_SINGLE; im.lwidth = 6; im.lcolor = 0;
+  for (k = 0; k < np && 6 * (k + 1) <= l; k++) {
+    u32 op = g16(r->t, r->tn, a + 8 + k * 6) & 0x3FFF, v = g32(r->t, r->tn, a + 8 + k * 6 + 2);
+    if (op == 0x80) txid = v;
+    else if (op == 0x181 && !(v >> 24)) fillc = (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF);
+    else if (op == 0x1BF && (v & 0x100000)) filled = (v & 0x10) != 0;
+  }
+  fopt_apply(r->t, r->tn, a, &im);                            /* (its line: on unless fLine says not) */
+  for (k = 0; k < np && 6 * (k + 1) <= l; k++) {
+    u32 op = g16(r->t, r->tn, a + 8 + k * 6) & 0x3FFF, v = g32(r->t, r->tn, a + 8 + k * 6 + 2);
+    if (op == 0x1FF && (v & 0x80000) && !(v & 0x8)) im.lstyle = PB_NONE;
+    if (op == 0x1D0 && v) im.fx.head = (u8)(v == 1 ? AE_TRIANGLE : v == 2 ? AE_STEALTH : v == 3 ? AE_DIAMOND : v == 4 ? AE_OVAL : AE_ARROW);
+    if (op == 0x1D1 && v) im.fx.tail = (u8)(v == 1 ? AE_TRIANGLE : v == 2 ? AE_STEALTH : v == 3 ? AE_DIAMOND : v == 4 ? AE_OVAL : AE_ARROW);
+  }
+  if (im.fx.head || im.fx.tail) { if (!im.fx.head) im.fx.head = AE_NONE; if (!im.fx.tail) im.fx.tail = AE_NONE; im.fx.headw = im.fx.headl = im.fx.tailw = im.fx.taill = 1; }
+  im.fill = filled ? fillc : COLOR_AUTO;
+  if (r->spspt[j] == 0xFFF || sh < 0) {
+    /* custom geometry (msosptNil: its vertices and segments), or a type Quill hasn't: a freeform, else a rectangle */
+    Freeform *f = msodraw_ff(r->t, r->tn, a, im.cx, im.cy);
+    if (f) { im.shape = SH_FREEFORM; im.ff = f; }
+    else *r->lost |= LOST_PICTURES;
+  } else im.shape = (u8)sh;
+  if (sh == SH_LINE) im.fill = COLOR_AUTO;
+  im.flip = (u8)((fl & 0x40 ? 1 : 0) | (fl & 0x80 ? 2 : 0));
+  if (txid && r->txlcb) {
+    /* a text box: its story (lTxid's high word counts the text boxes from 1) */
+    int nt;
+    u32 *cps = read_cps(r, r->txfc, r->txlcb, 22, &nt), idx = (txid >> 16) - 1;
+    if (cps && idx < (u32)nt && (im.text = (Story *)calloc(1, sizeof(Story)))) {
+      u32 base = r->ccp[0] + r->ccp[1] + r->ccp[2] + r->ccp[3] + r->ccp[4] + r->ccp[5];
+      ParaList pl;
+      memset(&pl, 0, sizeof pl);
+      r->depth++;
+      read_story(r, base + cps[idx], base + cps[idx + 1], &pl, 0, base);
+      r->depth--;
+      if (pl.np > 1 && !pl.p[pl.np - 1]->len) { para_free(pl.p[pl.np - 1]); pl.np--; }
+      if (!pl.np) pl_add(&pl, para_new(&r->d->styles[0].pf, &r->d->styles[0].cf));
+      pl_to_story(&pl, im.text);
+      im.kind = OBJ_TEXTBOX;
+      if (im.shape == SH_FREEFORM) { ff_unref(im.ff); im.ff = NULL; im.shape = SH_RECT; }
+    }
+    free(cps);
+  }
+  fspa_place(r, o, &im);
+  if ((kk = doc_take_object(r->d, &im)) < 0) img_release(&im);
+  return kk;
+}
+static int float_pic(R *r, u32 cp)
+{
+  int i, j;
+  u32 o, spid, pib = 0, fl, opt = 0;
+  size_t b, bl;
+  u8 *f = NULL;
+  u32 len = 0;
+  i32 x0, y0, x1, y1;
+  int k;
+  for (i = 0; i < r->nspa && r->spacp[i] != cp; i++) { }
+  if (i >= r->nspa) return -1;
+  o = r->spafc + (u32)i * 26;
+  spid = g32(r->t, r->tn, o);
+  for (j = 0; j < r->nsp; j++) if (r->spid[j] == spid) { pib = r->sppib[j]; opt = r->spopt[j]; break; }
+  if (j < r->nsp && !pib) return drawn_shape(r, o, j);       /* (parity 2026-12-30) a drawn shape or text box */
+  if (!pib || pib > (u32)r->nbse) return -1;
+  b = r->bse[pib - 1];
+  bl = g32(r->t, r->tn, b + 4);
+  if (bl >= 36 && b + 8 + bl <= r->tn) {
+    size_t blip = b + 8 + 36 + r->t[b + 8 + 33];
+    u32 fo = g32(r->t, r->tn, b + 8 + 28);
+    if (blip + 8 <= b + 8 + bl) f = blip_file(r->t, b + 8 + bl, blip, &len);      /* the blip in the FBSE */
+    else if (fo < r->wn) f = blip_file(r->w, r->wn, fo, &len);                  /* else in the WordDocument stream */
+  }
+  if (!f) return -1;
+  x0 = (i32)g32(r->t, r->tn, o + 4); y0 = (i32)g32(r->t, r->tn, o + 8);
+  x1 = (i32)g32(r->t, r->tn, o + 12); y1 = (i32)g32(r->t, r->tn, o + 16);
+  fl = g16(r->t, r->tn, o + 20);
+  {
+    i32 cx = x1 > x0 ? x1 - x0 : 0, cy = y1 > y0 ? y1 - y0 : 0;
+    if (mf_kind(f, len)) f = mf_convert(f, &len, cx > 0 ? NULL : &cx, cy > 0 ? NULL : &cy);
+    if ((k = doc_add_image(r->d, f, len, cx, cy)) < 0) return -1;
+  }
+  {
+    Image *im = &r->d->images[k];
+    u32 bx = (fl >> 1) & 3, by = (fl >> 3) & 3, wr = (fl >> 5) & 15;
+    im->hrel = (u8)(bx == 1 ? POS_PAGE : bx == 0 ? POS_MARGIN : POS_COLUMN);
+    im->vrel = (u8)(by == 1 ? POS_PAGE : by == 0 ? POS_MARGIN : POS_PARA);
+    im->x = x0; im->y = y0;
+    im->wrap = (u8)(wr == 1 ? WRAP_TOPBOTTOM : wr == 3 ? ((fl & 0x4000) ? WRAP_BEHIND : WRAP_FRONT) : wr == 4 || wr == 5 ? WRAP_TIGHT : WRAP_SQUARE);
+    if (wr == 5) im->wrapthrough = 1;
+    if (opt) fopt_apply(r->t, r->tn, opt, im);        /* (parity 2026-12-30) cropping and line */
+  }
+  return k;
+}
 static void read_story(R *r, u32 cpa, u32 cpb, ParaList *l, int main, u32 cpbase);
 /* a footnote's or endnote's story at the reference cp: its number in the Doc, -1 if none */
 static int note_at(R *r, u32 cp, int *endnote)
@@ -1350,7 +1991,20 @@ static void read_story(R *r, u32 cpa, u32 cpb, ParaList *l, int main, u32 cpbase
         } else *r->lost |= LOST_NOTES;
       }
       continue;
-    case 0x01: case 0x08: *r->lost |= LOST_PICTURES; continue;
+    case 0x01:
+      {
+        int pk = pic_char(r, fc, piece);
+        if (pk >= 0) { sb_put(b, 0xF0000UL + (u32)pk, fc, piece, link); continue; }
+      }
+      *r->lost |= LOST_PICTURES;
+      continue;
+    case 0x08:
+      if (main && r->depth == 0) {
+        int pk = float_pic(r, cp);
+        if (pk >= 0) { sb_put(b, 0xF0000UL + (u32)pk, fc, piece, link); continue; }
+      }
+      *r->lost |= LOST_PICTURES;
+      continue;
     case 0x05:
       /* (WP28e) a comment's reference: a comment without a range has its marks here */
       if (main) {
@@ -1387,9 +2041,12 @@ static void read_story(R *r, u32 cpa, u32 cpb, ParaList *l, int main, u32 cpbase
 static void r_free(R *r)
 {
   free(r->pcp); free(r->pfc); free(r->pprm); free(r->prc);
-  free(r->chp); free(r->pap); free(r->st); free(r->lst); free(r->lfo); free(r->lfolist);
+  free(r->chp); free(r->pap); free(r->st); free(r->lst); free(r->lfo); free(r->lfolist); free(r->lfost); free(r->lfoov);
   free(r->sed); free(r->sepx); free(r->fref); free(r->ftxt); free(r->eref); free(r->etxt); free(r->hdd);
   free(r->bks); free(r->bke); free(r->bkn); free(r->aref); free(r->as); free(r->ae); free(r->acom);
+  while (r->ncvt) free(r->cvt[--r->ncvt]);
+  free(r->cvt);
+  free(r->spacp); free(r->spid); free(r->sppib); free(r->spopt); free(r->spspt); free(r->spfl); free(r->bse);
 }
 /* (WP28e) an STTB's strings (UTF-16 with fExtend, else 8-bit), each into out (UTF-8) in turn by fn;
    the number of strings, 0 if damaged */
@@ -1447,7 +2104,8 @@ static void read_bookmarks(R *r, u32 fcn, u32 lcbn, u32 fcf, u32 lcbf, u32 fcl, 
 /* comments: the references (PlcfandRef with ATRDPre10: initials, author number, range tag), their text
    in the comments' subdocument (PlcfandTxt), authors (GrpXstAtnOwners), ranges (SttbfAtnBkmk's tags,
    PlcfAtnBkf/PlcfAtnBkl). Each becomes a Doc comment with its text */
-static void read_comments(R *r, u32 fcref, u32 lcbref, u32 fctxt, u32 lcbtxt, u32 fcown, u32 lcbown, u32 fcab, u32 lcbab, u32 fcbf, u32 lcbbf, u32 fcbl, u32 lcbbl)
+static void read_comments(R *r, u32 fcref, u32 lcbref, u32 fctxt, u32 lcbtxt, u32 fcown, u32 lcbown, u32 fcab, u32 lcbab, u32 fcbf, u32 lcbbf, u32 fcbl, u32 lcbbl,
+                          u32 fcex, u32 lcbex)
 {
   int n, nt, nf = 0, nl = 0, i, j;
   u32 *txt, *bf, *bl, *tags = NULL;
@@ -1491,7 +2149,18 @@ static void read_comments(R *r, u32 fcref, u32 lcbref, u32 fctxt, u32 lcbtxt, u3
       if (ibkl < (u32)nl && bl[ibkl] > bf[j] && bl[ibkl] <= r->aref[i] + 1) { r->as[i] = bf[j]; r->ae[i] = bl[ibkl]; }
       break;
     }
-    dc = doc_add_comment(r->d, ibst < (u32)nown ? owners[ibst] : "", ini, "");
+    {
+      /* (parity 2026-12-30) its date: Word 2002's ATRDPost10 records (fcAtrdExtra), 18 bytes each in the
+         references' order, a DTTM first (minutes 6 bits, hours 5, day 5, month 4, years since 1900 9) */
+      char date[24] = "";
+      if (lcbex >= (u32)(i + 1) * 18 && fcex < r->tn && lcbex <= r->tn - fcex) {
+        u32 dt = g32(r->t, r->tn, fcex + (u32)i * 18);
+        unsigned mi = dt & 63, hr = (dt >> 6) & 31, dom = (dt >> 11) & 31, mon = (dt >> 16) & 15, yr = 1900 + ((dt >> 20) & 511);
+        if (dt && mon >= 1 && mon <= 12 && dom >= 1 && hr < 24 && mi < 60)
+          snprintf(date, sizeof date, "%04u-%02u-%02uT%02u:%02u:00Z", yr, mon, dom, hr, mi);
+      }
+      dc = doc_add_comment(r->d, ibst < (u32)nown ? owners[ibst] : "", ini, date);
+    }
     r->acom[i] = dc;
     if (dc < 0) continue;
     memset(&l, 0, sizeof l);
@@ -1508,11 +2177,12 @@ static void read_comments(R *r, u32 fcref, u32 lcbref, u32 fctxt, u32 lcbtxt, u3
 static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size_t errcap)
 {
   Cfb c;
-  u8 *wd = NULL, *tb = NULL;
-  size_t wn = 0, tn = 0;
+  u8 *wd = NULL, *tb = NULL, *dat = NULL;
+  size_t wn = 0, tn = 0, dn = 0;
   R rr, *r = &rr;
   Doc *d;
   u32 flags, nfib, csw, cslw, rglw, cbrg, blob, i;
+  int w6;
   unsigned dummy = 0;
   ParaList body;
 #define FC(i) (i < cbrg ? g32(wd, wn, blob + (u32)(i) * 8) : 0)
@@ -1525,12 +2195,14 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
     snprintf(err, errcap, "This is not a Word document.");
     return NULL;
   }
-  if (wn < 0x200 || g16(wd, wn, 0) != 0xA5EC) { free(wd); cfb_close(&c); snprintf(err, errcap, "This is not a Word 97-2003 document."); return NULL; }
+  if (wn < 0x200 || (g16(wd, wn, 0) != 0xA5EC && g16(wd, wn, 0) != 0xA5DC)) { free(wd); cfb_close(&c); snprintf(err, errcap, "This is not a Word 97-2003 document."); return NULL; }
   nfib = g16(wd, wn, 2);
   flags = g16(wd, wn, 0x0A);
-  if (nfib < 0xC1 && nfib != 0) {
+  /* (parity 2026-12-30) Word 6.0 and Word 95 (nFib 101-105): everything in the WordDocument stream */
+  w6 = g16(wd, wn, 0) == 0xA5DC || (nfib >= 0x65 && nfib < 0xC1);
+  if (!w6 && nfib < 0xC1 && nfib != 0) {
     free(wd); cfb_close(&c);
-    snprintf(err, errcap, "This is a Word 6 or Word 95 document, which Quill can't read. Save it as .docx in Word or LibreOffice first.");
+    snprintf(err, errcap, "This is a Word 2 or older document, which Quill can't read. Save it as .docx in Word or LibreOffice first.");
     return NULL;
   }
   if (flags & 0x0100) {
@@ -1538,20 +2210,29 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
     snprintf(err, errcap, "This Word 97-2003 document is encrypted with a password, which Quill can't open in .doc files. Save it as .docx in Word or LibreOffice first.");
     return NULL;
   }
-  tb = cfb_read_path(&c, flags & 0x0200 ? "1Table" : "0Table", &tn);
+  if (w6) { tb = wd; tn = wn; }
+  else tb = cfb_read_path(&c, flags & 0x0200 ? "1Table" : "0Table", &tn);
+  dat = cfb_read_path(&c, "Data", &dn);
   cfb_close(&c);
-  if (!tb) { free(wd); snprintf(err, errcap, "This Word document is damaged: its table stream is missing."); return NULL; }
+  if (!tb) { free(wd); free(dat); snprintf(err, errcap, "This Word document is damaged: its table stream is missing."); return NULL; }
   memset(r, 0, sizeof *r);
-  if (!(d = doc_new())) { free(wd); free(tb); snprintf(err, errcap, "Not enough memory to open the file."); return NULL; }
+  if (!(d = doc_new())) { free(wd); free(dat); if (tb != wd) free(tb); snprintf(err, errcap, "Not enough memory to open the file."); return NULL; }
   r->d = d; r->lost = lost;
-  r->w = wd; r->wn = wn; r->t = tb; r->tn = tn;
+  r->w = wd; r->wn = wn; r->t = tb; r->tn = tn; r->w6 = w6; r->dat = dat; r->dn = dn;
   /* the FIB: its counts of characters, then where the structures are */
-  csw = g16(wd, wn, 32);
-  cslw = g16(wd, wn, 34 + csw * 2);
-  rglw = 36 + csw * 2;
-  for (i = 0; i < 8; i++) r->ccp[i] = g32(wd, wn, rglw + (3 + i) * 4);
-  cbrg = g16(wd, wn, rglw + cslw * 4);
-  blob = rglw + cslw * 4 + 2;
+  if (w6) {
+    /* (Word 6: a fixed FIB; ccpText... at 0x34, the fc/lcb pairs from 0x58 in Word 97's order, up to
+       the end notes (47)) */
+    for (i = 0; i < 8; i++) r->ccp[i] = g32(wd, wn, 0x34 + i * 4);
+    blob = 0x58; cbrg = 48;
+  } else {
+    csw = g16(wd, wn, 32);
+    cslw = g16(wd, wn, 34 + csw * 2);
+    rglw = 36 + csw * 2;
+    for (i = 0; i < 8; i++) r->ccp[i] = g32(wd, wn, rglw + (3 + i) * 4);
+    cbrg = g16(wd, wn, rglw + cslw * 4);
+    blob = rglw + cslw * 4 + 2;
+  }
   /* Word's defaults under everything: Times New Roman 10 pt, no spacing, single lines */
   d->defcf.size = 20;
   memset(&d->defpf, 0, sizeof d->defpf);
@@ -1560,11 +2241,18 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
   if (!r->nftc) d->defcf.font = (u8)doc_font(d, "Times New Roman");
   else d->defcf.font = (u8)r->ftc[0];
   read_styles(r, FC(1), LCB(1));
-  read_lists(r, FC(73), LCB(73), FC(74), LCB(74));
+  if (!w6) read_lists(r, FC(73), LCB(73), FC(74), LCB(74));     /* (Word 6's numbering is ANLDs: LOST_LISTS? left as text) */
   read_fkps(r, FC(12), LCB(12), 0);
   read_fkps(r, FC(13), LCB(13), 1);
-  if (!read_clx(r, FC(33), LCB(33))) {
-    r_free(r); free(wd); free(tb); doc_free(d);
+  if (w6 && !(flags & 0x0004) && !read_clx(r, FC(33), LCB(33))) {
+    /* (a Word 6 file saved whole: its text one 8-bit run from fcMin) */
+    u32 all = 0, fcmin = g32(wd, wn, 0x18);
+    for (i = 0; i < 8; i++) all += r->ccp[i];
+    r->pcp = (u32 *)rmalloc(r, 2 * sizeof(u32)); r->pfc = (u32 *)rmalloc(r, sizeof(u32)); r->pprm = (u16 *)rmalloc(r, sizeof(u16));
+    if (!r->oom && fcmin < wn && all && all <= wn - fcmin) { r->pcp[0] = 0; r->pcp[1] = all; r->pfc[0] = (fcmin * 2) | 0x40000000UL; r->pprm[0] = 0; r->npc = 1; }
+  }
+  if (!r->npc && !read_clx(r, FC(33), LCB(33))) {
+    r_free(r); free(wd); free(dat); if (tb != wd) free(tb); doc_free(d);
     snprintf(err, errcap, "This Word document is damaged: its text can't be found.");
     return NULL;
   }
@@ -1585,7 +2273,8 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
   }
   /* (WP28e) bookmarks and comments, before the text that has them */
   read_bookmarks(r, FC(21), LCB(21), FC(22), LCB(22), FC(23), LCB(23));
-  read_comments(r, FC(4), LCB(4), FC(5), LCB(5), FC(36), LCB(36), FC(37), LCB(37), FC(42), LCB(42), FC(43), LCB(43));
+  if (!w6) { r->txfc = FC(56); r->txlcb = LCB(56); read_shapes(r, FC(40), LCB(40), FC(50), LCB(50)); }      /* (parity 2026-12-30) floating pictures */
+  if (!w6) read_comments(r, FC(4), LCB(4), FC(5), LCB(5), FC(36), LCB(36), FC(37), LCB(37), FC(42), LCB(42), FC(43), LCB(43), FC(97), LCB(97));
   memset(&body, 0, sizeof body);
   read_story(r, 0, r->ccp[0], &body, 1, 0);
   /* the last section's settings are the document's */
@@ -1639,11 +2328,11 @@ static Doc *load_doc(const u8 *data, size_t len, unsigned *lost, char *err, size
   }
   finish_styles(r);
   if (r->oom || !pl_to_body(d, &body)) {
-    pl_free(&body); r_free(r); free(wd); free(tb); doc_free(d);
+    pl_free(&body); r_free(r); free(wd); free(dat); if (tb != wd) free(tb); doc_free(d);
     snprintf(err, errcap, "Not enough memory to open the file.");
     return NULL;
   }
-  r_free(r); free(wd); free(tb);
+  r_free(r); free(wd); free(dat); if (tb != wd) free(tb);
   doc_clear_undo(d);
   d->dirty = 0;
   return d;
