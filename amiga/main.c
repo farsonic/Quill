@@ -51,13 +51,16 @@
 #include "../core/template.h"
 #include "../core/normal.h"
 #include "../core/spell.h"
+#include "../core/rexx.h"
+#include <rexx/storage.h>
 #include "wp_proof.h"   /* (WP8, WP31) */
 #include "wp_custom.h"  /* ribbon_list_value, ribbon_item_of: ribbon lists chosen from the menus */
 #include "../core/hyph.h"
 #include "../core/table.h"
 #include "../core/tstyle.h"
 
-const char verstag[] = "$VER: Quill 0.15 (29.10.2026) a word processor for the Amiga (MUI)";
+#include "version.h"                  /* QUILL_NAME, QUILL_DATE: the one place the version is set */
+const char verstag[] = "$VER: " QUILL_NAME " (" QUILL_DATE ") a word processor for the Amiga (MUI)";
 
 struct IntuitionBase *IntuitionBase;
 struct GfxBase *GfxBase;
@@ -77,6 +80,7 @@ extern struct WBStartup *_WBenchMsg;
 #include "wp_charpara.h"                /* (WP9, WP10) */
 #include "wp_find.h"                  /* WP12: its ids, for Find's, Select's and Go To's entries */
 #include "wp_windows.h"               /* WP25: New Window, the window list */
+#include "rexxnames.h"                /* the menus' and ribbon's commands by name, for ARexx (tools/mkrexx.py) */
 #include "../core/protect.h"          /* (WP7) Restrict Editing: tracking can't be turned off */
 void wp12_note(ULONG id, LONG v);       /* WP12 (wp_find.c): each command as it starts, for Repeat */
 void wp_prefs_keep(const char *line);   /* WP26 (wp_options.c): Quill.prefs lines main.c doesn't read, kept */
@@ -513,8 +517,17 @@ static void show_doc(Doc *d)
 /* a requester over the window: gadgets "Save|Don't Save|Cancel" style, fmt with one %s. As
    MUI_Request does, it returns 1 for the first button, 2, 3... and 0 for the last (rightmost) one */
 static int test_running;                 /* (CMDS=) commands run one after another: requesters logged, not shown */
+static int rexx_quiet = 1, rexx_running;    /* (the ARexx port, below) */
+static char rexx_req[200];
 static int ask(const char *gadgets, const char *fmt, const char *arg)
 {
+  if (rexx_running && rexx_quiet) {
+    /* (ARexx: the text kept for LASTERROR, the last button chosen) */
+    snprintf(rexx_req, sizeof rexx_req, tr(fmt), arg ? arg : "");
+    { char *n; for (n = rexx_req; *n; n++) if (*n == '\n') *n = ' '; }
+    if (qlog) { fprintf(qlog, "rexx requester: %s\n", rexx_req); fflush(qlog); }
+    return 0;
+  }
   if (test_running) {
     /* the requester's text in the log; the last button (Cancel, No, OK...) chosen */
     if (qlog) { const char *g = tr(gadgets), *f = tr(fmt); fprintf(qlog, "requester [%s]: ", g); fprintf(qlog, f, arg ? arg : ""); fprintf(qlog, "\n"); fflush(qlog); }   /* (tr first: the untranslated-string log mustn't land inside the line) */
@@ -531,7 +544,7 @@ static int file_request_pat(int save, const char *titletext, char *path, size_t 
   struct FileRequester *fr;
   char dir[400], file[108], pat[160];
   int ok = 0;
-  if (test_running) { if (qlog) { fprintf(qlog, "file requester: %s (cancelled)\n", tr(titletext)); fflush(qlog); } return 0; }
+  if (test_running || (rexx_running && rexx_quiet)) { if (qlog) { fprintf(qlog, "file requester: %s (cancelled)\n", tr(titletext)); fflush(qlog); } return 0; }
   if (docs) { doc_format_pattern(save, pat, sizeof pat); pattern = pat; }
   strncpy(dir, path, sizeof dir - 1); dir[sizeof dir - 1] = 0;
   *PathPart((STRPTR)dir) = 0;
@@ -3494,7 +3507,7 @@ static void command(ULONG id)
   case ID_SAVEAS: save_as(0); break;
   case ID_SAVETXT: save_as(1); break;
   case ID_ABOUT:
-    ask("OK", "\33cQuill 0.15\n\n%s", tr("A word processor for the Amiga.\nReads and writes Word documents (.docx).\n\n"
+    ask("OK", "\33c" QUILL_NAME "\n\n%s", tr("A word processor for the Amiga.\nReads and writes Word documents (.docx).\n\n"
               "Text is measured with the Liberation and Carlito/Caladea fonts\n(SIL Open Font License), so documents break\n"
               "their lines as they do in Word."));
     break;
@@ -3535,16 +3548,6 @@ static void remove_fonts(void)
 }
 
 /* ------------------------------------------------------------------ */
-/* the ARexx port (QUILL.1): commands as the menus have them, a few to read the document */
-enum {
-  RX_NEW = 1, RX_OPEN, RX_SAVE, RX_SAVEAS, RX_EXPORTPDF, RX_PRINT, RX_TEXT, RX_NEWPARAGRAPH, RX_LINEBREAK, RX_PAGEBREAK,
-  RX_BOLD, RX_ITALIC, RX_UNDERLINE, RX_FONT, RX_SIZE, RX_STYLE, RX_ALIGN, RX_COLOR, RX_SELECTALL, RX_CUT, RX_COPY, RX_PASTE,
-  RX_UNDO, RX_REDO, RX_DELETE, RX_GOTOTOP, RX_GOTOEND, RX_FIND, RX_GETTEXT, RX_GETWORDS, RX_GETPAGES, RX_GETFILENAME,
-  RX_INSERTTABLE, RX_ACTIVATE
-};
-static char rexxbuf[1024];
-/* an ARexx command's RESULT string (copied to rexxbuf, which outlives the call) */
-static void rexx_result(const char *s) { strncpy(rexxbuf, s, sizeof rexxbuf - 1); rexxbuf[sizeof rexxbuf - 1] = 0; set(app, MUIA_Application_RexxString, (ULONG)rexxbuf); }
 /* MUI's strings (gadgets, ARexx) are Latin-1 and the document is UTF-8: s converted into u, cut
    short to fit cap */
 static void latin1_utf8(const char *s, char *u, size_t cap)
@@ -3553,116 +3556,8 @@ static void latin1_utf8(const char *s, char *u, size_t cap)
   for (; *s && o + 4 < cap; s++) o += (size_t)utf8_put(u + o, (u8)*s);
   u[o] = 0;
 }
-/* called through rexx_entry (hook.s), which aligns the stack */
-ULONG rexx_dispatch(struct Hook *h, Object *o, LONG *arg)
-{
-  static char u[2048];
-  ULONG id = (ULONG)h->h_Data;
-  Pos *c = NULL, *an = NULL;
-  if (qlog) { fprintf(qlog, "rexx command %lu\n", (unsigned long)id); fflush(qlog); }
-  rexxbuf[0] = 0;                       /* no result unless the command gives one (Zune keeps the last) */
-  set(app, MUIA_Application_RexxString, (ULONG)rexxbuf);
-  switch (id) {
-  case RX_NEW: { Doc *d = blank_doc(); if (!d) return 20; docpath[0] = 0; show_doc(d); return 0; }
-  case RX_OPEN: { char path[512]; strncpy(path, (const char *)arg[0], sizeof path - 1); path[sizeof path - 1] = 0; open_path(path); return strcmp(docpath, path) ? 10 : 0; }
-  case RX_SAVE: return docpath[0] && save_to(docpath) ? 0 : 10;
-  case RX_SAVEAS: if (!save_to((const char *)arg[0])) return 10; strncpy(docpath, (const char *)arg[0], sizeof docpath - 1); set_title(); return 0;
-  case RX_EXPORTPDF: export_pdf((const char *)arg[0]); return 0;
-  case RX_PRINT: return print_doc(1) ? 10 : 0;
-  case RX_TEXT: latin1_utf8((const char *)arg[0], u, sizeof u); DoMethod(view, MUIM_Quill_Command, CMD_TEXT, (ULONG)u); return 0;
-  case RX_NEWPARAGRAPH: DoMethod(view, MUIM_Quill_Command, CMD_TEXT, (ULONG)"\n"); return 0;
-  case RX_LINEBREAK: command(ID_LINEBREAK); return 0;
-  case RX_PAGEBREAK: command(ID_PAGEBREAK); return 0;
-  case RX_BOLD: command(ID_BOLD); return 0;
-  case RX_ITALIC: command(ID_ITALIC); return 0;
-  case RX_UNDERLINE: command(ID_UNDERLINE); return 0;
-  case RX_FONT: latin1_utf8((const char *)arg[0], u, sizeof u); DoMethod(view, MUIM_Quill_Command, CMD_FONT, (ULONG)u); return 0;
-  case RX_SIZE: { LONG pt = *(LONG *)arg[0]; if (pt < 1 || pt > 1600) return 10; DoMethod(view, MUIM_Quill_Command, CMD_SIZE, (ULONG)(pt * 2)); return 0; }
-  case RX_STYLE: {
-    int k;
-    latin1_utf8((const char *)arg[0], u, sizeof u);
-    if ((k = doc_style_by_name(doc, u)) < 0 && (k = doc_style(doc, u)) < 0) return 10;
-    DoMethod(view, MUIM_Quill_Command, CMD_STYLE, (ULONG)k);
-    return 0; }
-  case RX_ALIGN: {
-    const char *m = (const char *)arg[0];
-    int al = str_ieq(m, "LEFT") ? AL_LEFT : (str_ieq(m, "CENTER") || str_ieq(m, "CENTRE")) ? AL_CENTER : str_ieq(m, "RIGHT") ? AL_RIGHT : str_ieq(m, "JUSTIFY") ? AL_JUSTIFY : -1;
-    if (al < 0) return 10;
-    DoMethod(view, MUIM_Quill_Command, CMD_ALIGN, (ULONG)al);
-    return 0; }
-  case RX_COLOR: {
-    const char *m = (const char *)arg[0];
-    ULONG v = 0;
-    if (*m == '#') m++;
-    if (str_ieq(m, "AUTO")) v = COLOR_AUTO;
-    else for (; *m; m++) v = (v << 4) | (ULONG)(*m >= 'a' ? *m - 'a' + 10 : *m >= 'A' ? *m - 'A' + 10 : *m - '0');
-    DoMethod(view, MUIM_Quill_Command, CMD_COLOR, v);
-    return 0; }
-  case RX_SELECTALL: command(ID_SELALL); return 0;
-  case RX_CUT: command(ID_CUT); return 0;
-  case RX_COPY: command(ID_COPY); return 0;
-  case RX_PASTE: command(ID_PASTE); return 0;
-  case RX_UNDO: command(ID_UNDO); return 0;
-  case RX_REDO: command(ID_REDO); return 0;
-  case RX_DELETE: DoMethod(view, MUIM_Quill_Command, CMD_DELETE, 0); return 0;
-  case RX_GOTOTOP: DoMethod(view, MUIM_Quill_Command, CMD_GOTO, 0); return 0;
-  case RX_GOTOEND: DoMethod(view, MUIM_Quill_Command, CMD_END, 0); return 0;
-  case RX_FIND: latin1_utf8((const char *)arg[0], u, sizeof u); return DoMethod(view, MUIM_Quill_Command, CMD_FIND, (ULONG)u), 0;
-  case RX_GETTEXT: {
-    /* the selection, or the caret's paragraph */
-    char *t;
-    u32 n;
-    get(view, MUIA_Quill_Caret, &c); get(view, MUIA_Quill_Anchor, &an);
-    if (!c || !an) return 10;
-    if (!pos_cmp(*c, *an)) { Pos a = *c, b = *c; a.off = 0; b.off = doc->p[b.para]->len; t = doc_text(doc, a, b, &n); }
-    else t = doc_text(doc, *c, *an, &n);
-    if (!t) return 20;
-    utf8_to_latin1(t, n, rexxbuf, sizeof rexxbuf);
-    free(t);
-    set(app, MUIA_Application_RexxString, (ULONG)rexxbuf);
-    return 0; }
-  case RX_GETWORDS: sprintf(u, "%lu", (unsigned long)doc_count_words(doc)); rexx_result(u); return 0;
-  case RX_GETPAGES: { Layout *L = NULL; get(view, MUIA_Quill_Layout, &L); sprintf(u, "%lu", L ? (unsigned long)L->npages : 0UL); rexx_result(u); return 0; }
-  case RX_GETFILENAME: rexx_result(docpath); return 0;
-  case RX_INSERTTABLE: {
-    LONG r = *(LONG *)arg[0], k = *(LONG *)arg[1];
-    if (r < 1 || k < 1 || k > MAX_COLS || r > 1000) return 10;
-    DoMethod(view, MUIM_Quill_Command, CMD_TABLE, (ULONG)((r << 8) | k));
-    return 0; }
-  case RX_ACTIVATE: set(win, MUIA_Window_Open, TRUE); set(win, MUIA_Window_Activate, TRUE); return 0;
-  }
-  if (!o) return 20;
-  return 20;
-}
-#define NRX 34
-extern ULONG rexx_entry(void);
-static struct Hook rxhooks[NRX];
-static struct MUI_Command rxcmds[NRX + 1];
-/* the command table for MUIA_Application_Commands, so it must run before the application is made.
-   MUI parses each command's arguments with its ReadArgs template and calls its hook, which carries
-   the RX_ number in h_Data */
-static void rexx_setup(void)
-{
-  static const struct { const char *name, *tmpl; int params; } t[NRX] = {
-    { "NEW", NULL, 0 }, { "OPEN", "FILE/A", 1 }, { "SAVE", NULL, 0 }, { "SAVEAS", "FILE/A", 1 }, { "EXPORTPDF", "FILE/A", 1 },
-    { "PRINT", NULL, 0 }, { "TEXT", "TEXT/A/F", 1 }, { "NEWPARAGRAPH", NULL, 0 }, { "LINEBREAK", NULL, 0 }, { "PAGEBREAK", NULL, 0 },
-    { "BOLD", NULL, 0 }, { "ITALIC", NULL, 0 }, { "UNDERLINE", NULL, 0 }, { "FONT", "NAME/A/F", 1 }, { "SIZE", "POINTS/A/N", 1 },
-    { "STYLE", "NAME/A/F", 1 }, { "ALIGN", "MODE/A", 1 }, { "COLOR", "RGB/A", 1 }, { "SELECTALL", NULL, 0 }, { "CUT", NULL, 0 },
-    { "COPY", NULL, 0 }, { "PASTE", NULL, 0 }, { "UNDO", NULL, 0 }, { "REDO", NULL, 0 }, { "DELETE", NULL, 0 },
-    { "GOTOTOP", NULL, 0 }, { "GOTOEND", NULL, 0 }, { "FIND", "TEXT/A/F", 1 }, { "GETTEXT", NULL, 0 }, { "GETWORDS", NULL, 0 },
-    { "GETPAGES", NULL, 0 }, { "GETFILENAME", NULL, 0 }, { "INSERTTABLE", "ROWS/A/N,COLUMNS/A/N", 2 }, { "ACTIVATE", NULL, 0 },
-  };
-  int i;
-  memset(rxhooks, 0, sizeof rxhooks); memset(rxcmds, 0, sizeof rxcmds);
-  for (i = 0; i < NRX; i++) {
-    rxhooks[i].h_Entry = (HOOKFUNC)rexx_entry;
-    rxhooks[i].h_Data = (APTR)(ULONG)(i + 1);
-    rxcmds[i].mc_Name = (char *)t[i].name;
-    rxcmds[i].mc_Template = (char *)t[i].tmpl;
-    rxcmds[i].mc_Parameters = t[i].params;
-    rxcmds[i].mc_Hook = &rxhooks[i];
-  }
-}
+static struct RexxMsg *rexx_msg;          /* the message being answered (its variables: VAR, STEM) */
+static char *rexxbuf;                    /* RESULT, kept until the next command (MUI copies it) */
 
 /* ------------------------------------------------------------------ */
 /* the window, as WordCraft's: the ribbon, the navigation pane beside the rulers and the page, the
@@ -5436,6 +5331,165 @@ Doc *wp_swap_doc(Doc *d, int changed)
 const char *wp_username(void) { return username; }
 Object *wp_window_obj(int i) { return i < 0 || i >= MAXWIN || !wins[i].used ? NULL : i == curwin ? win : wins[i].win; }   /* (WP13) */
 void wp_backstage_hide(void) { if (back_shown) backstage_show(0, 0); }       /* (WP23: the File page put away) */
+/* the ARexx port (QUILL.1, QUILL.2 ... for more copies). MUI keeps its own commands (QUIT, HIDE, SHOW,
+   INFO, HELP...); every other line comes to rexx_dispatch through MUIA_Application_RexxHook and is
+   done by core/rexx.c (docs/arexx.md), which reaches the window through the RxHost below. While a
+   command runs, requesters aren't shown (a script can't answer them): their text becomes LASTERROR
+   and their last button is taken, unless the script said REQUESTERS ON */
+static int route(ULONG *idp);
+static int win_count(void), win_close(void), doc_untouched(void);
+static void win_switch(int i);
+static Doc *rh_doc(void *u) { return doc; }
+static void rh_get_sel(void *u, Pos *c, Pos *a)
+{
+  Pos *pc = NULL, *pa = NULL;
+  get(view, MUIA_Quill_Caret, &pc); get(view, MUIA_Quill_Anchor, &pa);
+  c->para = c->off = 0;
+  if (pc) *c = *pc;
+  *a = pa ? *pa : *c;
+}
+static void rh_set_sel(void *u, Pos c, Pos a)
+{
+  static Pos ab[2];
+  ab[0] = pos_clamp(doc, a); ab[1] = pos_clamp(doc, c);
+  DoMethod(view, MUIM_Quill_Command, CMD_SELECT, (ULONG)ab);
+}
+static int rh_edit(void *u, unsigned cmd, long arg) { return (int)DoMethod(view, MUIM_Quill_Command, cmd, (ULONG)arg) & ED_BEEP ? ED_BEEP : ED_EDITED; }
+static void rh_changed(void *u) { DoMethod(view, MUIM_Quill_Relayout); set(view, MUIA_Quill_Changed, TRUE); }
+static const char *rh_path(void *u) { return docpath; }
+static int rh_modified(void *u) { ULONG c = 0; get(view, MUIA_Quill_Changed, &c); return c != 0; }
+static int rh_tracking(void *u) { return (uibits & RBIT(RB_TRACK)) != 0; }
+static int rh_newdoc(void *u) { int n = win_count(); ULONG id = ID_NEW; route(&id); return win_count() > n || doc_untouched(); }
+static int rh_open(void *u, const char *path, char *err, size_t cap)
+{
+  char l1[512];
+  BPTR l;
+  utf8_to_latin1(path, strlen(path), l1, sizeof l1);
+  if (!(l = Lock((STRPTR)l1, ACCESS_READ))) { snprintf(err, cap, "%s can't be found", path); return 0; }
+  UnLock(l);
+  rexx_req[0] = 0;
+  open_path(l1);
+  if (rexx_req[0]) { snprintf(err, cap, "%s", rexx_req); return 0; }
+  return 1;
+}
+static int rh_save(void *u, const char *path, int keep)
+{
+  char l1[512];
+  utf8_to_latin1(path, strlen(path), l1, sizeof l1);
+  if (keep) {
+    if (!save_to(l1)) return 0;
+    if (l1 != docpath) { strncpy(docpath, l1, sizeof docpath - 1); docpath[sizeof docpath - 1] = 0; }
+    set_title();
+    return 1;
+  }
+  {
+    /* a copy in another format: the document keeps its name and stays changed if it was */
+    ULONG ch = 0;
+    int ok;
+    Layout *L = NULL;
+    get(view, MUIA_Quill_Changed, &ch);
+    get(view, MUIA_Quill_Layout, &L);
+    docx_pageref = pageref_page; docx_pageref_ctx = L;
+    ok = doc_save_file(doc, l1);
+    if (ch) { doc->dirty = 1; set(view, MUIA_Quill_Changed, TRUE); }
+    return ok;
+  }
+}
+static int rh_close(void *u, int force)
+{
+  if (win_count() <= 1) return 0;                     /* (the last window: QUIT) */
+  if (force) { set(view, MUIA_Quill_Changed, FALSE); if (doc) doc->dirty = 0; }
+  return win_close();
+}
+static int rh_activate(void *u) { set(win, MUIA_Window_Open, TRUE); set(win, MUIA_Window_Activate, TRUE); return 1; }
+static int rh_print(void *u) { return print_doc(1) == NULL; }
+static int rh_slot(int n) { int i, k = 0; for (i = 0; i < MAXWIN; i++) if (wins[i].used && ++k == n) return i; return -1; }
+static int rh_nwindows(void *u) { return win_count(); }
+static int rh_curwindow(void *u) { int i, k = 0; for (i = 0; i < MAXWIN; i++) if (wins[i].used) { k++; if (i == curwin) return k; } return 0; }
+static const char *rh_window_path(void *u, int n)
+{
+  static char p[600];
+  int i = rh_slot(n);
+  if (i < 0) return NULL;
+  latin1_utf8(i == curwin ? docpath : wins[i].docpath, p, sizeof p);
+  return p;
+}
+static int rh_window(void *u, int n) { int i = rh_slot(n); if (i < 0) return 0; win_switch(i); return 1; }
+static int rh_command(void *u, unsigned long id, long v, int hasv)
+{
+  ULONG x = id;
+  rexx_req[0] = 0;
+  if (id == ID_QUIT || id == ID_CLOSE) { DoMethod(app, MUIM_Application_ReturnID, id); return 0; }   /* (after the reply: the loop ends Quill) */
+  if (id == ID_OPTIONS) backstage_show(1, 5);
+  else if (id == ID_TEMPLATE || id == ID_RECENT || id == ID_FILETAB) backstage_show(1, id == ID_TEMPLATE ? 1 : id == ID_RECENT ? 2 : 0);
+  else if (hasv) {
+    const Item *it = ribbon_item_of(id);
+    const char *const *labels;
+    int n = it ? ribbon_list_labels(it, &labels) : 0;
+    LONG lv;
+    if (!it || v < 0 || (n > 0 && v >= n)) { rx_set_error("the list has no such entry"); return 10; }
+    lv = ribbon_list_value(it, (int)v);
+    if (id >= ID_WP_FIRST && id <= ID_WP_LAST) wp_run(id, lv);
+    else ribbon_pick(id, lv);
+  } else if (route(&x)) { DoMethod(app, MUIM_Application_ReturnID, MUIV_Application_ReturnID_Quit); return 0; }
+  return 0;
+}
+static struct Layout *rh_layout(void *u) { Layout *L = NULL; get(view, MUIA_Quill_Layout, &L); return L; }
+static struct FontSet *rh_fonts(void *u) { return &fonts; }
+static const void *rh_spell(void *u) { return &spell; }
+static int rh_setvar(void *u, const char *name, const char *value)
+{
+  char n[160], *v;
+  size_t k, len = strlen(value);
+  int r;
+  if (!rexx_msg || !CheckRexxMsg(rexx_msg)) return 0;
+  for (k = 0; name[k] && k < sizeof n - 1; k++) n[k] = (char)(name[k] >= 'a' && name[k] <= 'z' ? name[k] - 32 : name[k]);
+  n[k] = 0;
+  if (!(v = (char *)malloc(len + 1))) return 0;
+  len = utf8_to_latin1(value, len, v, len + 1 > 4 ? len + 1 : 4);
+  r = SetRexxVar(rexx_msg, (CONST_STRPTR)n, (CONST_STRPTR)v, (LONG)len) == 0;
+  free(v);
+  return r;
+}
+static int rh_requesters(void *u, int on) { rexx_quiet = !on; return 1; }
+static RxHost rxhost = { NULL, rh_doc, rh_get_sel, rh_set_sel, rh_edit, rh_changed, rh_path, rh_modified, rh_tracking, rh_newdoc, rh_open,
+                         rh_save, rh_close, rh_activate, rh_print, rh_nwindows, rh_curwindow, rh_window_path, rh_window, rh_command,
+                         rh_layout, rh_fonts, rh_spell, rh_setvar, rx_ui_names, RX_NUI_NAMES, 1, rh_requesters };
+/* called through rexx_entry (hook.s), which aligns the stack: o the application, arg the RexxMsg */
+ULONG rexx_dispatch(struct Hook *h, Object *o, LONG *arg)
+{
+  struct RexxMsg *rm = (struct RexxMsg *)arg;
+  Buf res;
+  int rc;
+  if (!rm || !rm->rm_Args[0]) return 20;
+  if (qlog) { fprintf(qlog, "rexx: %s\n", (const char *)rm->rm_Args[0]); fflush(qlog); }
+  if (doc && doc->edit.kind) story_close(1);          /* (a header or note being edited: scripts work on the body) */
+  rexx_msg = rm; rexx_running = 1; rexx_req[0] = 0;
+  buf_init(&res);
+  rc = rx_run(&rxhost, (const char *)rm->rm_Args[0], &res);
+  rexx_running = 0; rexx_msg = NULL;
+  if (rc && rexx_req[0] && !rx_last_error()[0]) rx_set_error(rexx_req);
+  free(rexxbuf);
+  rexxbuf = buf_take(&res);
+  if (!rexxbuf) rexxbuf = str_dup("");
+  set(app, MUIA_Application_RexxString, (ULONG)(rexxbuf ? rexxbuf : ""));
+  if (qlog) { fprintf(qlog, "rexx: rc %d%s%s\n", rc, rc ? ": " : "", rc ? rx_last_error() : ""); fflush(qlog); }
+  return (ULONG)rc;
+}
+extern ULONG rexx_entry(void);
+static struct Hook rxhook;
+static void rexx_setup(void)
+{
+  rx_version = QUILL_NAME;
+  memset(&rxhook, 0, sizeof rxhook);
+  rxhook.h_Entry = (HOOKFUNC)rexx_entry;
+}
+
+/* the stack: vbcc's start-up code gives main() a new stack of this size when the one it was started
+   with is smaller (a Shell's is 4 KB unless STACK was given, and Run >NIL: Quill crashed in MUI's
+   setup with it: #80000004/#80000006). Quill.info asks 65536 too, and frames are at most 4 KB, but the
+   .docx reader, MUI and the layout nest deep: 128 KB leaves room. DEBUG= logs what it got */
+size_t __stack = 131072;
 int main(int argc, char **argv)
 {
   ULONG sigs = 0;
@@ -5454,7 +5508,10 @@ int main(int argc, char **argv)
   find_home(argc > 0 ? argv[0] : NULL);
   resdirs_find();
   for (i = 1; i < argc; i++) {
-    if (!strncmp(argv[i], "DEBUG=", 6)) qlog = fopen(argv[i] + 6, "w");
+    if (!strncmp(argv[i], "DEBUG=", 6)) {
+      qlog = fopen(argv[i] + 6, "w");
+      if (qlog) { struct Task *me = FindTask(NULL); fprintf(qlog, "%s\nstack: %lu bytes\n", verstag + 6, (unsigned long)((ULONG)me->tc_SPUpper - (ULONG)me->tc_SPLower)); fflush(qlog); }
+    }
     else if (!strncmp(argv[i], "CMD=", 4)) start_cmd = (ULONG)atol(argv[i] + 4);       /* (testing: a command once the document is open) */
     else if (!strncmp(argv[i], "CMDS=", 5)) test_file = argv[i] + 5;                   /* (testing: every command in a file, one after another) */
     else if (!strncmp(argv[i], "CMDWAIT=", 8)) test_wait = atol(argv[i] + 8);
@@ -5488,7 +5545,7 @@ int main(int argc, char **argv)
   theme_set_dark(pref_dark);
   theme_set_large(pref_large);
   /* what Quill is doing, while it starts */
-  splash_open(pub_screen, "Quill 0.15");
+  splash_open(pub_screen, QUILL_NAME);
   splash_step(2, tr("Adding Quill's fonts drawer"));
   DiskfontBase = OpenLibrary((STRPTR)"diskfont.library", 39);
   add_fonts();
@@ -5533,7 +5590,7 @@ int main(int argc, char **argv)
     MUIA_Application_Version, (ULONG)verstag,
     MUIA_Application_Description, (ULONG)"A word processor",
     MUIA_Application_Base, (ULONG)"QUILL",
-    MUIA_Application_Commands, (ULONG)rxcmds,
+    MUIA_Application_RexxHook, (ULONG)&rxhook,
   End;
   if (!app) {
     printf("Quill: the application could not be made (MUI classes missing?)\n");
