@@ -11,7 +11,7 @@ Marks: ✅ Quill has it · 🟨 partly (what is missing is said) · ⬜ missing 
 ## Summary
 
 - **Ribbon commands:** 553 in WordCraft (its catalogue, the Zotero and Help tabs plus the Paragraph Tools and Markdown Source of its ribbon), 525 of them applicable to Quill. Quill has **522** (✅), **3** partly (🟨) and lacks **0** (⬜); 28 are ➖. So Quill covers 99% of the applicable commands fully and 100% at least in part.
-- **Beyond the ribbon (section 2):** 173 features: ✅ 93, 🟨 41, ⬜ 20, ➖ 19 (2026-11: nine added from WordCraft's new work; 2026-12: eleven more).
+- **Beyond the ribbon (section 2):** 173 features: ✅ 123, 🟨 23, ⬜ 8, ➖ 19 (2026-11: nine added from WordCraft's new work; 2026-12: eleven more; 2026-12-30, the parity branch: 30 more done, half of them lines done long since and now marked).
 - **Strongest:** Home (formatting, lists, styles), Table Layout, Header & Footer, Layout, Design, the views and the core editing keys.
 - **Missing whole:** nothing: every ribbon tab is covered (References, Mailings and Developer since WP2, WP3, WP4 and WP16). No ribbon command is missing any more (Drawing Canvas and Markdown Source were the last, 2026-11).
 - **Biggest risks for documents people send:** OLE objects and VML-only pictures; .doc files' pictures and text boxes (WP28d reads text, formatting, tables, notes, headers and fields, WP28e bookmarks and comments).
