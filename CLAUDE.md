@@ -29,7 +29,7 @@ Native tests (needs only a C compiler; this is what CI runs, and it must stay gr
     cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined \
        core/*.c tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest && /tmp/quill_coretest | tail -3
 
-Expected: `2631 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
+Expected: `3059 tests, 0 failed` (or more as tests are added). Run from the repository root (tests read
 `tests/data/` and `fonts/`).
 
 Amiga binary: `./build.sh` runs the native tests, then builds `Quill` with vbcc (about 10 minutes).
@@ -48,6 +48,34 @@ certificate or key material (`BEGIN CERTIFICATE`, `PRIVATE KEY`, `*.crt`, `*.pem
 
 Testing on an Amiga: FS-UAE with the AROS ROM and Zune works for most checks; real AmigaOS 3.1/3.2 with
 MUI is the reference. Alt-key combinations may not reach an emulated Amiga through some FS-UAE setups.
+
+## Testing every command
+
+Three layers, from cheapest to slowest:
+
+1. **Native (CI):** the editing commands the page view sends (`CMD_` in `core/edit.h`) are done by the
+   core's `ed_command` (`core/edit.c`); `tests/test_wp_cmds.c` runs each on a small document (what it
+   should change, sane runs, Undo back to the document before, Redo) and checks every `CMD_` is either
+   the core's or on the list of those that need the view. It is part of the cc line above.
+2. **The interface's tables (CI):** `python3 tools/cmdcheck.py` reads the ribbon (ribbon.c and every
+   package's groups), the Quick Access Toolbar, the menus (main.c's `menus[]`, the packages' WpMenu
+   rows), the right-button menus and the dialogs' buttons, and checks each command has a handler, lies
+   in its package's id block, has its words in all five languages, has an icon or a label and real
+   state bits, and is on the menus (wphooks.c `menus_ribbon` adds a menu item for any ribbon command
+   that has none); it runs `tools/ribbonfit.py` (every tab fits 640 pixels in every language).
+   `--list FILE` writes every command id with where it is offered.
+3. **On an Amiga:** the `CMDS=file` start argument runs a list of command ids one after another
+   (`CMDWAIT=` ticks between them, `CMDFROM=n` to start later, `CMDALL=1` for every entry of every
+   ribbon list rather than the first and last, `CMDHIDE=1` to leave the page undrawn so it goes
+   quicker), with `DEBUG=log`: each command, each window it opened with its size (`TOO BIG` past
+   640x480 or off the screen), each requester's text (requesters aren't shown: the last button is
+   taken; file requesters are cancelled), each string shown without a translation; between commands
+   Quill closes what was opened and undoes the document's changes. Printing is never run.
+   `tests/amiga/runall.py --quill Quill --sys SYS --work WORK --config TOML [--lang de]` runs the whole
+   list in Copperline in chunks (under `/tmp/claude-0/copperline.lock`), restarts after a command that
+   stops Quill, and writes `report-<lang>.txt`; `tests/amiga/mkcmddoc.c` makes
+   `tests/amiga/commands.docx`, the document the commands run on. Copperline at 100 MHz runs a command
+   in a few emulated seconds; the full list takes hours, so run chunks (`--from`, `--to`).
 
 ## Rules of the project
 

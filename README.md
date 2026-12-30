@@ -41,6 +41,19 @@ Quill 0.15 is a native word processor for AmigaOS with a MUI interface. It reads
 - **Heading numbering:** Multilevel List adds 1, 1.01, 1.01.01 and the statute style 1, 1(a), 1(a)(1).
 - A new table's cells take the font and size set where it was inserted; text files keep footnotes and endnotes ([1] in the text, the notes after it); PDFs of a titled document show the title in the reader's window.
 
+## Since 0.15: what WordCraft has that Quill hadn't, and every command tested (not released yet)
+
+- **LaTeX:** File > Save As LaTeX... writes a .tex file (sections, emphasis, links, lists, quotes, tables, footnotes, equations in TeX's own notation, the title and author for hyperref); Open reads one back, equations included.
+- **Mail merge** takes recipient lists from OpenDocument spreadsheets (.ods) and Excel 97-2003 workbooks (.xls) too.
+- **Pictures:** WebP files can be inserted (kept as they are, saved in a .docx as PNG).
+- **Wrapping:** text can wrap on one side of a floating object only (left, right or the wider side), and wrap-through is kept; an object's alternative text has a title as well as a description (the Layout window).
+- **Tracked changes** are dated in local time and in UTC (`w16du:dateUtc`), as WordCraft and Word write them.
+- **Options:** ignore words in UPPERCASE and Internet and file addresses when checking spelling; a Custom Dictionary window for the words you added; remove personal information from the file's properties on each save; formatting marks shown one by one (tabs, spaces, paragraph marks, hidden text) even with Show/Hide off; Read Aloud can skip citations; the File page when Quill starts; a zoom for documents opened; how many recent documents are listed; the personal templates folder.
+- **The File page's recent list** has a Copy path button beside each document.
+- **The menus** now offer every ribbon command (a ribbon list as a menu item with its entries under it), follow a change of interface language at once, and the right-button menu has Paste Options, AutoFit and Distribute in tables, and Remove Table of Contents.
+- **Keys:** Shift-F1 opens the Style Inspector, Ctrl-Alt-Space reads aloud; a double-click on the Format Painter keeps it on until Esc.
+- **Testing every command:** the editing commands run natively (core/edit.c, tests/test_wp_cmds.c), `tools/cmdcheck.py` checks that every ribbon button, menu item, right-button menu item and dialog button reaches a handler with its words in all five languages, and Quill's `CMDS=` start argument runs a list of commands one after another on an Amiga, logging every window and requester (`tests/amiga/runall.py` drives it in Copperline). See "Testing every command" in CLAUDE.md.
+
 ## New in 0.15: closing the gap with WordCraft
 
 Quill 0.15 now has 432 of WordCraft's 531 ribbon commands (0.14 had 236); docs/wordcraft-gap.md lists them one by one, and NEXT.md what is still to come. New: fields (Insert Field, Update, field codes; Zotero/Mendeley fields kept), threaded comments and markup views, tracked formatting changes and moves, character effects and more paragraph tools, advanced Find/Replace and Go To, equations (read, laid out, drawn, edited in place with the Equation tab), charts and SmartArt (kept, drawn, inserted and edited), picture corrections and effects, more shapes, icons and linked text boxes, WordArt and signature lines, the Draw tab with ink and canvases, table styles editor, Quick Tables and drawing tables, columns/page setup/page borders/picture watermarks, footnote options, AutoSave/recovery/version history/properties/accessibility, outline view and window commands, Office themes and the Styles pane, templates and building blocks, grammar/thesaurus/AutoCorrect and per-run proofing languages with Hunspell dictionaries, RTF/ODT/HTML/Markdown files, and PDF export with subset fonts, Unicode text, links and bookmarks, plus page images.
