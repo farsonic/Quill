@@ -614,7 +614,7 @@ int wp18_load_picture(const char *title)
   u8 *data;
   int k;
   Doc *d = wp_doc();
-  if (!d || !wp_file_request(0, title, picpath, sizeof picpath, "#?.(png|jpg|jpeg|gif|bmp|iff|ilbm|lbm|pic)")) return -1;
+  if (!d || !wp_file_request(0, title, picpath, sizeof picpath, "#?.(png|jpg|jpeg|gif|bmp|iff|ilbm|lbm|pic|webp)")) return -1;
   set(wp_app(), MUIA_Application_Sleep, TRUE);
   data = file_read(picpath, &n);
   k = data ? doc_add_image(d, data, (u32)n, 0, 0) : -1;

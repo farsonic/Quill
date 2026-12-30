@@ -397,7 +397,7 @@ int pages_wm_picture(Doc *d, const u8 *data, u32 len)
   u32 w, h;
   int t = img_info(data, len, &w, &h);
   u8 *c;
-  if (t == IMG_NONE || t == IMG_ILBM || !w || !h || !(c = (u8 *)malloc(len))) return 0;     /* (an ILBM has no place in a .docx) */
+  if (t == IMG_NONE || t == IMG_ILBM || t == IMG_WEBP || !w || !h || !(c = (u8 *)malloc(len))) return 0;     /* (an ILBM has no place in a .docx) */
   memcpy(c, data, len);
   free(d->wm.pic);
   d->wm.pic = c; d->wm.piclen = len; d->wm.pictype = (u8)t; d->wm.pw = w; d->wm.ph = h;

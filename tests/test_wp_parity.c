@@ -13,6 +13,8 @@
 #include "../core/fmtio.h"
 #include "../core/math.h"
 #include "../core/merge.h"
+#include "../core/picfmt.h"
+#include "../core/image.h"
 
 /* Options > Proofing: words in capitals, Internet and file addresses */
 static void spelling_options(void)
@@ -278,8 +280,51 @@ static void merge_sheets(void)
   }
 }
 
+/* WebP pictures (Easel's decoder): known, drawn, saved in a .docx as PNG */
+static void webp_pictures(void)
+{
+  static const char *const files[] = { "tests/data/disc-lossless.webp", "tests/data/disc-lossy.webp" };
+  size_t pn;
+  u8 *png = file_read("tests/data/disc-rgba.raw", &pn);      /* (the PNG they were made from, as Pillow reads it) */
+  Rgba ref;
+  int f;
+  memset(&ref, 0, sizeof ref);
+  ref.w = ref.h = 64; ref.px = png;
+  ok("webp: the picture they were made from", png && pn == 64 * 64 * 4);
+  for (f = 0; f < 2; f++) {
+    size_t n;
+    u8 *d = file_read(files[f], &n);
+    u32 w = 0, h = 0;
+    Rgba im;
+    char what[120];
+    memset(&im, 0, sizeof im);
+    snprintf(what, sizeof what, "webp: %s known, 64 x 64", files[f]);
+    ok(what, d && picfmt_info(d, (u32)n, &w, &h) == IMG_WEBP && w == 64 && h == 64);
+    snprintf(what, sizeof what, "webp: %s decoded%s", files[f], f ? " (lossy: close to the original)" : " (lossless: the same pixels)");
+    if (d && picfmt_rgba(d, (u32)n, &im) && im.w == 64 && im.h == 64 && ref.px) {
+      long diff = 0, k;
+      for (k = 0; k < 64L * 64 * 4; k++) { int dd = im.px[k] - ref.px[k]; diff += dd < 0 ? -dd : dd; }
+      ok(what, f ? diff / (64L * 64 * 4) < 12 : diff == 0);
+    } else ok(what, 0);
+    pic_rgba_free(&im);
+    if (d) {
+      Doc *doc = doc_new(), *b;
+      Pos c = P(0, 0);
+      char t[8];
+      int k = doc_add_image(doc, d, (u32)n, 0, 0);     /* (takes d) */
+      if (k >= 0) { pic_utf8(t, k); doc_insert(doc, &c, t, 4, NULL); }
+      b = docx_again(doc, NULL);
+      snprintf(what, sizeof what, "webp: %s put in, saved in a .docx as a PNG", files[f]);
+      ok(what, k >= 0 && doc->images[k].type == IMG_WEBP && b && b->nimages == 1 && b->images[0].type == IMG_PNG && b->images[0].pw == 64);
+      doc_free(b); doc_free(doc);
+    }
+  }
+  free(png);
+}
+
 void test_wp_parity(void)
 {
+  webp_pictures();
   merge_sheets();
   latex();
   wrap_sides();

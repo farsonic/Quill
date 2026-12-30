@@ -296,7 +296,7 @@ static void picture_choose(Pos s)
   size_t n;
   u8 *data;
   int k;
-  if (!wp_file_request(0, "Insert a picture (PNG or JPEG)", picpath, sizeof picpath, "#?.(png|jpg|jpeg|gif|bmp|iff|ilbm)")) return;
+  if (!wp_file_request(0, "Insert a picture (PNG or JPEG)", picpath, sizeof picpath, "#?.(png|jpg|jpeg|gif|bmp|iff|ilbm|webp)")) return;
   data = file_read(picpath, &n);
   k = data ? doc_add_image(d, data, (u32)n, 0, 0) : -1;
   if (k < 0) { wp_ask("OK", "%s\nis not a picture Quill can read.", picpath); return; }

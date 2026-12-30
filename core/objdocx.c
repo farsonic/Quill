@@ -344,7 +344,7 @@ const char *objfx_docpr_name(const Image *im, char *buf, size_t cap)
 
 /* ------------------------------------------------------------------ the files */
 const char *objfx_ext(int type) { return type == IMG_JPEG ? "jpeg" : type == IMG_GIF ? "gif" : type == IMG_BMP ? "bmp" : "png"; }
-u32 objfx_orig_key(const Image *im) { return im->type == IMG_ILBM ? 1 : 0; }
+u32 objfx_orig_key(const Image *im) { return im->type == IMG_ILBM || im->type == IMG_WEBP ? 1 : 0; }   /* (made a PNG: a .docx has no place for them) */
 u32 objfx_media_key(const Image *im)
 {
   const ObjFx *f = &im->fx;
@@ -418,7 +418,7 @@ u8 *objfx_compress(const Image *im, int ppi, int delcrop, u32 *len)
   if ((long)h > fh) h = (u32)fh;
   if (w < 1) w = 1;
   if (h < 1) h = 1;
-  if (!delcrop && w >= im->pw && h >= im->ph && im->type != IMG_ILBM && im->type != IMG_BMP) return NULL;     /* nothing to gain */
+  if (!delcrop && w >= im->pw && h >= im->ph && im->type != IMG_ILBM && im->type != IMG_WEBP && im->type != IMG_BMP) return NULL;     /* nothing to gain */
   if (delcrop) { Image t = *im; t.cx = (i32)w; t.cy = (i32)h; rgb = objfx_picture_rgb(&t, (i32)w, (i32)h, 1); }
   else rgb = img_decode(im->data, im->len, w, h);
   if (!rgb) return NULL;
@@ -427,7 +427,7 @@ u8 *objfx_compress(const Image *im, int ppi, int delcrop, u32 *len)
   free(rgb);
   out = im->type == IMG_JPEG ? pic_jpeg_encode(&ra, 85, ppi, &n) : pic_png_encode(&ra, ppi, &n);
   pic_rgba_free(&ra);
-  if (out && !delcrop && n >= im->len && im->type != IMG_ILBM && im->type != IMG_BMP) { free(out); return NULL; }
+  if (out && !delcrop && n >= im->len && im->type != IMG_ILBM && im->type != IMG_WEBP && im->type != IMG_BMP) { free(out); return NULL; }
   *len = (u32)n;
   return out;
 }

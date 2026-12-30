@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "picfmt.h"
+#include "webp.h"
 #include "zip.h"
 
 #define MAXDIM 16384
@@ -805,6 +806,14 @@ int picfmt_info(const u8 *d, u32 n, u32 *w, u32 *h)
     else if (hs >= 40 && n >= 54) { u32 uh = le32(d + 22); *w = le32(d + 18); *h = uh & 0x80000000UL ? 0 - uh : uh; }
     return *w && *h && *w <= MAXDIM && *h <= MAXDIM ? IMG_BMP : IMG_NONE;
   }
+  if (n >= 30 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WEBP", 4)) {
+    /* (parity) WebP: the size from its first chunk's header (VP8X canvas, VP8 frame, VP8L bits) */
+    const u8 *c = d + 20;
+    if (!memcmp(d + 12, "VP8X", 4)) { *w = 1 + (c[4] | c[5] << 8 | (u32)c[6] << 16); *h = 1 + (c[7] | c[8] << 8 | (u32)c[9] << 16); }
+    else if (!memcmp(d + 12, "VP8 ", 4) && c[3] == 0x9D && c[4] == 0x01 && c[5] == 0x2A) { *w = le16(c + 6) & 0x3FFF; *h = le16(c + 8) & 0x3FFF; }
+    else if (!memcmp(d + 12, "VP8L", 4) && c[0] == 0x2F) { u32 b = c[1] | c[2] << 8 | (u32)c[3] << 16 | (u32)c[4] << 24; *w = (b & 0x3FFF) + 1; *h = ((b >> 14) & 0x3FFF) + 1; }
+    return *w && *h && *w <= MAXDIM && *h <= MAXDIM ? IMG_WEBP : IMG_NONE;
+  }
   if (n >= 12 && !memcmp(d, "FORM", 4) && (!memcmp(d + 8, "ILBM", 4) || !memcmp(d + 8, "PBM ", 4))) {
     u32 o = 12;
     while (o + 8 <= n) {
@@ -823,6 +832,7 @@ int picfmt_rgba(const u8 *d, u32 n, Rgba *out)
   case IMG_GIF: return gif_read(d, n, out, NULL, 0);
   case IMG_BMP: return bmp_read(d, n, out, NULL, 0);
   case IMG_ILBM: return ilbm_read(d, n, out, NULL, 0);
+  case IMG_WEBP: return webp_read(d, n, out, NULL, 0);           /* (parity) */
   }
   out->w = out->h = 0; out->px = NULL;
   return 0;
