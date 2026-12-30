@@ -18,7 +18,8 @@ typedef struct {
   const char *week, *item, *amount, *total, *point, *needed, *subhead;
 } QuickWords;
 enum { QT_CAL1, QT_CAL2, QT_CAL3, QT_DOUBLE, QT_MATRIX, QT_TABULAR, QT_SUBHEADS1, QT_SUBHEADS2, QT_N };
-/* ready-made table kind (QT_) width twips wide; the calendars show month (1-12) of year */
+/* ready-made table kind (QT_) width twips wide; the calendars show month (1-12) of year. As
+   tbl_insert: *at is moved into the first cell */
 int tbl_quick(Doc *d, Pos *at, int kind, int year, int month, const QuickWords *w, i32 width);
 /* the day of the week of a date, 0 Monday ... 6 Sunday; and how many days a month has */
 int date_wday(int year, int month, int day);
@@ -27,7 +28,7 @@ int month_days(int year, int month);
 /* CSV text (n bytes; UTF-8, or Latin-1 if it isn't valid UTF-8) as a table width twips wide: fields
    separated by commas, semicolons or tabs (whichever the first line has most of outside quotes),
    "quoted" fields may hold separators, line ends and "" for a quote. Numbers are set to the right.
-   At most MAX_COLS columns and 4000 rows */
+   At most MAX_COLS columns and 4000 rows. *at is moved into the first cell, as tbl_insert does */
 int tbl_from_csv(Doc *d, Pos *at, const char *csv, size_t n, i32 width);
 
 #endif

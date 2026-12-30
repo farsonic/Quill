@@ -82,7 +82,8 @@ int  doc_copy_styles(Doc *d, const Doc *src, const char *const *names, int n);
 void doc_attach_template(Doc *d, const char *path);
 
 /* ---- another file at the caret: its text and formatting (any format doc_load_file reads; only the
-   bookmark's text when one is named). One undo step; 0 (and err) if it couldn't be read */
+   bookmark's text when one is named). One undo step; 0 (and err) if it couldn't be read. *at is moved
+   past what went in (as doc_paste moves it) */
 int  doc_insert_file(Doc *d, Pos *at, const char *path, const char *bookmark, char *err, size_t errcap);
 
 #endif

@@ -151,12 +151,13 @@ int  cite_list_citations(Doc *d, Pos *at, int max);
 /* the field at p if it is a CITATION (BIBLIOGRAPHY: bib 1): its record and marks; -1 if not */
 int  cite_field_at(Doc *d, Pos p, int bib, Pos *s, Pos *e);
 /* a citation of tag (with pages, suppress bits; more: other tags for \m, NULL none) at *at: one undo
-   step, its record or -1 */
+   step, its record or -1. *at is moved past the citation's end mark */
 int  cite_insert(Doc *d, Pos *at, const char *tag, const char *pages, int suppress, const char *const *more, int nmore);
 /* the code of a citation of tag with these settings (into out) */
 void cite_code(char *out, size_t cap, const char *tag, const char *pages, int suppress, const char *const *more, int nmore);
 /* a bibliography at *at: kind 0 the field alone, 1 "Bibliography", 2 "References", 3 "Works Cited"
-   heading first (Heading 1). One undo step; its record or -1 */
+   heading first (Heading 1). One undo step; its record or -1. *at is moved past its end mark (where
+   it was when nothing went in) */
 int  cite_insert_bib(Doc *d, Pos *at, int kind);
 /* every citation and bibliography brought up to date (one undo step); how many changed */
 int  cite_update_all(Doc *d);

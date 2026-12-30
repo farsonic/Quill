@@ -16,7 +16,7 @@ u32 cell_first(Doc *d, u32 pi);         /* the first paragraph of pi's cell */
 u32 cell_end(Doc *d, u32 pi);           /* one past its last */
 
 /* a rows x cols table at *at, cols of equal width across width twips; the caret goes into the
-   first cell. 0 inside a table (no nested tables) or out of memory */
+   first cell (*at is moved there). 0 inside a table (no nested tables) or out of memory */
 int tbl_insert(Doc *d, Pos *at, int rows, int cols, i32 width);
 /* The operations below work on the innermost table at the caret, return 1 if they changed the
    document (0: not in a table, nothing to do, or out of memory) and usually move the caret. */
