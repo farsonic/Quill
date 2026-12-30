@@ -2779,141 +2779,36 @@ static void refresh(struct Data *d, Object *obj, int edited)
 
 /* ------------------------------------------------------------------ */
 /* commands */
-/* start a pending format (what the next typing gets: Bold pressed with nothing selected) from the
-   format at the caret */
-static void set_pending(struct Data *d)
+/* ------------------------------------------------------------------ */
+/* commands: the editing itself is the core's (../core/edit.c); these hand it the view's caret,
+   selection and pending format, and take them back */
+static void ed_get(struct Data *d, Ed *e)
 {
-  if (!d->pending) { d->pendfmt = *para_fmt_before(d->doc->p[d->caret.para], d->caret.off); d->pending = 1; }
+  e->doc = d->doc; e->caret = d->caret; e->anchor = d->anchor; e->pending = d->pending; e->pendfmt = d->pendfmt;
+  e->track = d->tb && (d->tb->uibits & RBIT(RB_TRACK));
+  e->author = d->tb ? d->tb->author : NULL; e->date = d->tb ? d->tb->revdate : NULL;
 }
-/* the range a character format applies to: the selection, or the word the caret is in */
-static int format_range(struct Data *d, Pos *a, Pos *b)
-{
-  Para *p = d->doc->p[d->caret.para];
-  if (has_sel(d)) { *a = sel_lo(d); *b = sel_hi(d); return 1; }
-  if (d->caret.off > 0 && d->caret.off < p->len && p->t[d->caret.off] != ' ' && p->t[d->caret.off - 1] != ' ') {
-    *a = pos_word_left(d->doc, d->caret);
-    *b = d->caret;
-    while (b->off < p->len && p->t[b->off] != ' ' && p->t[b->off] != '\t') b->off = (u32)utf8_next(p->t, p->len, b->off);
-    return 1;
-  }
-  return 0;
-}
-/* a selection over several cells is a block of them (Word's cell selection): formatting, deleting and
-   copying take each cell in the block */
-#define MAXBLK 512
-static u32 blk_first[MAXBLK], blk_end[MAXBLK];
-/* the block's cells as paragraph ranges in blk_first and blk_end (end excluded): how many, 0 if the
-   selection isn't a block. Static scratch arrays, good until the next call */
-static int sel_cells(struct Data *d) { return has_sel(d) ? tbl_block_cells(d->doc, d->anchor, d->caret, blk_first, blk_end, MAXBLK) : 0; }
-/* the selected paragraphs as ranges (first and last of each): the selection's, or each cell's of a block */
-static int sel_ranges(struct Data *d, u32 *first, u32 *last, int max)
-{
-  int n = sel_cells(d), k;
-  if (n) { for (k = 0; k < n && k < max; k++) { first[k] = blk_first[k]; last[k] = blk_end[k] - 1; } return n < max ? n : max; }
-  first[0] = sel_lo(d).para; last[0] = sel_hi(d).para;
-  return 1;
-}
-/* paragraph formatting on the selected paragraphs (one undo step) */
-static void sel_para_format(struct Data *d, unsigned mask, const ParaFmt *pf)
-{
-  static u32 f[MAXBLK], l[MAXBLK];
-  int n = sel_ranges(d, f, l, MAXBLK), k;
-  doc_begin(d->doc, d->caret);
-  for (k = 0; k < n; k++) doc_para_format(d->doc, f[k], l[k], mask, pf);
-  doc_end(d->doc, d->caret);
-}
-/* a paragraph style on the selected paragraphs (one undo step) */
-static void sel_apply_style(struct Data *d, int style)
-{
-  static u32 f[MAXBLK], l[MAXBLK];
-  int n = sel_ranges(d, f, l, MAXBLK), k;
-  doc_begin(d->doc, d->caret);
-  for (k = 0; k < n; k++) doc_apply_style(d->doc, f[k], l[k], style);
-  doc_end(d->doc, d->caret);
-}
-/* character formatting: the CM_ fields in mask set from v, or the CF_ flags in toggle flipped, on the
-   selection, each cell of a block, or the caret's word. With none of those it becomes the pending
-   format for the next typing */
-static void char_format(struct Data *d, unsigned mask, const CharFmt *v, unsigned toggle)
-{
-  Pos a, b;
-  int n = sel_cells(d);
-  if (n) {
-    /* a block of cells: each cell's text (a toggle as the first cell turns out) */
-    int k;
-    CharFmt w;
-    doc_begin(d->doc, d->caret);
-    for (k = 0; k < n; k++) {
-      a.para = blk_first[k]; a.off = 0; b.para = blk_end[k] - 1; b.off = d->doc->p[b.para]->len;
-      if (toggle && k == 0) {
-        doc_toggle(d->doc, a, b, toggle);
-        memset(&w, 0, sizeof w); w.flags = (u8)(para_fmt_at(d->doc->p[a.para], 0)->flags & toggle);
-      } else if (toggle) doc_format(d->doc, a, b, toggle, &w);
-      else doc_format(d->doc, a, b, mask, v);
-    }
-    doc_end(d->doc, d->caret);
-    return;
-  }
-  if (format_range(d, &a, &b)) {
-    if (toggle) doc_toggle(d->doc, a, b, toggle);
-    else doc_format(d->doc, a, b, mask, v);
-  } else {
-    set_pending(d);
-    if (toggle) d->pendfmt.flags ^= (u8)toggle;
-    else {
-      cf_apply(&d->pendfmt, mask & ~(CM_LINK | CM_BMARK | CM_REV), v);      /* (every field, WP9's too) */
-    }
-  }
-}
-/* bullets (numbered 0) or numbering on the selected paragraphs, or off if the first is already that
-   kind of list */
-static void list_toggle(struct Data *d, int numbered)
-{
-  Doc *doc = d->doc;
-  Pos a = sel_lo(d), b = sel_hi(d);
-  Para *p = doc->p[a.para];
-  ParaFmt pf = p->pf;
-  int on = p->pf.list && ((doc->lists[p->pf.list - 1].lvl[0].fmt == NF_BULLET) != numbered);
-  if (on) {                                /* off: back to the style's indents */
-    const Style *st = &doc->styles[p->pf.style < doc->nstyles ? p->pf.style : 0];
-    pf.list = 0; pf.level = 0; pf.left = st->pf.left; pf.first = st->pf.first;
-  } else {
-    /* continue a list of the same kind just above, else a new one */
-    int l = 0;
-    if (a.para > 0) {
-      Para *q = doc->p[a.para - 1];
-      if (q->pf.list && (doc->lists[q->pf.list - 1].lvl[0].fmt != NF_BULLET) == numbered) l = q->pf.list;
-    }
-    if (!l) l = doc_new_list(doc, numbered);
-    if (!l) return;
-    pf.list = (u16)l; pf.level = 0;
-    pf.left = doc->lists[l - 1].lvl[0].left; pf.first = -doc->lists[l - 1].lvl[0].hanging;
-  }
-  doc_para_format(doc, a.para, b.para, PM_LIST | PM_INDENT, &pf);
-}
-/* the selected paragraphs in (dir 1) or out (-1): a list item a level deeper or up, others by half
-   an inch (720 twips). One undo step */
-static void indent(struct Data *d, int dir)
-{
-  Doc *doc = d->doc;
-  u32 i, a = sel_lo(d).para, b = sel_hi(d).para;
-  doc_begin(doc, d->caret);
-  for (i = a; i <= b; i++) {
-    ParaFmt pf = doc->p[i]->pf;
-    if (pf.list) {
-      int lv = pf.level + dir;
-      if (lv < 0 || lv > 8) continue;
-      pf.level = (u8)lv;
-      pf.left = doc->lists[pf.list - 1].lvl[lv].left; pf.first = -doc->lists[pf.list - 1].lvl[lv].hanging;
-      doc_para_format(doc, i, i, PM_LIST | PM_INDENT, &pf);
-    } else {
-      pf.left += dir * 720;
-      if (pf.left < 0) pf.left = 0;
-      doc_para_format(doc, i, i, PM_INDENT, &pf);
-    }
-  }
-  doc_end(doc, d->caret);
-}
+static void ed_put(struct Data *d, const Ed *e) { d->caret = e->caret; d->anchor = e->anchor; d->pending = e->pending; d->pendfmt = e->pendfmt; }
+static int format_range(struct Data *d, Pos *a, Pos *b) { Ed e; ed_get(d, &e); return ed_format_range(&e, a, b); }
+static u32 *blk_first, *blk_end;          /* sel_cells' answer (the core's static arrays) */
+static int sel_cells(struct Data *d) { Ed e; ed_get(d, &e); return ed_sel_cells(&e, &blk_first, &blk_end); }
+static void sel_para_format(struct Data *d, unsigned mask, const ParaFmt *pf) { Ed e; ed_get(d, &e); ed_para_format(&e, mask, pf); ed_put(d, &e); }
+static void char_format(struct Data *d, unsigned mask, const CharFmt *v, unsigned toggle) { Ed e; ed_get(d, &e); ed_char_format(&e, mask, v, toggle); ed_put(d, &e); }
+static void indent(struct Data *d, int dir) { Ed e; ed_get(d, &e); ed_indent(&e, dir); ed_put(d, &e); }
+static int tracking(struct Data *d) { Ed e; ed_get(d, &e); return ed_tracking(&e); }
+static int rev_id(struct Data *d) { Ed e; ed_get(d, &e); return ed_rev_id(&e); }
+static void vdelete(struct Data *d, Pos a, Pos b) { Ed e; ed_get(d, &e); ed_vdelete(&e, a, b); }
+static void delete_range(struct Data *d, Pos a, Pos b) { Ed e; ed_get(d, &e); ed_delete(&e, a, b); }
+static void delete_sel(struct Data *d) { Ed e; ed_get(d, &e); ed_delete_sel(&e); ed_put(d, &e); }
+static void select_cell(struct Data *d, u32 pi) { Ed e; ed_get(d, &e); ed_select_cell(&e, pi); ed_put(d, &e); }
+static void insert_text(struct Data *d, const char *s, u32 n) { Ed e; ed_get(d, &e); ed_insert_text(&e, s, n); ed_put(d, &e); }
+static void select_word(struct Data *d) { Ed e; ed_get(d, &e); ed_select_word(&e); ed_put(d, &e); }
+static int pic_near(struct Data *d, Pos *at) { Ed e; ed_get(d, &e); return ed_pic_near(&e, at); }
+static void sel_rect(struct Data *d, int *r0, int *r1, int *c0, int *c1) { Ed e; ed_get(d, &e); ed_sel_rect(&e, r0, r1, c0, c1); }
+#define column_width(doc, pi) ed_column_width(doc, pi)
+#define table_room(doc, pi) ed_table_room(doc, pi)
+#define cell_para_at ed_cell_para_at
+#define row_last ed_row_last
 /* the selection to the clipboard as Latin-1 text (a block of cells: tabs between cells, a newline
    after each row), and kept as a Fragment with its formatting for pasting back here */
 static void copy_sel(struct Data *d)
@@ -2952,112 +2847,6 @@ static void copy_sel(struct Data *d)
   fragment_free(d->frag);
   d->frag = doc_fragment(d->doc, sel_lo(d), sel_hi(d));
   wp10_copied(d->doc, sel_lo(d), sel_hi(d));          /* (WP10: the Clipboard pane keeps it) */
-}
-/* a range that can be deleted by joining paragraphs: not across table cells */
-static int flat_range(Doc *doc, Pos a, Pos b)
-{
-  u32 i;
-  if (a.para == b.para || same_cell(&doc->p[a.para]->pf, &doc->p[b.para]->pf)) {
-    if (!in_table(&doc->p[a.para]->pf)) for (i = a.para; i <= b.para; i++) if (in_table(&doc->p[i]->pf)) return 0;
-    return 1;
-  }
-  return 0;
-}
-/* tracking changes: deletions are marked, insertions carry the author's mark */
-static int tracking(struct Data *d) { return (d->tb && (d->tb->uibits & RBIT(RB_TRACK))) || prot_forces_tracking(d->doc); }   /* (WP7: tracked changes only) */
-/* the revision (author and date, from the options) new changes are marked with, added if new; vdelete:
-   a deletion within a paragraph or across plain ones, only marked while tracking */
-static int rev_id(struct Data *d) { return doc_add_rev(d->doc, d->tb && d->tb->author ? d->tb->author : prot_user, d->tb && d->tb->revdate ? d->tb->revdate : ""); }
-static void vdelete(struct Data *d, Pos a, Pos b)
-{
-  if (tracking(d)) doc_track_delete(d->doc, a, b, rev_id(d));
-  else doc_delete(d->doc, a, b);
-}
-/* delete a to b without breaking tables (across cells each paragraph's part is emptied instead of
-   paragraphs being joined; one undo step); marked instead while tracking */
-static void delete_range(struct Data *d, Pos a, Pos b)
-{
-  Doc *doc = d->doc;
-  u32 i;
-  if (tracking(d)) { doc_track_delete(doc, a, b, rev_id(d)); return; }
-  if (flat_range(doc, a, b)) { doc_delete(doc, a, b); return; }
-  /* across cells (or into a table): each paragraph's part is emptied and the cells stay */
-  doc_begin(doc, a);
-  for (i = b.para + 1; i-- > a.para; ) {
-    Para *p = doc->p[i];
-    Pos s, e;
-    s.para = e.para = i;
-    s.off = i == a.para ? a.off : 0; e.off = i == b.para ? b.off : p->len;
-    if (e.off > s.off) doc_delete(doc, s, e);
-  }
-  doc_end(doc, a);
-}
-/* delete the selection (a block of cells: what is in them); the caret goes where it began */
-static void delete_sel(struct Data *d)
-{
-  Pos a = sel_lo(d), b = sel_hi(d);
-  int n = sel_cells(d), k;
-  if (!has_sel(d)) return;
-  if (n) {                                 /* a block of cells: what's in each goes, the cells stay */
-    doc_begin(d->doc, d->caret);
-    for (k = n - 1; k >= 0; k--) {
-      Pos s, e;
-      s.para = blk_first[k]; s.off = 0; e.para = blk_end[k] - 1; e.off = d->doc->p[e.para]->len;
-      if (pos_cmp(s, e)) delete_range(d, s, e);
-    }
-    doc_end(d->doc, d->caret);
-    d->caret.para = blk_first[0]; d->caret.off = 0;
-    d->caret = d->anchor = pos_clamp(d->doc, d->caret);
-    return;
-  }
-  delete_range(d, a, b);
-  d->caret = d->anchor = a;
-}
-/* select the contents of the cell paragraph pi is in (Tab into a cell, as Word) */
-static void select_cell(struct Data *d, u32 pi)
-{
-  u32 e = cell_end(d->doc, pi) - 1;
-  d->anchor.para = cell_first(d->doc, pi); d->anchor.off = 0;
-  d->caret.para = e; d->caret.off = d->doc->p[e]->len;
-}
-/* type n bytes of UTF-8 at the caret, replacing the selection (in one undo step with it), in the
-   pending format if any; the caret ends after it */
-/* text typed just after a link isn't part of it (as in Word): the format before the caret without
-   the link, and without the Hyperlink style's look (the paragraph style's colour and underline back) */
-static const CharFmt *past_link(struct Data *d, const CharFmt *near, CharFmt *plain)
-{
-  Pos la, lb;
-  const CharFmt *pc;
-  int hs;
-  if (!near->link || !doc_link_at(d->doc, d->caret, &la, &lb) || lb.off != d->caret.off) return near;
-  *plain = *near;
-  plain->link = 0;
-  hs = doc_style(d->doc, "Hyperlink");
-  if (hs > 0 && plain->cstyle == hs) {
-    pc = &d->doc->styles[d->doc->p[d->caret.para]->pf.style < d->doc->nstyles ? d->doc->p[d->caret.para]->pf.style : 0].cf;
-    plain->cstyle = 0; plain->color = pc->color; plain->ul = pc->ul;
-    plain->flags = (u8)((plain->flags & ~CF_UNDERLINE) | (pc->flags & CF_UNDERLINE));
-  }
-  return plain;
-}
-static void insert_text(struct Data *d, const char *s, u32 n)
-{
-  int grouped = has_sel(d);
-  const CharFmt *near;
-  CharFmt plain;
-  if (grouped) { doc_begin(d->doc, d->caret); delete_sel(d); }
-  near = para_fmt_before(d->doc->p[d->caret.para], d->caret.off);
-  if (!d->pending && near->link && (near = past_link(d, near, &plain)) == &plain) { d->pendfmt = plain; d->pending = 1; }
-  if (tracking(d) || near->rev || (d->pending && d->pendfmt.rev)) {
-    /* the new text is the author's insertion when tracking, and never part of a neighbouring change otherwise */
-    CharFmt f = d->pending ? d->pendfmt : *near;
-    if (tracking(d)) { f.rev = REV_INS; f.rid = (u16)rev_id(d); f.frev = 0; } else { f.rev = REV_NONE; f.rid = 0; }
-    f.move = 0;                                   /* (WP5: new text is no formatting change, nor a move) */
-    doc_insert(d->doc, &d->caret, s, n, &f);
-  } else doc_insert(d->doc, &d->caret, s, n, d->pending ? &d->pendfmt : NULL);
-  if (grouped) doc_end(d->doc, d->caret);
-  d->anchor = d->caret;
-  d->pending = 0;
 }
 /* the last copy's text, as the clipboard has it (Latin-1): still the same? */
 static int frag_current(struct Data *d, const char *clip, long n)
@@ -3117,32 +2906,6 @@ static int sel_matches(struct Data *d, const char *what, unsigned flags)
   Pos a, b, lo = sel_lo(d);
   return has_sel(d) && doc_find(d->doc, lo, what, flags & ~FIND_BACK, &a, &b) && !pos_cmp(a, lo) && !pos_cmp(b, sel_hi(d));
 }
-/* the width text has where paragraph pi is: its cell's, or the page's, less the indents */
-static i32 column_width(Doc *doc, u32 pi)
-{
-  Para *p = doc->p[pi];
-  Table *t = doc_table(doc, &p->pf);
-  i32 w = para_page(doc, pi)->width - para_page(doc, pi)->left - para_page(doc, pi)->right;
-  if (t) {
-    int c;
-    w = -t->marl - t->marr;
-    for (c = p->pf.cell.col; c < p->pf.cell.col + p->pf.cell.span && c < t->ncols; c++) w += t->grid[c];
-  }
-  w -= p->pf.left + p->pf.right;
-  return w < 720 ? 720 : w;
-}
-/* the picture selected, or just before or after the caret: its position, or -1 */
-static int pic_near(struct Data *d, Pos *at)
-{
-  Para *p = d->doc->p[d->caret.para];
-  Pos lo = sel_lo(d), hi = sel_hi(d);
-  if (has_sel(d) && lo.para == hi.para && hi.off - lo.off == 4 && IS_PIC(d->doc->p[lo.para]->t + lo.off)) { *at = lo; return 1; }
-  if (has_sel(d)) return 0;
-  *at = d->caret;
-  if (d->caret.off >= 4 && IS_PIC(p->t + d->caret.off - 4)) { at->off -= 4; return 1; }
-  if (d->caret.off + 4 <= p->len && IS_PIC(p->t + d->caret.off)) return 1;
-  return 0;
-}
 /* the document laid out on pages, up to date: the view's own layout, or in web layout a second one */
 static Layout *paged_layout(struct Data *d)
 {
@@ -3158,45 +2921,6 @@ static Layout *paged_layout(struct Data *d)
 }
 /* forget the second layout (the document or the view mode changed) */
 static void drop_plain(struct Data *d) { if (d->plain) { lay_free(d->plain); d->plain = NULL; } }
-/* table helpers for the commands: the first paragraph of the cell at row r covering grid column c of
-   table t (whose paragraphs are a..b), or b if none; the last paragraph of a row */
-static u32 cell_para_at(Doc *doc, u16 t, u32 a, u32 b, int r, int c)
-{
-  u32 i;
-  for (i = a; i < b; i++) {
-    const Cell *x = cell_in(&doc->p[i]->pf, t);
-    if (x && x->row == r && c >= x->col && c < x->col + x->span && (i == a || !cell_in(&doc->p[i - 1]->pf, t) || cell_in(&doc->p[i - 1]->pf, t)->col != x->col ||
-                                                                     cell_in(&doc->p[i - 1]->pf, t)->row != x->row)) return i;
-  }
-  return b;
-}
-static u32 row_last(Doc *doc, u16 t, u32 a, u32 b, int r)
-{
-  u32 i, last = b;
-  for (i = a; i < b; i++) { const Cell *x = cell_in(&doc->p[i]->pf, t); if (x && x->row == r) last = i; }
-  return last;
-}
-/* the rows and grid columns the selection covers in the caret's table (the caret's cell alone if
-   nothing is selected) */
-static void sel_rect(struct Data *d, int *r0, int *r1, int *c0, int *c1)
-{
-  u16 t;
-  const Cell *c = &d->doc->p[d->caret.para]->pf.cell;
-  if (!has_sel(d) || !tbl_block(d->doc, d->anchor, d->caret, &t, r0, r1, c0, c1)) { *r0 = *r1 = c->row; *c0 = c->col; *c1 = c->col + c->span - 1; }
-}
-/* the width a table in the caret's place may have: the text area's, or the cell's it is nested in */
-static i32 table_room(Doc *doc, u32 pi)
-{
-  const ParaFmt *pf = &doc->p[pi]->pf;
-  if (is_nested(pf)) {
-    Table *o = &doc->tables[pf->outer.table - 1];
-    i32 w = -o->marl - o->marr;
-    int c;
-    for (c = pf->outer.col; c < pf->outer.col + pf->outer.span && c < o->ncols; c++) w += o->grid[c];
-    return w > 720 ? w : 720;
-  }
-  return para_page(doc, pi)->width - para_page(doc, pi)->left - para_page(doc, pi)->right;
-}
 /* MUIM_Quill_Command: the menus, ribbon, panes and dialogs send every command here (m->cmd a CMD_,
    m->arg a value or a pointer to the command's struct). A command changes the document, then one
    refresh at the end lays out and redraws; those that change nothing set edited to 0 */
@@ -3204,7 +2928,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
 {
   struct Data *d = INST_DATA(cl, obj);
   Doc *doc = d->doc;
-  CharFmt v;
   int edited = 1;
   if (!doc) return 0;
   ww_sync(d, obj, 1);                          /* WP25: changed in another view */
@@ -3213,7 +2936,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
   if (ev_command(d, obj, m)) return 0;         /* WP14b's commands, and editing commands inside an equation */
   if (fv_command(d, obj, m)) return 0;         /* WP12's commands, and commands while several ranges are selected */
   caret_hide(d, obj);
-  memset(&v, 0, sizeof v);
   doc->rvtrack = (u16)(tracking(d) ? rev_id(d) + 1 : 0);       /* (WP5: formatting changes tracked too) */
   if (qlog) {
     fprintf(qlog, "command %lu arg %ld: caret %lu.%lu anchor %lu.%lu, flags before %d\n", (unsigned long)m->cmd, (long)m->arg,
@@ -3222,44 +2944,9 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     fflush(qlog);
   }
   switch (m->cmd) {
-  case CMD_BOLD: char_format(d, 0, NULL, CF_BOLD); break;
-  case CMD_ITALIC: char_format(d, 0, NULL, CF_ITALIC); break;
-  case CMD_UNDERLINE: char_format(d, 0, NULL, CF_UNDERLINE); break;
-  case CMD_STRIKE: char_format(d, 0, NULL, CF_STRIKE); break;
-  case CMD_CBORDER: {   /* on, or off if the selection's start (or the caret) already has one */
-    CharFmt v;
-    Pos a = sel_lo(d);
-    const CharFmt *f = has_sel(d) ? para_fmt_at(doc->p[a.para], a.off) : d->pending ? &d->pendfmt : para_fmt_before(doc->p[a.para], a.off);
-    memset(&v, 0, sizeof v);
-    v.fx = (u8)(f->fx & FX_BORDER ? 0 : FX_BORDER);
-    char_format(d, CM_CBORDER, &v, 0);
-    break; }
-  case CMD_SUPER: char_format(d, 0, NULL, CF_SUPER); break;
-  case CMD_SUB: char_format(d, 0, NULL, CF_SUB); break;
-  case CMD_CAPS: char_format(d, 0, NULL, CF_CAPS); break;
-  case CMD_SIZE: v.size = (u16)m->arg; char_format(d, CM_SIZE, &v, 0); break;
-  case CMD_FONT: v.font = (u8)doc_font(doc, (const char *)m->arg); char_format(d, CM_FONT, &v, 0); break;
-  case CMD_ALIGN: { ParaFmt pf; memset(&pf, 0, sizeof pf); pf.align = (u8)m->arg; sel_para_format(d, PM_ALIGN, &pf); break; }
-  case CMD_SPACING: { ParaFmt pf; memset(&pf, 0, sizeof pf); pf.line = m->arg; pf.linerule = LS_AUTO; sel_para_format(d, PM_LINE, &pf); break; }
-  case CMD_STYLE:
-    if ((int)m->arg >= 0 && (int)m->arg < doc->nstyles && doc->styles[m->arg].type == ST_CHAR) {      /* a character style from the gallery */
-      Pos a = sel_lo(d), b = sel_hi(d);
-      if (!has_sel(d)) { select_word(d); a = sel_lo(d); b = sel_hi(d); }
-      if (!pos_cmp(a, b) || !doc_char_style(doc, a, b, (int)m->arg)) { DisplayBeep(NULL); edited = 0; }
-      break;
-    }
-    sel_apply_style(d, (int)m->arg); d->pending = 0; break;
-  case CMD_BULLETS: list_toggle(d, 0); break;
-  case CMD_NUMBERS: list_toggle(d, 1); break;
-  case CMD_INDENT: indent(d, 1); break;
-  case CMD_OUTDENT: indent(d, -1); break;
-  case CMD_UNDO: if (!doc_undo(doc, &d->caret)) DisplayBeep(NULL); d->anchor = d->caret; break;
-  case CMD_REDO: if (!doc_redo(doc, &d->caret)) DisplayBeep(NULL); d->anchor = d->caret; break;
   case CMD_COPY: copy_sel(d); edited = 0; break;
   case CMD_CUT: copy_sel(d); delete_sel(d); break;
   case CMD_PASTE: paste(d); break;
-  case CMD_DELETE: delete_sel(d); break;
-  case CMD_SELALL: d->anchor = doc_start(doc); d->caret = doc_end_pos(doc); edited = 0; break;
   case CMD_FIND: if (!find(d, (const char *)m->arg, 0)) DisplayBeep(NULL); edited = 0; break;
   case CMD_FINDX: { struct QFind *q = (struct QFind *)m->arg; q->found = find(d, q->what, q->flags); if (!q->found) DisplayBeep(NULL); edited = 0; break; }
   case CMD_REPLACE1: {
@@ -3268,89 +2955,7 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     else edited = 0;
     q->found = find(d, q->what, q->flags & ~FIND_BACK);
     break; }
-  case CMD_REPLACEALL: {
-    struct QFind *q = (struct QFind *)m->arg;
-    q->count = doc_replace_all(doc, q->what, q->with, q->flags & ~FIND_BACK);
-    if (!q->count) { DisplayBeep(NULL); edited = 0; }
-    d->caret = d->anchor = pos_clamp(doc, d->caret);
-    break; }
-  case CMD_COLUMNS: case CMD_LINENUM: case CMD_PAGEALIGN: case CMD_LINEOPTS: {
-    /* section formats: a new one for each section changed, on the paragraph that ends it (undoable) */
-    u32 a = 0, b = doc->np - 1, i;
-    if (m->cmd == CMD_COLUMNS) { a = b = doc_sect_end(doc, d->caret.para); }
-    if (in_table(&doc->p[doc_sect_end(doc, doc->np - 1)]->pf) && b == doc->np - 1) { DisplayBeep(NULL); edited = 0; break; }
-    doc_begin(doc, d->caret);
-    for (i = a; i <= b; i++) {
-      SectFmt s;
-      ParaFmt pf;
-      if (!doc->p[i]->pf.sect && i != doc->np - 1) continue;
-      if (in_table(&doc->p[i]->pf)) continue;
-      s = *doc_sect(doc, i);
-      if (m->cmd == CMD_COLUMNS) { if (m->arg) s.cols = (u8)m->arg; else s.colline = (u8)!s.colline; }
-      else if (m->cmd == CMD_LINENUM) s.linenum = (u8)m->arg;
-      else if (m->cmd == CMD_LINEOPTS) {
-        const struct QLineNum *q = (const struct QLineNum *)m->arg;
-        s.linenum = q->linenum; s.lnby = q->by; s.lnstart = q->start; s.lndist = q->dist;
-      }
-      else s.valign = (u8)m->arg;
-      memset(&pf, 0, sizeof pf);
-      if (!(pf.sect = (u16)doc_add_sect(doc, &s))) break;
-      doc_para_format(doc, i, i, PM_SECT, &pf);
-    }
-    doc_end(doc, d->caret);
-    break; }
-  case CMD_SECTBREAK: {
-    /* the paragraph before the caret ends a section like the one it is in; the one after starts as asked */
-    SectFmt s, t;
-    ParaFmt pf;
-    u32 e;
-    if (in_table(&doc->p[d->caret.para]->pf)) { DisplayBeep(NULL); edited = 0; break; }
-    doc_begin(doc, d->caret);
-    delete_sel(d);
-    s = *doc_sect(doc, d->caret.para);
-    s.titlepg = (u8)sect_titlepg(doc, &s, doc_last_sect(doc, d->caret.para));     /* (Word copies the section's settings) */
-    doc_insert(doc, &d->caret, "\n", 1, NULL);
-    memset(&pf, 0, sizeof pf);
-    if ((pf.sect = (u16)doc_add_sect(doc, &s))) doc_para_format(doc, d->caret.para - 1, d->caret.para - 1, PM_SECT, &pf);
-    e = doc_sect_end(doc, d->caret.para);
-    t = s; t.start = (u8)m->arg;
-    if (!in_table(&doc->p[e]->pf) && (pf.sect = (u16)doc_add_sect(doc, &t))) doc_para_format(doc, e, e, PM_SECT, &pf);
-    doc_end(doc, d->caret);
-    d->anchor = d->caret;
-    break; }
-  case CMD_HYPHENATE: doc->hyphenate = (u8)(m->arg != 0); doc->dirty = 1; break;
-  case CMD_DROPCAP: {
-    ParaFmt pf;
-    if (in_table(&doc->p[d->caret.para]->pf)) { DisplayBeep(NULL); edited = 0; break; }
-    memset(&pf, 0, sizeof pf);
-    pf.dropcap = (u8)((m->arg & 255) ? ((m->arg >> 8) & 255 ? (m->arg >> 8) & 255 : 3) : 0); pf.dropmargin = (u8)((m->arg & 255) == 2);
-    doc_para_format(doc, d->caret.para, d->caret.para, PM_DROP, &pf);
-    break; }
-  case CMD_DESIGN: doc->dirty = 1; break;
-  case CMD_COLBREAK:
-  case CMD_PAGEBREAK: {
-    ParaFmt pf;
-    doc_begin(doc, d->caret);
-    delete_sel(d);
-    doc_insert(doc, &d->caret, "\n", 1, NULL);
-    memset(&pf, 0, sizeof pf);
-    if (m->cmd == CMD_COLBREAK) pf.colbreak = 1; else pf.pagebreak = 1;
-    doc_para_format(doc, d->caret.para, d->caret.para, PM_BREAK, &pf);
-    doc_end(doc, d->caret);
-    d->anchor = d->caret;
-    break; }
   case CMD_TOP: d->caret = d->anchor = doc_start(doc); d->scrolly = 0; edited = 0; break;
-  case CMD_END: d->caret = d->anchor = doc_end_pos(doc); edited = 0; break;
-  case CMD_LINEBREAK: insert_text(d, "\v", 1); break;
-  case CMD_COLOR: v.color = (u32)m->arg; char_format(d, CM_COLOR, &v, 0); break;
-  case CMD_HIGHLIGHT: v.hl = (u32)m->arg == COLOR_AUTO ? 0 : HL_ON | ((u32)m->arg & 0xFFFFFF); char_format(d, CM_HL, &v, 0); break;
-  case CMD_GROW: case CMD_CLEARFMT: case CMD_CASE: {
-    Pos a, b;
-    if (!format_range(d, &a, &b)) { edited = 0; DisplayBeep(NULL); break; }
-    if (m->cmd == CMD_GROW) doc_grow(doc, a, b, (int)m->arg);
-    else if (m->cmd == CMD_CLEARFMT) doc_clear_format(doc, a, b);
-    else doc_change_case(doc, a, b, (int)m->arg);
-    break; }
   case CMD_MARKS: d->marks = !d->marks; edited = 0; relayout(d, obj); d->back_ok = 0; break;   /* (hidden text takes room while marks show: WP9) */
   case CMD_BRUSH:
     /* the format painter: the formatting at the caret goes to the next text selected (again: off) */
@@ -3370,28 +2975,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     doc_end(doc, d->caret);
     d->caret = d->anchor = pos_clamp(doc, d->caret);
     break; }
-  case CMD_NEXTNOTE: {
-    /* from the caret on, wrapping round once */
-    u32 pi = d->caret.para, off = d->caret.off + (d->caret.off + 4 <= doc->p[d->caret.para]->len && IS_NOTE(doc->p[d->caret.para]->t + d->caret.off) ? 4 : 0), n;
-    int found = 0;
-    for (n = 0; n <= doc->np && !found; n++, pi = (pi + 1) % doc->np, off = 0) {
-      Para *p = doc->p[pi];
-      u32 k;
-      for (k = off; k + 4 <= p->len; k++) if (IS_NOTE(p->t + k)) { d->caret.para = pi; d->caret.off = k; d->anchor = d->caret; found = 1; break; }
-    }
-    if (!found) DisplayBeep(NULL);
-    edited = 0;
-    break; }
-  case CMD_MERGE:
-    if (!tbl_merge(doc, sel_lo(d), sel_hi(d))) { DisplayBeep(NULL); edited = 0; }
-    else { d->caret = d->anchor = pos_clamp(doc, sel_lo(d)); }
-    break;
-  case CMD_SPLIT: { Pos c = d->caret; if (!tbl_split(doc, &c)) { DisplayBeep(NULL); edited = 0; } else d->caret = d->anchor = c; break; }
-  case CMD_VALIGN: case CMD_SHADE: {
-    Pos a = sel_lo(d), b = sel_hi(d);
-    if (!tbl_cell_format(doc, a, b, m->cmd == CMD_SHADE, (u32)m->arg)) { DisplayBeep(NULL); edited = 0; }
-    else { d->anchor = pos_clamp(doc, a); d->caret = pos_clamp(doc, b); }
-    break; }
   case CMD_COMMENT: {
     const struct QComment *q = (const struct QComment *)m->arg;
     if (q->edit >= 0 && q->edit < doc->ncomments) {
@@ -3407,152 +2990,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
       if (doc->ncomments == 1) close_fonts(d);              /* the first: room for the balloons */
     }
     break; }
-  case CMD_DELCOMMENT: {
-    int k = doc_comment_at(doc, has_sel(d) ? sel_lo(d) : d->caret, NULL, NULL);
-    if (k < 0 && has_sel(d)) { Pos q = sel_lo(d); q.off += 4 <= doc->p[q.para]->len - q.off ? 4 : 0; k = doc_comment_at(doc, q, NULL, NULL); }
-    if (k < 0 || !doc_delete_comment(doc, k)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = pos_clamp(doc, d->caret);
-    break; }
-  case CMD_NEXTCOMMENT: {
-    /* the next (arg > 0) or previous comment's range selected */
-    u32 pi = d->caret.para, n;
-    int dir = (int)m->arg, found = 0;
-    Pos at = d->caret;
-    for (n = 0; n <= doc->np && !found; n++) {
-      Para *q = doc->p[pi];
-      if (dir > 0) {
-        u32 k0 = pi == d->caret.para && n == 0 ? d->caret.off : 0, k;
-        for (k = k0; k + 4 <= q->len; k++) if (IS_CSTART(q->t + k) && !(pi == d->caret.para && n == 0 && k + 4 == d->caret.off)) { at.para = pi; at.off = k; found = 1; break; }
-        pi = (pi + 1) % doc->np;
-      } else {
-        u32 k = pi == d->caret.para && n == 0 ? d->caret.off : q->len;
-        while (k >= 4) {
-          k = (u32)utf8_prev(q->t, k);
-          if (IS_CSTART(q->t + k) && !(pi == d->caret.para && n == 0 && k + 4 >= d->caret.off)) { at.para = pi; at.off = k; found = 1; break; }
-        }
-        pi = pi ? pi - 1 : doc->np - 1;
-      }
-    }
-    if (found) {
-      Pos e;
-      int k = note_index(doc->p[at.para]->t + at.off);
-      if (!doc_comment_mark(doc, k, 1, &e)) e = at;
-      at.off += 4;
-      d->anchor = at; d->caret = pos_cmp(e, at) > 0 ? e : at;
-    } else DisplayBeep(NULL);
-    edited = 0;
-    break; }
-  case CMD_RESOLVE: {
-    /* arg: bit 0 accept (else reject), bits 1-2: 0 this change, 1 all, 2 this and on to the next */
-    int accept = (int)(m->arg & 1), how = (int)(m->arg >> 1);
-    Pos a, b;
-    if (how == 1) { a = doc_start(doc); b = doc_end_pos(doc); }
-    else if (has_sel(d)) { a = sel_lo(d); b = sel_hi(d); }
-    else {
-      /* the change at the caret, or the next one */
-      Para *q = doc->p[d->caret.para];
-      u32 r, rs = 0;
-      a = b = d->caret;
-      for (r = 0; r < q->nr; r++) {
-        if (rv_is_change(&q->r[r].f) && rs <= d->caret.off && q->r[r].end >= d->caret.off && q->r[r].end > rs) { a.off = rs; b.off = q->r[r].end; break; }
-        rs = q->r[r].end;
-      }
-      if (r == q->nr && !doc_next_change(doc, d->caret, 1, &a, &b)) { DisplayBeep(NULL); edited = 0; break; }
-    }
-    if (!doc_resolve(doc, a, b, accept)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = pos_clamp(doc, a);
-    if (how == 2 && doc_next_change(doc, d->caret, 1, &a, &b)) { d->anchor = a; d->caret = b; }
-    break; }
-  case CMD_NEXTCHANGE: {
-    Pos a, b;
-    if (doc_next_change(doc, (int)m->arg > 0 ? sel_hi(d) : sel_lo(d), (int)m->arg, &a, &b)) { d->anchor = a; d->caret = b; }
-    else DisplayBeep(NULL);
-    edited = 0;
-    break; }
-  case CMD_SORT:
-    if (!doc_sort(doc, sel_lo(d).para, sel_hi(d).para)) { DisplayBeep(NULL); edited = 0; }
-    else { d->anchor.para = sel_lo(d).para; d->anchor.off = 0; d->caret = d->anchor; }
-    break;
-  case CMD_TEXT: case CMD_REPLACE: insert_text(d, (const char *)m->arg, (u32)strlen((const char *)m->arg)); break;
-  case CMD_LINK: case CMD_UNLINK: {
-    /* on the selection, or on the whole link the caret is in */
-    const struct QLink *q = (const struct QLink *)m->arg;
-    Pos a = sel_lo(d), b = sel_hi(d), la, lb, end;
-    int ok;
-    if (!has_sel(d) && doc_link_at(doc, d->caret, &la, &lb)) { a = la; b = lb; }
-    doc_begin(doc, a);
-    if (m->cmd == CMD_LINK && q && q->text && q->text[0] && pos_cmp(a, b) && a.para == b.para) {
-      /* the text to show changed: it replaces what was there */
-      u32 n = b.off - a.off;
-      if (strlen(q->text) != n || memcmp(doc->p[a.para]->t + a.off, q->text, n)) { doc_delete(doc, a, b); b = a; }
-    }
-    ok = m->cmd == CMD_LINK ? (q && doc_set_link(doc, a, b, q->url, q->text, &end)) : doc_set_link(doc, a, b, NULL, NULL, &end);
-    doc_end(doc, ok ? end : a);
-    if (!ok) { DisplayBeep(NULL); edited = 0; break; }
-    d->anchor = d->caret = end; d->pending = 0;
-    break; }
-  case CMD_BLANKPAGE: {
-    /* a page break, an empty Normal paragraph, another page break; the caret on the empty page.
-       At a paragraph's start one split is enough: the empty part before it is the blank page */
-    ParaFmt pf;
-    u32 blank;
-    int start, k;
-    if (in_table(&doc->p[d->caret.para]->pf)) { DisplayBeep(NULL); edited = 0; break; }
-    doc_begin(doc, d->caret);
-    delete_sel(d);
-    start = d->caret.off == 0;
-    doc_insert(doc, &d->caret, "\n\n", start ? 1 : 2, NULL);
-    blank = d->caret.para - 1;
-    if ((k = doc_style(doc, "Normal")) >= 0) doc_apply_style(doc, blank, blank, k);
-    memset(&pf, 0, sizeof pf); pf.pagebreak = 1;
-    doc_para_format(doc, blank, d->caret.para, PM_BREAK, &pf);
-    d->caret.para = blank; d->caret.off = 0; d->anchor = d->caret;
-    doc_end(doc, d->caret);
-    break; }
-  case CMD_TOCREMOVE:
-    doc_begin(doc, d->caret);
-    if (!doc_toc_remove(doc, &d->caret)) { DisplayBeep(NULL); edited = 0; }
-    doc_end(doc, d->caret);
-    d->caret = d->anchor = pos_clamp(doc, d->caret);
-    break;
-  case CMD_SELUNIT: {
-    /* the sentence round the caret (to just after its full stop and the spaces after that), or the
-       whole paragraph */
-    Para *p = doc->p[d->caret.para];
-    u32 a = d->caret.off, b = d->caret.off;
-    if (m->arg) { a = 0; b = p->len; }
-    else {
-      while (a > 0 && !((p->t[a - 1] == ' ' || p->t[a - 1] == '\t') && a >= 2 && strchr(".!?", p->t[a - 2]))) a--;
-      while (b < p->len && !strchr(".!?", p->t[b])) b++;
-      while (b < p->len && strchr(".!?\"')", p->t[b])) b++;
-      while (b < p->len && p->t[b] == ' ') b++;
-    }
-    d->anchor.para = d->caret.para; d->anchor.off = a; d->caret.off = b;
-    edited = 0;
-    break; }
-  case CMD_TABLE: {
-    int rows = (int)((m->arg >> 8) & 0xFFFF), cols = (int)(m->arg & 255);
-    doc_begin(doc, d->caret);
-    delete_sel(d);
-    if (!tbl_insert(doc, &d->caret, rows, cols, in_table(&doc->p[d->caret.para]->pf) ? column_width(doc, d->caret.para) : table_room(doc, d->caret.para))) DisplayBeep(NULL);
-    doc_end(doc, d->caret);
-    d->anchor = d->caret;
-    break; }
-  case CMD_ROW_ABOVE: case CMD_ROW_BELOW: case CMD_COL_LEFT: case CMD_COL_RIGHT: case CMD_DEL_ROW: case CMD_DEL_COL: case CMD_DEL_TABLE: {
-    int r;
-    d->caret = sel_lo(d);
-    switch (m->cmd) {
-    case CMD_ROW_ABOVE: r = tbl_row_insert(doc, &d->caret, 0); break;
-    case CMD_ROW_BELOW: r = tbl_row_insert(doc, &d->caret, 1); break;
-    case CMD_COL_LEFT: r = tbl_col_insert(doc, &d->caret, 0); break;
-    case CMD_COL_RIGHT: r = tbl_col_insert(doc, &d->caret, 1); break;
-    case CMD_DEL_ROW: r = tbl_row_delete(doc, &d->caret); break;
-    case CMD_DEL_COL: r = tbl_col_delete(doc, &d->caret); break;
-    default: r = tbl_delete(doc, &d->caret);
-    }
-    if (!r) DisplayBeep(NULL);
-    d->anchor = d->caret;
-    break; }
   case CMD_GOTO: {
     u32 page;
     i32 x, y, h;
@@ -3566,30 +3003,12 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     update_prop(d);
     edited = 0;
     break; }
-  case CMD_INDENTS: {
-    const i32 *iv = (const i32 *)m->arg;
-    ParaFmt pf;
-    memset(&pf, 0, sizeof pf);
-    pf.left = iv[0]; pf.first = iv[1]; pf.right = iv[2];
-    doc_para_format(doc, sel_lo(d).para, sel_hi(d).para, PM_INDENT, &pf);
-    break; }
   case CMD_REFRESH: edited = 0; break;
   case CMD_SELECT: {
     const Pos *ab = (const Pos *)m->arg;
     d->anchor = pos_clamp(doc, ab[0]); d->caret = pos_clamp(doc, ab[1]);
     ensure_laid(d, obj, d->caret.para);
     edited = 0;
-    break; }
-  case CMD_PARAFMT: {
-    const struct QParaFmt *q = (const struct QParaFmt *)m->arg;
-    sel_para_format(d, q->mask, &q->pf);
-    break; }
-  case CMD_TABS: {
-    const struct QTabs *q = (const struct QTabs *)m->arg;
-    ParaFmt pf;
-    memset(&pf, 0, sizeof pf);
-    memcpy(pf.tabs, q->pos, sizeof pf.tabs); memcpy(pf.tabkind, q->kind, sizeof pf.tabkind); memcpy(pf.tablead, q->lead, sizeof pf.tablead);
-    doc_para_format(doc, sel_lo(d).para, sel_hi(d).para, PM_TABS, &pf);
     break; }
   case CMD_PAGESETUP: close_fonts(d); break;
   case CMD_STORY: {
@@ -3604,17 +3023,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     if (sv && sv->scroll >= 0) d->scrolly = sv->scroll;
     update_prop(d);
     edited = 0;
-    break; }
-  case CMD_PICTURE: {
-    Image *im;
-    char t[8];
-    i32 w;
-    if (m->arg < 0 || m->arg >= doc->nimages) { edited = 0; break; }
-    im = &doc->images[m->arg];
-    w = column_width(doc, sel_lo(d).para);
-    if (im->cx > w) { im->cy = (i32)((long)im->cy * w / im->cx); im->cx = w; }    /* not wider than the column */
-    pic_utf8(t, (int)m->arg);
-    insert_text(d, t, 4);
     break; }
   case CMD_GROUP: {
     /* the objects chosen together (Shift-click) made one group */
@@ -3647,70 +3055,12 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     if (i == d->lay->nfloats || !lay_restack(d->lay, i, (int)m->arg)) { DisplayBeep(NULL); edited = 0; break; }
     d->anchor = at; d->caret = at; d->caret.off += 4;
     break; }
-  case CMD_BOOKMARK: {
-    /* the selection, or with none the caret's paragraph, made the bookmark */
-    Pos a = sel_lo(d), b = sel_hi(d);
-    const char *nm = (const char *)m->arg;
-    if (!has_sel(d)) { a.off = 0; b = a; b.off = doc->p[a.para]->len; }
-    if (!nm || !nm[0] || !doc_set_bmark(doc, a, b, nm)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_UNBOOKMARK:
-    if (!m->arg || !doc_remove_bmark(doc, (const char *)m->arg)) { DisplayBeep(NULL); edited = 0; }
-    break;
   case CMD_GOTOBM: {
     Pos a, b;
     edited = 0;
     if (!m->arg || !doc_bmark_find(doc, (const char *)m->arg, &a, &b)) { DisplayBeep(NULL); break; }
     d->anchor = a; d->caret = b;
     ensure_laid(d, obj, b.para);
-    break; }
-  case CMD_XREF: {
-    /* the bookmark's text (one paragraph's worth) or the page-reference field, linked to the
-       bookmark (so Ctrl-click goes there), in the caret's formatting; one undo step with the hidden
-       bookmark a heading gets */
-    const struct QXref *q = (const struct QXref *)m->arg;
-    char name[64], url[80];
-    Pos a, b;
-    CharFmt f;
-    if (!q) { edited = 0; break; }
-    doc_begin(doc, d->caret);
-    delete_sel(d);
-    if (q->para >= 0 && (u32)q->para < doc->np) {
-      /* a heading: its own hidden bookmark (the one there, or a new one) */
-      Pos h;
-      int k;
-      h.para = (u32)q->para; h.off = 0;
-      k = doc_bmark_at(doc, h, &a, &b);
-      if (k && doc_bmark_name(doc, k)[0] == '_') strcpy(name, doc_bmark_name(doc, k));
-      else {
-        int n = 1;
-        do sprintf(name, "_Ref%d", n++); while (doc_bmark_find(doc, name, NULL, NULL));
-        b = h; b.off = doc->p[h.para]->len;
-        if (!doc_set_bmark(doc, h, b, name)) name[0] = 0;
-      }
-    } else if (q->name) { strncpy(name, q->name, sizeof name - 1); name[sizeof name - 1] = 0; }
-    else name[0] = 0;
-    if (!name[0] || !doc_bmark_find(doc, name, &a, &b)) { doc_end(doc, d->caret); DisplayBeep(NULL); edited = 0; break; }
-    sprintf(url, "#%.70s", name);
-    f = *para_fmt_before(doc->p[d->caret.para], d->caret.off);
-    f.link = (u16)doc_link(doc, url);
-    f.bmark = 0;
-    if (q->kind == 1) doc_insert(doc, &d->caret, FIELD_PAGEREF, 3, &f);
-    else {
-      /* its text, up to its paragraph's end, without objects, notes or fields */
-      char t[256];
-      u32 i, n = 0, e = a.para == b.para ? b.off : doc->p[a.para]->len;
-      const char *s = doc->p[a.para]->t;
-      for (i = a.off; i < e && n < sizeof t - 4; ) {
-        if (i + 4 <= e && (IS_PIC(s + i) || IS_NOTE(s + i) || IS_MARK(s + i) || IS_ENOTE(s + i))) { i += 4; continue; }
-        if (i + 3 <= e && IS_FIELD(s + i)) { i += 3; continue; }
-        if (s[i] == '\t' || s[i] == '\v') { t[n++] = ' '; i++; continue; }
-        t[n++] = s[i++];
-      }
-      if (n) doc_insert(doc, &d->caret, t, n, &f);
-    }
-    doc_end(doc, d->caret);
-    d->anchor = d->caret;
     break; }
   case CMD_OBJALIGN: {
     /* one object: aligned to the margins (as Word, by its alignment settings, so it stays there);
@@ -3807,166 +3157,8 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     } else if (doc_set_object(doc, at, &im) < 0) { edited = 0; break; }
     d->anchor = at; d->caret = at; d->caret.off += 4;
     break; }
-  case CMD_SHAPE: {
-    int sh = (int)m->arg, k = doc_add_shape(doc, sh < 0 ? -1 : sh, sh < 0 ? 2880 : 1440, sh < 0 || sh == SH_LINE || sh == SH_ARROW ? 1440 / (sh < 0 ? 1 : 2) : 1440);
-    char t[8];
-    if (k < 0) { edited = 0; break; }
-    /* at the paragraph's top left in its column, in front of the text (a text box: square) */
-    doc->images[k].hrel = POS_COLUMN; doc->images[k].x = 0; doc->images[k].vrel = POS_PARA; doc->images[k].y = 0;
-    pic_utf8(t, k);
-    d->caret = d->anchor = sel_hi(d);           /* after the selection (another object, say), not over it */
-    insert_text(d, t, 4);
-    d->anchor = d->caret; d->anchor.off -= 4;
-    break; }
-  case CMD_SETSTYLE: {
-    struct QStyle *q = (struct QStyle *)m->arg;
-    int k = doc_set_style(doc, q->k, &q->s);
-    if (k < 0) { DisplayBeep(NULL); edited = 0; break; }
-    q->k = k;
-    break; }
-  case CMD_DELSTYLE: if (!doc_delete_style(doc, (int)m->arg)) { DisplayBeep(NULL); edited = 0; } break;
-  case CMD_CHARSTYLE: {
-    Pos a = sel_lo(d), b = sel_hi(d);
-    if (!has_sel(d)) { select_word(d); a = sel_lo(d); b = sel_hi(d); }
-    if (!pos_cmp(a, b) || !doc_char_style(doc, a, b, (int)m->arg)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_CHARFMT: {
-    const struct QCharFmt *q = (const struct QCharFmt *)m->arg;
-    char_format(d, q->mask, &q->cf, 0);
-    break; }
-  case CMD_LISTPRESET: {
-    int l = doc_list_preset(doc, (int)m->arg);
-    if (!l || !doc_list_apply(doc, sel_lo(d).para, sel_hi(d).para, l)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_LISTDEF: {
-    int l = doc_add_list(doc, (const ListDef *)m->arg);
-    if (!l || !doc_list_apply(doc, sel_lo(d).para, sel_hi(d).para, l)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_LISTRESTART: if (!doc_list_restart(doc, d->caret.para, (int)m->arg)) { DisplayBeep(NULL); edited = 0; } break;
-  case CMD_LISTCONTINUE: if (!doc_list_continue(doc, d->caret.para)) { DisplayBeep(NULL); edited = 0; } break;
-  case CMD_HEADNUM: if (!doc_heading_numbering(doc, (int)m->arg)) { DisplayBeep(NULL); edited = 0; } break;
-  case CMD_DOCLOOK: {
-    int kind = (int)(m->arg >> 8), v = (int)(m->arg & 255), ok;
-    ok = kind == 0 ? doc_style_set(doc, v) : kind == 1 ? doc_theme_fonts(doc, v) : kind == 2 ? doc_para_spacing(doc, v) :
-         kind == 3 ? doc_color_set(doc, v) : doc_theme(doc, v);
-    if (!ok) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_PAGECOLOR:   /* not in the undo history, like the page setup */
-    if (doc->pagecolor == (u32)m->arg) { edited = 0; break; }
-    doc->pagecolor = (u32)m->arg;
-    doc->dirty = 1;
-    break;
   case CMD_PASTEAS: paste_as(d, (int)m->arg); break;
-  case CMD_PICSIZE: {
-    Pos at, end;
-    Image *im;
-    u8 *copy;
-    int k, nk;
-    char t[8];
-    CharFmt f;
-    i32 w;
-    if (!pic_near(d, &at) || (k = pic_index(doc->p[at.para]->t + at.off)) >= doc->nimages) { DisplayBeep(NULL); edited = 0; break; }
-    im = &doc->images[k];
-    w = column_width(doc, at.para) * (i32)m->arg / 100;
-    if (w < 60) w = 60;
-    /* a new entry at the new size takes the old one's place in the text: an edit like any other, so undoable */
-    if (!(copy = (u8 *)malloc(im->len))) { edited = 0; break; }
-    memcpy(copy, im->data, im->len);
-    nk = doc_add_image(doc, copy, im->len, w, (i32)((long)w * doc->images[k].ph / (doc->images[k].pw ? doc->images[k].pw : 1)));
-    if (nk < 0) { edited = 0; break; }
-    f = *para_fmt_at(doc->p[at.para], at.off);
-    end = at; end.off += 4;
-    pic_utf8(t, nk);
-    doc_begin(doc, at);
-    doc_delete(doc, at, end);
-    doc_insert(doc, &at, t, 4, &f);
-    doc_end(doc, at);
-    d->anchor = at; d->anchor.off -= 4; d->caret = at;          /* the picture stays selected */
-    break; }
-  case CMD_HEADERROW: {
-    Para *cp = doc->p[d->caret.para];
-    u32 a, b, i;
-    u8 on;
-    if (!in_table(&cp->pf)) { DisplayBeep(NULL); edited = 0; break; }
-    on = (u8)!cp->pf.cell.header;
-    a = tbl_first(doc, d->caret.para); b = tbl_end(doc, d->caret.para);
-    doc_begin(doc, d->caret);
-    for (i = a; i < b; i++)
-      if (doc->p[i]->pf.cell.row == cp->pf.cell.row) { ParaFmt pf = doc->p[i]->pf; pf.cell.header = on; doc_para_format(doc, i, i, PM_CELL, &pf); }
-    doc_end(doc, d->caret);
-    break; }
-  case CMD_TSTYLE: case CMD_TLOOK: {
-    Table *t = doc_table(doc, &doc->p[d->caret.para]->pf);
-    Pos c = d->caret;
-    u16 look;
-    int ts;
-    if (!t) { DisplayBeep(NULL); edited = 0; break; }
-    look = t->look; ts = t->tstyle;
-    if (m->cmd == CMD_TSTYLE) ts = (int)m->arg; else look ^= (u16)m->arg;
-    if (!tbl_apply_style(doc, &c, ts, look)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = c; if (!has_sel(d)) d->anchor = c;
-    break; }
-  case CMD_TBORDERS: {
-    const struct QBorders *q = (const struct QBorders *)m->arg;
-    Pos a = has_sel(d) ? d->anchor : d->caret, b = d->caret;
-    if (!in_table(&doc->p[d->caret.para]->pf) || !tbl_borders(doc, a, b, q->which, q->style, q->width, q->color)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_TSELECT: {
-    u16 t = doc->p[d->caret.para]->pf.cell.table;
-    const Cell *c = &doc->p[d->caret.para]->pf.cell;
-    u32 a, b, i;
-    int r, rows = 0;
-    if (!t) { DisplayBeep(NULL); edited = 0; break; }
-    a = tbl_first(doc, d->caret.para); b = tbl_end(doc, d->caret.para);
-    for (i = a; i < b; i++) { const Cell *x = cell_in(&doc->p[i]->pf, t); if (x && x->row + 1 > rows) rows = x->row + 1; }
-    switch ((int)m->arg) {
-    case 0: select_cell(d, d->caret.para); break;
-    case 1: {                                   /* the column: from its top cell to its bottom one */
-      u32 top = cell_para_at(doc, t, a, b, 0, c->col), bot = b;
-      for (r = rows - 1; r >= 0 && bot >= b; r--) bot = cell_para_at(doc, t, a, b, r, c->col);
-      if (top >= b || bot >= b) { DisplayBeep(NULL); break; }
-      d->anchor.para = top; d->anchor.off = 0;
-      d->caret.para = cell_end(doc, bot) - 1; d->caret.off = doc->p[d->caret.para]->len;
-      break; }
-    case 2: {
-      u32 first = cell_para_at(doc, t, a, b, c->row, 0), last = row_last(doc, t, a, b, c->row);
-      if (first >= b) first = d->caret.para;
-      d->anchor.para = first; d->anchor.off = 0;
-      d->caret.para = last < b ? last : d->caret.para; d->caret.off = doc->p[d->caret.para]->len;
-      break; }
-    default:
-      d->anchor.para = a; d->anchor.off = 0; d->caret.para = b - 1; d->caret.off = doc->p[b - 1]->len;
-    }
-    edited = 0;
-    break; }
   case CMD_TGRID: d->tgrid = !d->tgrid; edited = 0; break;
-  case CMD_TPROPS: {
-    const struct QTableProps *q = (const struct QTableProps *)m->arg;
-    Table *t = doc_table(doc, &doc->p[d->caret.para]->pf), nt;
-    Pos c = d->caret, a = has_sel(d) ? sel_lo(d) : d->caret, b = has_sel(d) ? sel_hi(d) : d->caret;
-    if (!t) { DisplayBeep(NULL); edited = 0; break; }
-    nt = *t;
-    nt.jc = q->jc; nt.indent = q->indent; nt.autofit = q->autofit;
-    nt.marl = q->marl; nt.marr = q->marr; nt.mart = q->mart; nt.marb = q->marb;
-    doc_begin(doc, c);
-    tbl_set_table(doc, &c, &nt);
-    a.para = a.para >= tbl_first(doc, c.para) ? a.para : c.para; b.para = b.para < tbl_end(doc, c.para) ? b.para : c.para;
-    tbl_cell_format(doc, a, b, TF_ROWH, (u32)(i32)q->rowh);
-    tbl_cell_format(doc, a, b, TF_CANTSPLIT, q->cantsplit);
-    tbl_cell_format(doc, a, b, TF_HEADER, q->header);
-    doc_end(doc, c);
-    d->caret = pos_clamp(doc, d->caret); d->anchor = pos_clamp(doc, d->anchor);
-    break; }
-  case CMD_SPLITCELLS: {
-    Pos c = d->caret;
-    if (!tbl_split_cells(doc, &c, (int)((m->arg >> 8) & 255), (int)(m->arg & 255))) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = c;
-    break; }
-  case CMD_SPLITTABLE: {
-    Pos c = d->caret;
-    if (!tbl_split_table(doc, &c)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = c;
-    break; }
   case CMD_AUTOFIT: {
     Table *t = doc_table(doc, &doc->p[d->caret.para]->pf), nt;
     Layout *L = paged_layout(d);
@@ -3981,30 +3173,6 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
       memcpy(nt.grid, grid, (size_t)n * sizeof(i32));
       nt.autofit = m->arg == 0; nt.indent = 0;
     }
-    if (!tbl_set_table(doc, &c, &nt)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = c; d->anchor = pos_clamp(doc, d->anchor);
-    break; }
-  case CMD_ROWH: {
-    Pos a = has_sel(d) ? sel_lo(d) : d->caret, b = has_sel(d) ? sel_hi(d) : d->caret;
-    if (!tbl_cell_format(doc, a, b, TF_ROWH, (u32)m->arg)) { DisplayBeep(NULL); edited = 0; }
-    break; }
-  case CMD_COLW: case CMD_DISTCOLS: {
-    Table *t = doc_table(doc, &doc->p[d->caret.para]->pf), nt;
-    Pos c = d->caret;
-    int r0, r1, c0, c1, k;
-    i32 sum = 0;
-    if (!t) { DisplayBeep(NULL); edited = 0; break; }
-    sel_rect(d, &r0, &r1, &c0, &c1);
-    nt = *t;
-    if (m->cmd == CMD_DISTCOLS && c0 == c1) { c0 = 0; c1 = t->ncols - 1; }    /* nothing selected across: every column */
-    for (k = c0; k <= c1 && k < t->ncols; k++) sum += t->grid[k];
-    {
-      /* each selected column that wide (one merged cell alone: its columns share the width) */
-      const Cell *cc = &doc->p[d->caret.para]->pf.cell;
-      int per = r0 == r1 && c0 == cc->col && c1 == cc->col + cc->span - 1 ? cc->span : 1;
-      for (k = c0; k <= c1 && k < t->ncols; k++) nt.grid[k] = m->cmd == CMD_COLW ? (i32)m->arg / per : sum / (c1 - c0 + 1);
-    }
-    for (k = 0; k < nt.ncols; k++) if (nt.grid[k] < 240) nt.grid[k] = 240;
     if (!tbl_set_table(doc, &c, &nt)) { DisplayBeep(NULL); edited = 0; break; }
     d->caret = c; d->anchor = pos_clamp(doc, d->anchor);
     break; }
@@ -4030,49 +3198,17 @@ static ULONG do_command(struct IClass *cl, Object *obj, struct MUIP_Quill_Comman
     pb.para = row_last(doc, t, a, b, r1); pb.off = 0;
     if (pa.para >= b || pb.para >= b || !tbl_cell_format(doc, pa, pb, TF_ROWH, (u32)(i32)(total / nr))) { DisplayBeep(NULL); edited = 0; }
     break; }
-  case CMD_TSORT: {
-    const struct QSort *q = (const struct QSort *)m->arg;
-    Pos c = d->caret;
-    if (!tbl_sort(doc, &c, q->col, q->desc, q->numeric, q->header)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = c;
+  default: {
+    /* the editing commands that need only the document and the selection: the core's */
+    Ed e;
+    int r;
+    ed_get(d, &e);
+    r = ed_command(&e, (unsigned)m->cmd, (long)m->arg);
+    if (r == ED_NOTMINE) { edited = 0; break; }
+    ed_put(d, &e);
+    if (r & ED_BEEP) DisplayBeep(NULL);
+    edited = r & ED_EDITED;
     break; }
-  case CMD_TOTEXT: {
-    Pos c = d->caret;
-    if (!tbl_to_text(doc, &c, (int)m->arg)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = c;
-    break; }
-  case CMD_TOTABLE: {
-    Pos c = d->caret;
-    if (!tbl_from_text(doc, sel_lo(d).para, sel_hi(d).para, (int)m->arg, para_page(doc, sel_lo(d).para)->width - para_page(doc, sel_lo(d).para)->left - para_page(doc, sel_lo(d).para)->right, &c)) { DisplayBeep(NULL); edited = 0; break; }
-    d->caret = d->anchor = c;
-    break; }
-  case CMD_FORMULA: {
-    struct QFormula *q = (struct QFormula *)m->arg;
-    if (!(q->ok = tbl_formula(doc, d->caret, q->expr, q->result, sizeof q->result))) { edited = 0; break; }
-    insert_text(d, q->result, (u32)strlen(q->result));
-    break; }
-  case CMD_COLEDGE: {
-    const struct QColEdge *q = (const struct QColEdge *)m->arg;
-    Table *t = doc_table(doc, &doc->p[d->caret.para]->pf), nt;
-    Pos c = d->caret;
-    i32 left = 0;
-    int k = q->edge;
-    if (!t || doc->p[d->caret.para]->pf.cell.table != q->table || k < 1 || k > t->ncols) { edited = 0; break; }
-    nt = *t;
-    for (left = 0, k = 0; k < q->edge - 1; k++) left += t->grid[k];
-    k = q->edge;
-    /* the column left of the edge takes the new width; the one right of it gives or takes the difference (the last edge: the table's width changes) */
-    {
-      i32 w = q->x - left, diff;
-      if (w < 240) w = 240;
-      diff = w - t->grid[k - 1];
-      if (k < t->ncols) { if (t->grid[k] - diff < 240) diff = t->grid[k] - 240; nt.grid[k] = t->grid[k] - diff; }
-      nt.grid[k - 1] = t->grid[k - 1] + diff;
-    }
-    if (!tbl_set_table(doc, &c, &nt)) { edited = 0; break; }
-    d->caret = c; d->anchor = pos_clamp(doc, d->anchor);
-    break; }
-  default: edited = 0;
   }
   if (qlog) { fprintf(qlog, "  flags after %d\n", para_fmt_at(doc->p[sel_lo(d).para], sel_lo(d).off)->flags); fflush(qlog); }
   refresh(d, obj, edited);
@@ -4786,16 +3922,6 @@ static int key(struct Data *d, Object *obj, struct IntuiMessage *im)
   refresh(d, obj, edited || d->stale);
   d->stale = 0;
   return 1;
-}
-/* select the caret's word and the spaces after it (a double-click) */
-static void select_word(struct Data *d)
-{
-  Para *p = d->doc->p[d->caret.para];
-  Pos a = d->caret, b = d->caret;
-  while (a.off > 0 && p->t[a.off - 1] != ' ' && p->t[a.off - 1] != '\t') a.off = (u32)utf8_prev(p->t, a.off);
-  while (b.off < p->len && p->t[b.off] != ' ' && p->t[b.off] != '\t') b.off = (u32)utf8_next(p->t, p->len, b.off);
-  while (b.off < p->len && p->t[b.off] == ' ') b.off++;                /* and the space after it, as Word */
-  d->anchor = a; d->caret = b;
 }
 /* the dragged object let go at mx, my: moved or sized there (one undo step) */
 static void obj_drop(struct Data *d, Object *obj, LONG mx, LONG my)
