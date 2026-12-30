@@ -26,14 +26,15 @@ ap.add_argument('--work', required=True)
 ap.add_argument('--config', required=True)
 ap.add_argument('--lang', default='en')
 ap.add_argument('--chunk', type=int, default=150, help='commands a run (each Copperline run kept short)')
-ap.add_argument('--wait', type=int, default=50, help='ticks (1/50 s) between commands')
+ap.add_argument('--wait', type=int, default=25, help='ticks (1/50 s) between commands')
 ap.add_argument('--secs', type=float, default=0, help='emulated seconds a run (default: from chunk and wait)')
 ap.add_argument('--shots', default='', help='a folder for screenshots, one taken each --shot-every seconds')
 ap.add_argument('--shot-every', type=float, default=0)
 ap.add_argument('--out', default='/tmp/quill-runall')
-ap.add_argument('--mhz', type=int, default=100, help='the emulated 68040\'s clock (25 is a real one; faster runs the suite sooner)')
+ap.add_argument('--mhz', type=int, default=25, help='the emulated 68040\'s clock (25 is a real one; faster runs the suite sooner)')
 ap.add_argument('--from', dest='start', type=int, default=0)
 ap.add_argument('--to', dest='stop', type=int, default=-1)
+ap.add_argument('--hide', type=int, default=1, help='the page view hidden while the commands run (much quicker; windows and requesters as ever)')
 ap.add_argument('--only', default='', help='a file of command lines to run instead of every command')
 a = ap.parse_args()
 
@@ -62,8 +63,8 @@ def run_from(k, total):
     if os.path.exists(log): os.replace(log, log + '.old')
     with open(os.path.join(a.work, 'autorun'), 'w') as f:
         f.write('Wait 20\nStack 300000\nCD Work:Quill\n')
-        f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d\n' % (k, a.wait))
-    secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 3.0)
+        f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d CMDHIDE=%d\n' % (k, a.wait, a.hide))
+    secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 6.0)
     cmd = ['flock', '/tmp/claude-0/copperline.lock', 'copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
     shots = []
     if a.shots and a.shot_every:

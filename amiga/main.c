@@ -5118,7 +5118,7 @@ static int route(ULONG *idp)
 static ULONG *test_ids; static LONG *test_vals; static UBYTE *test_hasv;
 static int test_n, test_i;
 static LONG test_next, test_wait = 100;
-static int test_from, test_all;
+static int test_from, test_all, test_hide;
 static const char *test_file;
 static ULONG test_ver;                   /* the document's version after the last reset: unchanged, nothing to undo */
 static int test_skip(ULONG id)
@@ -5413,6 +5413,7 @@ int main(int argc, char **argv)
     else if (!strncmp(argv[i], "CMDWAIT=", 8)) test_wait = atol(argv[i] + 8);
     else if (!strncmp(argv[i], "CMDFROM=", 8)) test_from = (int)atol(argv[i] + 8);
     else if (!strncmp(argv[i], "CMDALL=", 7)) test_all = atol(argv[i] + 7) != 0;
+    else if (!strncmp(argv[i], "CMDHIDE=", 8)) test_hide = atol(argv[i] + 8) != 0;
     else if (!Strnicmp((STRPTR)argv[i], (STRPTR)"PUBSCREEN=", 10)) { strncpy(arg_screen, argv[i] + 10, sizeof arg_screen - 1); arg_screen[sizeof arg_screen - 1] = 0; }
     else if (!start[0]) strncpy(start, argv[i], sizeof start - 1);       /* a document to start with */
   }
@@ -5521,6 +5522,7 @@ int main(int argc, char **argv)
   }
   if (test_file) {
     test_load(test_file);
+    if (test_n && test_hide) set(view, MUIA_ShowMe, FALSE);      /* (CMDHIDE=1: the page not drawn, so each command is quicker) */
     if (test_n) { test_running = 1; test_win = win; test_i = test_from; test_next = ticks() + 4 * test_wait; lang_missing_hook = test_tr_missing; }
   }
   /* the input loop. NewInput lets MUI deal with whatever Intuition sent (redraws, typing in the page,

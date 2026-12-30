@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "merge.h"
+#include "cfb.h"
 #include "docx.h"
 #include "zip.h"
 #include "xml.h"
@@ -591,6 +592,262 @@ MergeData *md_load_docx(const u8 *data, size_t len, char *err, size_t errcap)
   return m;
 }
 
+/* ------------------------------------------------------------------ (parity 2026-12) .ods and .xls */
+/* a grid of cells' text being filled, then turned into a MergeData (the first row with anything in it
+   names the columns) */
+typedef struct { char ***g; int rowcap, nr, nc; } Grid;
+static void grid_put(Grid *G, int r, int c, const char *v, size_t n)
+{
+  char *t;
+  if (r < 0 || c < 0 || r >= MD_MAXROWS || c >= MD_MAXCOLS || !n) return;
+  if (r >= G->rowcap) {
+    int ncap = r + 64, i;
+    char ***g = (char ***)realloc(G->g, (size_t)ncap * sizeof(char **));
+    if (!g) return;
+    G->g = g;
+    for (i = G->rowcap; i < ncap; i++) G->g[i] = NULL;
+    G->rowcap = ncap;
+  }
+  if (!G->g[r] && !(G->g[r] = (char **)calloc(MD_MAXCOLS, sizeof(char *)))) return;
+  if (!(t = (char *)malloc(n + 1))) return;
+  memcpy(t, v, n); t[n] = 0;
+  free(G->g[r][c]);
+  G->g[r][c] = t;
+  if (r + 1 > G->nr) G->nr = r + 1;
+  if (c + 1 > G->nc) G->nc = c + 1;
+}
+static MergeData *grid_done(Grid *G, char *err, size_t errcap)
+{
+  MergeData *m = NULL;
+  int r, c;
+  for (r = 0; r < G->nr && !G->g[r]; r++) ;
+  if (r < G->nr) {
+    const char *names[MD_MAXCOLS];
+    for (c = 0; c < G->nc; c++) names[c] = G->g[r][c] ? G->g[r][c] : "";
+    if ((m = md_new(G->nc, names)))
+      for (r++; r < G->nr; r++) {
+        const char *cells[MD_MAXCOLS];
+        if (!G->g[r]) continue;
+        for (c = 0; c < G->nc; c++) cells[c] = G->g[r][c] ? G->g[r][c] : "";
+        if (md_add_row(m, cells) < 0) break;
+      }
+    if (!m) snprintf(err, errcap, "Quill ran out of memory.");
+  } else snprintf(err, errcap, "The spreadsheet's first sheet is empty.");
+  for (r = 0; r < G->rowcap; r++) if (G->g[r]) { for (c = 0; c < MD_MAXCOLS; c++) free(G->g[r][c]); free(G->g[r]); }
+  free(G->g);
+  memset(G, 0, sizeof *G);
+  return m;
+}
+/* OpenDocument spreadsheet (.ods): content.xml's first table, cells' shown text (text:p, text:s for
+   spaces), repeated rows and columns (rows repeated beyond the data, as LibreOffice writes to the
+   sheet's end, are empty and add nothing) */
+MergeData *md_load_ods(const u8 *data, size_t len, char *err, size_t errcap)
+{
+  ZipReader z;
+  char *ct;
+  size_t n;
+  Xml x;
+  Grid G;
+  int row = -1, col = 0, intable = 0, done = 0, rrep = 1, crep = 1, depth0 = 0;
+  Buf cell;
+  memset(&G, 0, sizeof G);
+  if (!zip_open(&z, data, len)) { snprintf(err, errcap, "It isn't a spreadsheet."); return NULL; }
+  if (!(ct = zpart(&z, "content.xml", &n))) { zip_close(&z); snprintf(err, errcap, "It isn't a spreadsheet."); return NULL; }
+  buf_init(&cell);
+  xml_init(&x, ct, n);
+  while (!done && xml_next(&x) != XT_EOF) {
+    if (x.type == XT_START && !strcmp(x.name, "table") && !intable) { intable = 1; continue; }
+    if (!intable) continue;
+    if (x.type == XT_END && !strcmp(x.name, "table")) { done = 1; break; }
+    if (x.type == XT_START && !strcmp(x.name, "table-row")) {
+      const char *rp = xml_attr(&x, "number-rows-repeated");
+      rrep = rp ? atoi(rp) : 1; if (rrep < 1) rrep = 1; if (rrep > 64) rrep = 64;
+      row++; col = 0;
+      continue;
+    }
+    if (x.type == XT_START && (!strcmp(x.name, "table-cell") || !strcmp(x.name, "covered-table-cell"))) {
+      const char *cp = xml_attr(&x, "number-columns-repeated");
+      int r, k, empty = x.pending_end;
+      crep = cp ? atoi(cp) : 1; if (crep < 1) crep = 1; if (crep > MD_MAXCOLS) crep = MD_MAXCOLS;
+      cell.len = 0; if (cell.data) cell.data[0] = 0;
+      if (!empty) {
+        int paras = 0;
+        depth0 = x.depth;
+        while (xml_next(&x) != XT_EOF && !(x.type == XT_END && x.depth < depth0)) {
+          if (x.type == XT_START && !strcmp(x.name, "p")) { if (paras++) buf_addc(&cell, ' '); }
+          else if (x.type == XT_START && !strcmp(x.name, "s")) { const char *c2 = xml_attr(&x, "c"); int q = c2 ? atoi(c2) : 1; while (q-- > 0 && q < 100) buf_addc(&cell, ' '); }
+          else if (x.type == XT_START && !strcmp(x.name, "tab")) buf_addc(&cell, ' ');
+          else if (x.type == XT_TEXT) buf_add(&cell, x.text.data, x.text.len);
+        }
+      }
+      if (cell.len) for (r = 0; r < rrep; r++) for (k = 0; k < crep; k++) grid_put(&G, row + r, col + k, cell.data, cell.len);
+      col += crep;
+      continue;
+    }
+    if (x.type == XT_END && !strcmp(x.name, "table-row")) { row += rrep - 1; rrep = 1; if (row >= MD_MAXROWS) break; }
+  }
+  xml_free(&x);
+  buf_free(&cell);
+  free(ct);
+  zip_close(&z);
+  return grid_done(&G, err, errcap);
+}
+/* ---- Excel 97-2003 (.xls, BIFF8): the Workbook stream of the compound file; the shared strings
+   (SST with its CONTINUE records), then the first sheet's cells: strings (LABELSST, LABEL), numbers
+   (NUMBER, RK, MULRK, a FORMULA's cached number) shown as Excel's General format would */
+static u16 le16(const u8 *p) { return (u16)(p[0] | p[1] << 8); }
+static u32 le32(const u8 *p) { return (u32)p[0] | (u32)p[1] << 8 | (u32)p[2] << 16 | (u32)p[3] << 24; }
+static double le_double(const u8 *p)
+{
+  union { double d; u8 b[8]; } u;
+  int i, big = 1;
+  { union { u16 s; u8 b[2]; } t; t.s = 1; big = t.b[0] == 0; }
+  for (i = 0; i < 8; i++) u.b[big ? 7 - i : i] = p[i];
+  return u.d;
+}
+static double rk_value(u32 rk)
+{
+  double v;
+  if (rk & 2) v = (double)((i32)rk >> 2);
+  else { u8 b[8]; u32 hi = rk & 0xFFFFFFFCUL; memset(b, 0, 4); b[4] = (u8)hi; b[5] = (u8)(hi >> 8); b[6] = (u8)(hi >> 16); b[7] = (u8)(hi >> 24); v = le_double(b); }
+  return rk & 1 ? v / 100 : v;
+}
+static void num_out(double v, char *out, size_t cap)
+{
+  if (v == (double)(long)v && v > -1e15 && v < 1e15) snprintf(out, cap, "%ld", (long)v);
+  else { char *e; snprintf(out, cap, "%.10g", v); if ((e = strchr(out, 'e'))) { (void)e; } }
+}
+/* a BIFF8 string (XLUnicodeString or its rich/extended forms) at p (avail bytes) of cch characters with
+   flags at p[0]: UTF-8 into o; the bytes used (*used), what's left of a string continued in the next
+   CONTINUE record (*left, characters) */
+static void biff_chars(const u8 *p, size_t avail, int wide, u32 cch, Buf *o, u32 *took, size_t *used)
+{
+  u32 k = 0;
+  size_t i = 0;
+  while (k < cch && i + (wide ? 2u : 1u) <= avail) {
+    u32 c = wide ? le16(p + i) : p[i];
+    char u[8];
+    buf_add(o, u, (size_t)utf8_put(u, c ? c : 0x20));
+    i += wide ? 2 : 1; k++;
+  }
+  *took = k; *used = i;
+}
+MergeData *md_load_xls(const u8 *data, size_t len, char *err, size_t errcap)
+{
+  Cfb cf;
+  u8 *wb = NULL;
+  size_t wn = 0, pos = 0;
+  char **sst = NULL;
+  long nsst = 0, maxsst = 0;
+  long sheet = -1;
+  Grid G;
+  memset(&G, 0, sizeof G);
+  if (!cfb_open(&cf, data, len)) { snprintf(err, errcap, "It isn't a spreadsheet."); return NULL; }
+  if (!(wb = cfb_read_path(&cf, "Workbook", &wn)) && !(wb = cfb_read_path(&cf, "Book", &wn))) {
+    cfb_close(&cf); snprintf(err, errcap, "Old Excel (.xls) and Access files can't be read: save the list as .xlsx or CSV."); return NULL;
+  }
+  cfb_close(&cf);
+  /* the globals: SST and the first sheet's BOUNDSHEET offset */
+  while (pos + 4 <= wn) {
+    u16 type = le16(wb + pos), rl = le16(wb + pos + 2);
+    const u8 *r = wb + pos + 4;
+    if (pos + 4 + rl > wn) break;
+    if (type == 0x0085 && sheet < 0 && rl >= 4) sheet = (long)le32(r);           /* BOUNDSHEET */
+    else if (type == 0x00FC && rl >= 8 && !sst) {                               /* SST */
+      /* the strings, across this record and the CONTINUE records after it */
+      const u8 *q = r + 8;
+      size_t avail = rl - 8, npos = pos + 4 + rl;
+      long want = (long)le32(r + 4), k;
+      if (want > 200000) want = 200000;
+      if (!(sst = (char **)calloc((size_t)(want > 0 ? want : 1), sizeof(char *)))) break;
+      maxsst = want;
+      for (k = 0; k < want; k++) {
+        u32 cch, took, runs = 0, ext = 0;
+        u8 fl;
+        Buf o;
+        size_t used;
+        if (avail < 3) {
+          /* the next CONTINUE */
+          if (npos + 4 > wn || le16(wb + npos) != 0x003C) break;
+          q = wb + npos + 4; avail = le16(wb + npos + 2); npos += 4 + avail;
+          if (npos > wn) break;
+        }
+        cch = le16(q); fl = q[2]; q += 3; avail -= 3;
+        if (fl & 8) { if (avail < 2) break; runs = le16(q); q += 2; avail -= 2; }
+        if (fl & 4) { if (avail < 4) break; ext = le32(q); q += 4; avail -= 4; }
+        buf_init(&o);
+        for (;;) {
+          biff_chars(q, avail, fl & 1, cch, &o, &took, &used);
+          q += used; avail -= used; cch -= took;
+          if (!cch) break;
+          /* continued: the next CONTINUE starts with its own flags byte (wide or not) */
+          if (npos + 4 > wn || le16(wb + npos) != 0x003C) { cch = 0; break; }
+          q = wb + npos + 4; avail = le16(wb + npos + 2); npos += 4 + avail;
+          if (npos > wn || !avail) { cch = 0; break; }
+          fl = (u8)((fl & ~1) | (q[0] & 1)); q++; avail--;
+        }
+        /* the rich text runs and the extension after it, perhaps across a CONTINUE too */
+        {
+          size_t skip = (size_t)runs * 4 + ext;
+          while (skip) {
+            if (avail >= skip) { q += skip; avail -= skip; skip = 0; }
+            else {
+              skip -= avail;
+              if (npos + 4 > wn || le16(wb + npos) != 0x003C) { skip = 0; break; }
+              q = wb + npos + 4; avail = le16(wb + npos + 2); npos += 4 + avail;
+            }
+          }
+        }
+        sst[k] = o.data ? buf_take(&o) : str_dup("");
+        nsst = k + 1;
+      }
+      pos = npos;
+      continue;
+    } else if (type == 0x000A && sheet >= 0) break;                             /* the globals' EOF */
+    pos += 4 + rl;
+  }
+  if (sheet < 0 || (size_t)sheet >= wn) { snprintf(err, errcap, "The spreadsheet's first sheet is empty."); goto done; }
+  /* the first sheet's cells */
+  pos = (size_t)sheet;
+  while (pos + 4 <= wn) {
+    u16 type = le16(wb + pos), rl = le16(wb + pos + 2);
+    const u8 *r = wb + pos + 4;
+    char out[64];
+    if (pos + 4 + rl > wn) break;
+    if (type == 0x000A) break;                                                  /* EOF */
+    if (type == 0x00FD && rl >= 10) {                                           /* LABELSST */
+      u32 k = le32(r + 6);
+      if ((long)k < nsst && sst[k]) grid_put(&G, le16(r), le16(r + 2), sst[k], strlen(sst[k]));
+    } else if (type == 0x0204 && rl >= 9) {                                     /* LABEL */
+      Buf o;
+      u32 took;
+      size_t used;
+      buf_init(&o);
+      biff_chars(r + 9, rl - 9, r[8] & 1, le16(r + 6), &o, &took, &used);
+      if (o.data) grid_put(&G, le16(r), le16(r + 2), o.data, o.len);
+      buf_free(&o);
+    } else if (type == 0x0203 && rl >= 14) {                                    /* NUMBER */
+      num_out(le_double(r + 6), out, sizeof out); grid_put(&G, le16(r), le16(r + 2), out, strlen(out));
+    } else if (type == 0x027E && rl >= 10) {                                    /* RK */
+      num_out(rk_value(le32(r + 6)), out, sizeof out); grid_put(&G, le16(r), le16(r + 2), out, strlen(out));
+    } else if (type == 0x00BD && rl >= 6) {                                     /* MULRK */
+      int c, c0 = le16(r + 2), c1 = le16(r + rl - 2), row = le16(r);
+      for (c = c0; c <= c1 && 4 + (size_t)(c - c0) * 6 + 6 <= rl; c++) {
+        num_out(rk_value(le32(r + 4 + (c - c0) * 6 + 2)), out, sizeof out);
+        grid_put(&G, row, c, out, strlen(out));
+      }
+    } else if (type == 0x0006 && rl >= 14) {                                    /* FORMULA: a number result */
+      if (!(r[12] == 0xFF && r[13] == 0xFF)) { num_out(le_double(r + 6), out, sizeof out); grid_put(&G, le16(r), le16(r + 2), out, strlen(out)); }
+    }
+    pos += 4 + rl;
+  }
+done:
+  { long k; for (k = 0; k < nsst; k++) free(sst[k]); (void)maxsst; }
+  free(sst);
+  free(wb);
+  return grid_done(&G, err, errcap);
+}
+
 MergeData *md_load_file(const char *path, char *err, size_t errcap)
 {
   size_t n;
@@ -600,9 +857,10 @@ MergeData *md_load_file(const char *path, char *err, size_t errcap)
   if (n >= 4 && data[0] == 'P' && data[1] == 'K') {
     ZipReader z;
     int isdoc = 0;
-    if (zip_open(&z, data, n)) { isdoc = zip_find(&z, "word/document.xml") >= 0; zip_close(&z); }
-    m = isdoc ? md_load_docx(data, n, err, errcap) : md_load_xlsx(data, n, err, errcap);
-  } else if (n >= 8 && data[0] == 0xD0 && data[1] == 0xCF) snprintf(err, errcap, "Old Excel (.xls) and Access files can't be read: save the list as .xlsx or CSV.");
+    int isods = 0;
+    if (zip_open(&z, data, n)) { isdoc = zip_find(&z, "word/document.xml") >= 0; isods = zip_find(&z, "content.xml") >= 0 && zip_find(&z, "xl/workbook.xml") < 0; zip_close(&z); }
+    m = isdoc ? md_load_docx(data, n, err, errcap) : isods ? md_load_ods(data, n, err, errcap) : md_load_xlsx(data, n, err, errcap);
+  } else if (n >= 8 && data[0] == 0xD0 && data[1] == 0xCF) m = md_load_xls(data, n, err, errcap);       /* (parity: .xls; an Access file says it can't be read) */
   else {
     m = md_load_text(data, n);
     if (!m) snprintf(err, errcap, "The file has no recipients.");

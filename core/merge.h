@@ -51,6 +51,8 @@ int  md_col(const MergeData *m, const char *name);       /* by name (case and '_
 MergeData *md_load_text(const u8 *data, size_t len);
 MergeData *md_load_xlsx(const u8 *data, size_t len, char *err, size_t errcap);
 MergeData *md_load_docx(const u8 *data, size_t len, char *err, size_t errcap);
+MergeData *md_load_ods(const u8 *data, size_t len, char *err, size_t errcap);   /* (parity) OpenDocument spreadsheet: its first table */
+MergeData *md_load_xls(const u8 *data, size_t len, char *err, size_t errcap);   /* (parity) Excel 97-2003 (BIFF8): its first sheet */
 MergeData *md_load_file(const char *path, char *err, size_t errcap);
 /* the list as CSV (UTF-8, quoted where needed, CRLF), malloc'd */
 char *md_csv(const MergeData *m, size_t *len);

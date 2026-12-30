@@ -12,6 +12,7 @@
 #include "../core/table.h"
 #include "../core/fmtio.h"
 #include "../core/math.h"
+#include "../core/merge.h"
 
 /* Options > Proofing: words in capitals, Internet and file addresses */
 static void spelling_options(void)
@@ -242,8 +243,44 @@ static void latex(void)
   } else printf("  %s\n", err);
 }
 
+/* .ods and .xls as mail-merge recipient lists (LibreOffice's of tests' own CSV) */
+static void merge_sheets(void)
+{
+  static const char *const files[] = { "tests/data/merge-lo.ods", "tests/data/merge-lo.xls" };
+  int f;
+  for (f = 0; f < 2; f++) {
+    char err[200] = "", w[160];
+    MergeData *m = md_load_file(files[f], err, sizeof err);
+    snprintf(w, sizeof w, "merge from %s: four columns, three recipients", files[f]);
+    ok(w, m && m->ncols == 4 && m->nrows == 3 && !strcmp(m->cols[0], "Name") && !strcmp(m->cols[3], "Note"));
+    if (!m) { printf("  %s\n", err); continue; }
+    snprintf(w, sizeof w, "merge from %s: the cells' text (numbers as shown, accents, commas)", files[f]);
+    ok(w, md_col(m, "City") == 1 && !strcmp(m->cell[0][0], "Ann Example") && !strcmp(m->cell[1][1], "K\xc3\xb6ln") && !strcmp(m->cell[0][2], "12.5") &&
+       !strcmp(m->cell[2][2], "1000000") && !strcmp(m->cell[0][3], "first, with comma") && !strcmp(m->cell[1][3], ""));
+    md_free(m);
+  }
+  {
+    /* damaged copies: read safely (ASan watches) */
+    size_t n, k;
+    u8 *orig = file_read("tests/data/merge-lo.xls", &n), *b = orig ? (u8 *)malloc(n) : NULL;
+    unsigned seed = 12345;
+    int t, safe = 1;
+    for (t = 0; b && t < 300; t++) {
+      char err[200];
+      MergeData *m;
+      memcpy(b, orig, n);
+      for (k = 0; k < 8; k++) { seed = seed * 1103515245u + 12345u; b[(seed >> 8) % n] = (u8)(seed >> 3); }
+      m = md_load_xls(b, n, err, sizeof err);
+      md_free(m);
+    }
+    ok("merge from .xls: 300 damaged copies read safely", safe && b);
+    free(b); free(orig);
+  }
+}
+
 void test_wp_parity(void)
 {
+  merge_sheets();
   latex();
   wrap_sides();
   change_dates();

@@ -1295,7 +1295,7 @@ static void select_existing(void)
   m = mi();
   if (!m) return;
   snprintf(path, sizeof path, "%s", m->src);
-  if (!wp_file_request(0, "Select Data Source", path, sizeof path, "#?.(csv|txt|tab|xlsx|docx)")) return;
+  if (!wp_file_request(0, "Select Data Source", path, sizeof path, "#?.(csv|txt|tab|xlsx|xls|ods|docx)")) return;
   set(wp_app(), MUIA_Application_Sleep, TRUE);
   md = md_load_file(path, err, sizeof err);
   set(wp_app(), MUIA_Application_Sleep, FALSE);
@@ -1303,7 +1303,7 @@ static void select_existing(void)
   snprintf(m->src, sizeof m->src, "%s", path);
   m->dtype[0] = 0; m->connect[0] = 0;
   dot = strrchr(path, '.');
-  if (dot && str_ieq(dot, ".xlsx")) strcpy(m->table, "Sheet1$"); else m->table[0] = 0;
+  if (dot && (str_ieq(dot, ".xlsx") || str_ieq(dot, ".xls") || str_ieq(dot, ".ods"))) strcpy(m->table, "Sheet1$"); else m->table[0] = 0;
   m->nfilt = 0; memset(m->sortcol, 0, sizeof m->sortcol); memset(m->map, 0, sizeof m->map);
   if (m->type == MT_NONE) m->type = MT_LETTERS;
   merge_set_data(doc(), md);
@@ -1395,7 +1395,7 @@ static void button(LONG code)
       const char *dot = strrchr(m->src, '.');
       MergeData *cp;
       int r;
-      if (dot && (str_ieq(dot, ".xlsx") || str_ieq(dot, ".docx"))) { wp_ask("OK", tr("This list is edited in its own program; Quill edits text (CSV) lists."), NULL); break; }
+      if (dot && (str_ieq(dot, ".xlsx") || str_ieq(dot, ".xls") || str_ieq(dot, ".ods") || str_ieq(dot, ".docx"))) { wp_ask("OK", tr("This list is edited in its own program; Quill edits text (CSV) lists."), NULL); break; }
       if (!(cp = md_new(m->data->ncols, (const char *const *)m->data->cols))) break;
       for (r = 0; r < m->data->nrows; r++) { md_add_row(cp, (const char *const *)m->data->cell[r]); }
       for (r = 0; r < m->data->nrows && r < cp->nrows; r++) cp->on[r] = m->data->on[r];
