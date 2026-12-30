@@ -38,12 +38,16 @@ pictures (`v:background`), kerning and ligatures in layout, tracking style chang
 tagged PDF, WMF/EMF pictures, more than 8 tab stops a paragraph, positional tabs placed, table row exceptions,
 the rest of the 🟨 lines (see their text), WP30's languages.
 
-Amiga runs (Copperline, OS 3.1.4, MUI 3.8, PrismRTG, 68040 at 100 MHz): the first 40 commands ran with their
-windows and requesters logged (Find and Replace 360x118 fits; About's requester; Open, Save As and Save As
-Text's file requesters cancelled). Cut, Copy and Redo took 12-45 emulated seconds each there (clipboard.device
-in the emulator?). Later runs stopped at "Building the window" with the same environment that had worked;
-the shared emulator lock was also held for long stretches by another session. See the report of the run in the
-pull request; the whole list in English and German is still to be run (tests/amiga/runall.py, a few hours).
+Amiga runs (Copperline, OS 3.1.4, MUI 3.8, PrismRTG, 68040 at 100 MHz, `CMDHIDE=1`): all 1178 expanded
+commands (every command id; a ribbon list's first and last entries) ran in English and in German, two Copperline
+runs each, with no command stopping Quill; 208 windows opened (126-127 different ones), none bigger than 640x480
+or off the screen (the largest, the equation galleries' pop-ups, 360x439); 35 requesters and 23 file requesters
+logged. The German run found strings shown in English (fixed: the Symbol window's "from", the Field and Index
+windows' labels, the roman numeral list names, Word's built-in style names in the style lists; the
+Options keyboard list still shows command help cut short untranslated in places, and KeyTips' letters show as
+they are). Cut, Copy and Redo took 12-45 emulated seconds each (clipboard.device in the emulator). Two runs
+earlier in the day stopped at "Building the window" and a later identical one didn't: not understood (the
+emulator lock was shared with another session then). Not yet re-run after the German fixes.
 
 ## Merged into master (done)
 
