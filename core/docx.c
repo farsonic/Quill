@@ -6677,7 +6677,7 @@ void doc_format_pattern(int saving, char *out, size_t cap)
   out[o++] = ')'; out[o] = 0;
 }
 /* the first format whose sniff knows the bytes, else the one the name's ending names, else plain text */
-const char *doc_load_path;
+const char *doc_load_path, *doc_save_path;
 Doc *doc_load_file(const char *path, unsigned *lost, char *err, size_t errcap)
 {
   size_t n;
@@ -6712,8 +6712,10 @@ int doc_save_file(Doc *d, const char *path)
   const DocFormat *f = doc_format_for_name(path, 1);
   u8 *data;
   field_set_filename(d, path);          /* (WP1: FILENAME) */
+  doc_save_path = path;
   if (d->removepi) inspect_remove(d, INS_PROPS);   /* (Options > Save: personal information taken out on each save) */
   data = (f ? f : &fmt_txt)->save(d, &n);
+  doc_save_path = NULL;
   int ok;
   if (data && f == &fmt_docx) data = prot_save_encrypt(d, data, &n);   /* (WP7: encrypted with its password) */
   if (!data) return 0;

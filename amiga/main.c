@@ -3556,6 +3556,7 @@ static void latin1_utf8(const char *s, char *u, size_t cap)
   for (; *s && o + 4 < cap; s++) o += (size_t)utf8_put(u + o, (u8)*s);
   u[o] = 0;
 }
+struct Library *RexxSysBase;             /* (amiga.lib's CheckRexxMsg and SetRexxVar use it; opened for VAR and STEM) */
 static struct RexxMsg *rexx_msg;          /* the message being answered (its variables: VAR, STEM) */
 static char *rexxbuf;                    /* RESULT, kept until the next command (MUI copies it) */
 
@@ -5442,7 +5443,7 @@ static int rh_setvar(void *u, const char *name, const char *value)
   char n[160], *v;
   size_t k, len = strlen(value);
   int r;
-  if (!rexx_msg || !CheckRexxMsg(rexx_msg)) return 0;
+  if (!RexxSysBase || !rexx_msg || !CheckRexxMsg(rexx_msg)) return 0;
   for (k = 0; name[k] && k < sizeof n - 1; k++) n[k] = (char)(name[k] >= 'a' && name[k] <= 'z' ? name[k] - 32 : name[k]);
   n[k] = 0;
   if (!(v = (char *)malloc(len + 1))) return 0;
@@ -5481,6 +5482,7 @@ static struct Hook rxhook;
 static void rexx_setup(void)
 {
   rx_version = QUILL_NAME;
+  RexxSysBase = OpenLibrary((STRPTR)"rexxsyslib.library", 36);   /* (none: VAR and STEM give RC 10) */
   memset(&rxhook, 0, sizeof rxhook);
   rxhook.h_Entry = (HOOKFUNC)rexx_entry;
 }
@@ -5693,6 +5695,7 @@ done:
   if (qlog) { fclose(qlog); qlog = NULL; }
   if (DiskfontBase) CloseLibrary(DiskfontBase);
   if (MUIMasterBase) CloseLibrary(MUIMasterBase);
+  if (RexxSysBase) CloseLibrary(RexxSysBase);
   if (KeymapBase) CloseLibrary(KeymapBase);
   if (UtilityBase) CloseLibrary(UtilityBase);
   if (LayersBase) CloseLibrary(LayersBase);

@@ -24,6 +24,9 @@
 #include "docx.h"
 #include "fmtio.h"
 #include "image.h"
+#include "zip.h"
+#include "refs.h"
+#include "info.h"
 
 /* ================================================================== */
 /* writing */
@@ -65,6 +68,36 @@ static int note_num(int *order, int *n, int k)
   for (i = 0; i < *n; i++) if (order[i] == k) return i + 1;
   order[(*n)++] = k;
   return *n;
+}
+/* a picture read from a file (Image.src) that is still beside the file being written, with the same
+   bytes: then Markdown names it rather than carrying it as a data: URI */
+static int src_still_there(const Image *im)
+{
+  char path[600];
+  const char *base = doc_save_path ? doc_save_path : "", *cut = base, *k;
+  size_t bl, n;
+  u8 *data;
+  int same;
+  if (!im->src[0] || im->src[0] == '/' || strchr(im->src, ':')) return 0;   /* (only names relative to the document) */
+  for (k = base; *k; k++) if (*k == '/' || *k == ':') cut = k + 1;
+  bl = (size_t)(cut - base);
+  if (bl + strlen(im->src) + 1 > sizeof path) return 0;
+  memcpy(path, base, bl);
+  {
+    /* its %xx escapes undone, as fmt_fetch read it */
+    const char *q = im->src;
+    char *o = path + bl;
+    for (; *q; q++) {
+      int hi = q[0] == '%' && q[1] && q[2] ? (q[1] >= '0' && q[1] <= '9' ? q[1] - '0' : (q[1] | 32) >= 'a' && (q[1] | 32) <= 'f' ? (q[1] | 32) - 'a' + 10 : -1) : -1;
+      int lo = hi >= 0 ? (q[2] >= '0' && q[2] <= '9' ? q[2] - '0' : (q[2] | 32) >= 'a' && (q[2] | 32) <= 'f' ? (q[2] | 32) - 'a' + 10 : -1) : -1;
+      if (hi >= 0 && lo >= 0) { *o++ = (char)(hi * 16 + lo); q += 2; } else *o++ = *q;
+    }
+    *o = 0;
+  }
+  if (!(data = file_read(path, &n))) return 0;
+  same = n == im->len && crc32_update(0, data, n) == im->srccrc && im->srccrc == crc32_update(0, im->data, im->len);
+  free(data);
+  return same;
 }
 /* a paragraph's text with its emphasis, code, links, pictures and notes */
 static void md_runs(MW *w, const Para *p, int intable, int notes)
@@ -154,9 +187,17 @@ static void md_runs(MW *w, const Para *p, int intable, int notes)
         if (im && im->kind == OBJ_PICTURE && im->data && (im->type == IMG_PNG || im->type == IMG_JPEG)) {
           buf_adds(b, "![");
           md_esc(b, im->alt, (u32)strlen(im->alt), 0, 1);
-          buf_printf(b, "](data:image/%s;base64,", im->type == IMG_PNG ? "png" : "jpeg");
-          b64_encode(b, im->data, im->len);
-          buf_addc(b, ')');
+          if (src_still_there(im)) {
+            /* (feedback 1, item 9) the file it was read from, by the same name */
+            int angle = strpbrk(im->src, " ()<>") != NULL;
+            buf_adds(b, angle ? "](<" : "](");
+            buf_adds(b, im->src);
+            buf_adds(b, angle ? ">)" : ")");
+          } else {
+            buf_printf(b, "](data:image/%s;base64,", im->type == IMG_PNG ? "png" : "jpeg");
+            b64_encode(b, im->data, im->len);
+            buf_addc(b, ')');
+          }
         }
         atstart = 0;
         i += 4;
@@ -180,6 +221,17 @@ static void md_runs(MW *w, const Para *p, int intable, int notes)
 static void md_indent(Buf *b, int n) { while (n-- > 0) buf_addc(b, ' '); }
 static int md_table(MW *w, Para **p, u32 i, u32 end);
 /* the blocks of paragraphs a..b */
+/* q a Caption paragraph saying what the picture alone in pic's paragraph says in its alt text: the
+   caption Markdown reading made (feedback 1, item 7), so not written again */
+static int is_alt_caption(const Doc *d, const Para *pic, const Para *q)
+{
+  int n, k = doc_style((Doc *)d, "Caption");
+  const Image *im;
+  if (k < 0 || q->pf.style != k || pic->len != 4 || !IS_PIC(pic->t)) return 0;
+  n = pic_index(pic->t);
+  im = n >= 0 && n < d->nimages ? &d->images[n] : NULL;
+  return im && im->alt[0] && strlen(im->alt) == q->len && !memcmp(im->alt, q->t, q->len);
+}
 static void md_blocks(MW *w, Para **p, u32 a, u32 b)
 {
   Doc *d = w->d;
@@ -192,6 +244,12 @@ static void md_blocks(MW *w, Para **p, u32 a, u32 b)
     if (!first) buf_addc(o, '\n');
     first = 0;
     if (top_cell(&q->pf)->table) { i = (u32)md_table(w, p, i, b); continue; }
+    if (i > a && is_alt_caption(d, p[i - 1], q)) {
+      /* (the picture's alt text says it: nor the blank line before it) */
+      o->len--; o->data[o->len] = 0;
+      i++;
+      continue;
+    }
     if (fmt_is_code_style(d, k)) {
       /* a fenced block: as many backticks as the text's longest run, plus one */
       u32 e = i, j;
@@ -224,8 +282,39 @@ static void md_blocks(MW *w, Para **p, u32 a, u32 b)
       u16 list = q->pf.list;
       col[0] = 0;
       memset(num, 0, sizeof num);
-      while (i < b && p[i]->pf.list == list && !top_cell(&p[i]->pf)->table) {
+      while (i < b && !top_cell(&p[i]->pf)->table) {
         const Para *r = p[i];
+        if (r->pf.list != list) {
+          /* (feedback 1, item 8) a code block or paragraph indented into the item before, with more
+             items after it: written inside the item, indented to its text */
+          u32 e = i;
+          int code = 0;
+          while (e < b && !p[e]->pf.list && p[e]->pf.left > 0 && !top_cell(&p[e]->pf)->table) e++;
+          if (prevlvl < 0 || e == i || e >= b || p[e]->pf.list != list) break;
+          while (i < e) {
+            int ind = col[prevlvl + 1];
+            if (fmt_is_code_style(d, p[i]->pf.style)) {
+              u32 c;
+              if (!code) { buf_addc(o, '\n'); md_indent(o, ind); buf_adds(o, "```\n"); code = 1; }
+              md_indent(o, ind);
+              for (c = 0; c < p[i]->len; c++) {
+                if (((u8)p[i]->t[c] == 0xF3 || (u8)p[i]->t[c] == 0xF4) && c + 4 <= p[i]->len) { c += 3; continue; }
+                if (IS_FIELD(p[i]->t + c)) { c += 2; continue; }
+                buf_addc(o, p[i]->t[c] == '\v' ? '\n' : p[i]->t[c]);
+              }
+              buf_addc(o, '\n');
+            } else {
+              if (code) { md_indent(o, ind); buf_adds(o, "```\n"); code = 0; }
+              buf_addc(o, '\n'); md_indent(o, ind);
+              md_runs(w, p[i], 0, 1);
+              buf_addc(o, '\n');
+            }
+            i++;
+          }
+          if (code) { md_indent(o, col[prevlvl + 1]); buf_adds(o, "```\n"); }
+          buf_addc(o, '\n');
+          continue;
+        }
         const ListLevel *lv;
         char mark[16];
         int z;
@@ -334,6 +423,40 @@ static void md_notes(MW *w, int end)
     buf_addc(o, '\n');
   }
 }
+/* a YAML string, quoted */
+static void yaml_str(Buf *b, const char *key, const char *v)
+{
+  buf_adds(b, key); buf_adds(b, ": \"");
+  for (; *v; v++) { if (*v == '"' || *v == '\\') buf_addc(b, '\\'); buf_addc(b, *v == '\v' ? ' ' : *v); }
+  buf_adds(b, "\"\n");
+}
+/* (feedback 1, item 4) a document that starts with its title (a Title paragraph with the
+   document's title) gets YAML front matter, as a Markdown file with one comes back: the title,
+   subtitle, author and description, the Title and Subtitle paragraphs left out of the body.
+   The first paragraph to write */
+static u32 front_matter(MW *w)
+{
+  Doc *d = w->d;
+  int kt = doc_style(d, "Title"), ks = doc_style(d, "Subtitle");
+  u32 first = 0;
+  const char *v;
+  if (!d->title[0] || !d->np || kt < 0 || d->p[0]->pf.style != kt || top_cell(&d->p[0]->pf)->table) return 0;
+  if (d->p[0]->len != strlen(d->title) || memcmp(d->p[0]->t, d->title, d->p[0]->len)) return 0;
+  buf_adds(w->b, "---\n");
+  yaml_str(w->b, "title", d->title);
+  first = 1;
+  if (d->np > 1 && ks >= 0 && d->p[1]->pf.style == ks) {
+    char *u = str_ndup(d->p[1]->t, d->p[1]->len);
+    if (u && !strpbrk(u, "\xEE\xF3\xF4")) { yaml_str(w->b, "subtitle", u); first = 2; }
+    free(u);
+  }
+  if (d->author[0]) yaml_str(w->b, "author", d->author);
+  if ((v = info_str(d, IP_SUBJECT)) && v[0] && first < 2) yaml_str(w->b, "subject", v);
+  if ((v = info_str(d, IP_DESCRIPTION)) && v[0]) yaml_str(w->b, "description", v);
+  if ((v = info_str(d, IP_KEYWORDS)) && v[0]) yaml_str(w->b, "keywords", v);
+  buf_adds(w->b, "---\n\n");
+  return first;
+}
 static u8 *md_save(Doc *d, size_t *len)
 {
   Buf b;
@@ -346,7 +469,7 @@ static u8 *md_save(Doc *d, size_t *len)
   w.noteorder = (int *)malloc((size_t)(d->nnotes + 1) * sizeof(int));
   w.enoteorder = (int *)malloc((size_t)(d->nenotes + 1) * sizeof(int));
   if (!w.noteorder || !w.enoteorder) { free(w.noteorder); free(w.enoteorder); return NULL; }
-  md_blocks(&w, d->p, 0, d->np);
+  md_blocks(&w, d->p, front_matter(&w), d->np);
   md_notes(&w, 0);
   md_notes(&w, 1);
   free(w.noteorder); free(w.enoteorder);
@@ -559,6 +682,10 @@ static void finish_link(MR *m, int open, const char *url, int image)
       Image *im = &m->d->images[idx];
       i32 maxw = fmt_text_width(m->d);
       strncpy(im->alt, alt, sizeof im->alt - 1);
+      if (strncmp(url, "data:", 5) && !strstr(url, "://") && strlen(url) < sizeof im->src) {
+        strcpy(im->src, url);
+        im->srccrc = crc32_update(0, im->data, im->len);
+      }
       if (im->cx > maxw) { im->cy = (i32)((long)im->cy * maxw / im->cx); im->cx = maxw; }
       pic_utf8(ref, idx);
       add_text(m, ref, 4);
@@ -801,6 +928,23 @@ static void inlines(MR *m, const char *s, size_t n)
   emphasis(m, 0, m->npc);
 }
 /* the pieces into paragraph p, on top of the style's character format cf */
+/* the HTML Code character style (Word's, for code in a line of text), made if the document hasn't
+   one: Courier New, two points smaller than Normal (10 pt beside 12), at least 8 pt; -1 no room */
+static int code_cstyle(Doc *d)
+{
+  int k = doc_style(d, "HTMLCode");
+  Style s;
+  if (k < 0) k = doc_style_by_name(d, "HTML Code");
+  if (k >= 0 && d->styles[k].type == ST_CHAR) return k;
+  memset(&s, 0, sizeof s);
+  s.cf = d->styles[0].cf;
+  s.cf.font = (u8)doc_font(d, "Courier New");
+  s.cf.size = (u16)(d->styles[0].cf.size > 20 ? d->styles[0].cf.size - 4 : 16);
+  s.cf.cstyle = 0;
+  strcpy(s.id, "HTMLCode"); strcpy(s.name, "HTML Code");
+  s.type = ST_CHAR;
+  return doc_add_style_from(d, &s, -1);
+}
 static void emit_pieces(MR *m, Para *p, const CharFmt *cf)
 {
   int k;
@@ -815,7 +959,12 @@ static void emit_pieces(MR *m, Para *p, const CharFmt *cf)
     if (q->fmt & MF_UL) { f.flags |= CF_UNDERLINE; f.ul = UL_SINGLE; }
     if (q->fmt & MF_SUP) f.flags |= CF_SUPER;
     if (q->fmt & MF_SUB) f.flags |= CF_SUB;
-    if (q->fmt & MF_CODE) f.font = (u8)doc_font(m->d, "Courier New");
+    if (q->fmt & MF_CODE) {
+      /* (feedback 1, item 6) the HTML Code character style: Courier New two points under the body */
+      int k = code_cstyle(m->d);
+      if (k > 0) { f.cstyle = (u8)k; f.font = m->d->styles[k].cf.font; f.size = m->d->styles[k].cf.size; }
+      else f.font = (u8)doc_font(m->d, "Courier New");
+    }
     if (q->link) fmt_link_cf(m->d, &f, doc_link_url(m->d, q->link));
     if (q->len == 4 && (IS_NOTE(m->text.data + q->off) || IS_ENOTE(m->text.data + q->off))) f = *cf;
     para_append(p, m->text.data + q->off, q->len, &f);
@@ -874,6 +1023,21 @@ static void flush_para(MB *b)
     if (p->len == 2 && (u8)p->t[0] == 0xC2 && (u8)p->t[1] == 0xA0) { Para *q = para_new(&p->pf, &p->r[0].f); para_free(p); p = q; }
   }
   add_para(b, p, b->pnote);
+  if (p && !b->pnote && p->len == 4 && IS_PIC(p->t) && !b->nitems) {
+    /* (feedback 1, item 7) a picture alone in its paragraph: its alt text as a caption under it,
+       as pandoc makes a figure (not for pictures in a line of text) */
+    int n = pic_index(p->t);
+    const Image *im = n >= 0 && n < b->d->nimages ? &b->d->images[n] : NULL;
+    if (im && im->alt[0]) {
+      int k = refs_style(b->d, RS_CAPTION, 1);
+      ParaFmt pf = b->d->styles[k > 0 ? k : 0].pf;
+      Para *c;
+      pf.style = (u8)(k > 0 ? k : 0);
+      pf.align = p->pf.align;
+      c = para_new(&pf, &b->d->styles[k > 0 ? k : 0].cf);
+      if (c) { para_append(c, im->alt, (u32)strlen(im->alt), &b->d->styles[k > 0 ? k : 0].cf); add_para(b, c, 0); }
+    }
+  }
   b->para.len = 0; b->para.data[0] = 0;
   b->pnote = 0;
 }
@@ -1005,6 +1169,98 @@ static Doc *md_load(const u8 *data, size_t len, unsigned *lost, char *err, size_
     buf_addc(&src, '\n');
   }
   s = src.data; len = src.len;
+  /* (feedback 1, item 4) YAML front matter: "---" on the first line, "key: value" lines, "---" or
+     "..." to end it. title, subtitle, author, subject/description and keywords go into the
+     document's properties (pandoc's way), the title and subtitle also as Title and Subtitle
+     paragraphs at the top; the other keys are passed over */
+  if (len > 4 && !strncmp(s, "---", 3)) {
+    size_t i = 3, e, endat = 0;
+    char title[128] = "", subtitle[200] = "", author[128] = "", subject[200] = "", desc[400] = "", keys[200] = "";
+    char *list = NULL;                      /* the key a "- item" line adds to */
+    size_t listcap = 0;
+    int okfm = 1;
+    while (i < len && s[i] == ' ') i++;
+    if (i < len && s[i] == '\n') {
+      size_t ln0 = i + 1;
+      /* find its end first: a front matter has key: lines and its closing line within 200 lines */
+      int lines = 0;
+      for (e = ln0; e < len && lines < 200; lines++) {
+        size_t z = e;
+        while (z < len && s[z] != '\n') z++;
+        if ((z - e >= 3 && (!strncmp(s + e, "---", 3) || !strncmp(s + e, "...", 3)))) {
+          size_t y = e + 3;
+          while (y < z && s[y] == ' ') y++;
+          if (y == z) { endat = z + 1; break; }
+        }
+        e = z + 1;
+      }
+      if (endat) {
+        size_t a = ln0;
+        while (a < endat && okfm) {
+          size_t z = a, k, v, ve;
+          while (z < len && s[z] != '\n') z++;
+          if (z + 1 == endat) break;
+          k = a;
+          if (z == a || s[a] == '#') { a = z + 1; continue; }
+          if (s[a] == ' ' || s[a] == '-') {
+            /* a list's entry ("- name") under the key before */
+            size_t q = a;
+            while (q < z && s[q] == ' ') q++;
+            if (q < z && s[q] == '-' && list) {
+              size_t o = strlen(list);
+              q++;
+              while (q < z && s[q] == ' ') q++;
+              ve = z; while (ve > q && s[ve - 1] == ' ') ve--;
+              if (ve > q && (s[q] == '"' || s[q] == '\'') && s[ve - 1] == s[q] && ve - q >= 2) { q++; ve--; }
+              if (o && o + 2 < listcap) { strcpy(list + o, "; "); o += 2; }
+              if (o + (ve - q) < listcap) { memcpy(list + o, s + q, ve - q); list[o + ve - q] = 0; }
+            }
+            a = z + 1;
+            continue;
+          }
+          while (k < z && s[k] != ':') k++;
+          if (k == z || k == a) { okfm = 0; break; }
+          v = k + 1;
+          while (v < z && s[v] == ' ') v++;
+          ve = z; while (ve > v && (s[ve - 1] == ' ' || s[ve - 1] == '\r')) ve--;
+          if (ve > v && (s[v] == '"' || s[v] == '\'') && s[ve - 1] == s[v] && ve - v >= 2) { v++; ve--; }
+          {
+            char key[32];
+            size_t kl = k - a < sizeof key - 1 ? k - a : sizeof key - 1, j;
+            char *to = NULL;
+            size_t cap = 0;
+            for (j = 0; j < kl; j++) key[j] = (char)(s[a + j] >= 'A' && s[a + j] <= 'Z' ? s[a + j] + 32 : s[a + j]);
+            key[kl] = 0;
+            if (!strcmp(key, "title")) { to = title; cap = sizeof title; }
+            else if (!strcmp(key, "subtitle")) { to = subtitle; cap = sizeof subtitle; }
+            else if (!strcmp(key, "author")) { to = author; cap = sizeof author; }
+            else if (!strcmp(key, "subject")) { to = subject; cap = sizeof subject; }
+            else if (!strcmp(key, "description") || !strcmp(key, "abstract")) { to = desc; cap = sizeof desc; }
+            else if (!strcmp(key, "keywords")) { to = keys; cap = sizeof keys; }
+            list = to; listcap = cap;
+            if (to) {
+              size_t nv = ve - v < cap - 1 ? ve - v : cap - 1;
+              /* "[a, b]": a flow list */
+              if (nv >= 2 && s[v] == '[' && s[ve - 1] == ']') { v++; nv -= 2; }
+              memcpy(to, s + v, nv); to[nv] = 0;
+            }
+          }
+          a = z + 1;
+        }
+        if (okfm) {
+          pos = endat;
+          if (title[0]) snprintf(d->title, sizeof d->title, "%s", title);
+          if (author[0]) snprintf(d->author, sizeof d->author, "%s", author);
+          if (subject[0]) info_set(d, IP_SUBJECT, subject);
+          else if (subtitle[0]) info_set(d, IP_SUBJECT, subtitle);
+          if (desc[0]) info_set(d, IP_DESCRIPTION, desc);
+          if (keys[0]) info_set(d, IP_KEYWORDS, keys);
+          if (title[0]) { int k = doc_style(d, "Title"); para_style(b, k >= 0 ? k : 0); buf_adds(&b->para, title); flush_para(b); }
+          if (subtitle[0]) { int k = doc_style(d, "Subtitle"); para_style(b, k >= 0 ? k : 0); buf_adds(&b->para, subtitle); flush_para(b); }
+        }
+      }
+    }
+  }
   /* link reference definitions first (they may come after their use) */
   {
     size_t i = 0;
@@ -1047,12 +1303,18 @@ static Doc *md_load(const u8 *data, size_t len, unsigned *lost, char *err, size_
       size_t k = skip_cols(ln, n, 3), q = k;
       int run = 0;
       while (q < n && ln[q] == fencech) { q++; run++; }
-      if (run >= fencelen) { size_t z = q; while (z < n && ln[z] == ' ') z++; if (z == n) { fence = 0; continue; } }
+      if (run >= fencelen) { size_t z = q; while (z < n && ln[z] == ' ') z++; if (z == n) { fence = 0; if (b->nitems) b->blank = 1; continue; } }
       {
         Para *p;
         size_t off = skip_cols(ln, n, fenceindent);
         para_style(b, b->code);
-        if (b->nitems) { b->ppf.list = 0; b->ppf.left += b->items[b->nitems - 1].content * 120; }
+        if (b->nitems) {
+          /* (feedback 1, item 8) inside a list item: at the item's text indent, no number */
+          const ListLevel *lv = b->list ? &b->d->lists[b->list - 1].lvl[b->nitems - 1] : NULL;
+          b->ppf.list = 0; b->ppf.level = 0;
+          b->ppf.left += lv ? lv->left : b->items[b->nitems - 1].content * 120;
+          b->ppf.first = 0;
+        }
         p = para_new(&b->ppf, &b->pcf);
         if (p) para_append(p, ln + off, (u32)(n - off), &b->pcf);
         add_para(b, p, 0);
@@ -1190,6 +1452,11 @@ static Doc *md_load(const u8 *data, size_t len, unsigned *lost, char *err, size_
       if (b->nitems) {
         if (ind >= b->items[b->nitems - 1].content) {
           size_t off = skip_cols(ln, n, b->items[b->nitems - 1].content);
+          {
+            size_t q = off;
+            while (q < n && ln[q] == ' ') q++;
+            if (!b->blank && q + 3 <= n && (!strncmp(ln + q, "```", 3) || !strncmp(ln + q, "~~~", 3))) b->blank = 1;   /* (a fence right under the item's line) */
+          }
           if (b->blank) {
             /* a new paragraph in the item: no label of its own */
             flush_para(b);
@@ -1404,6 +1671,16 @@ static Doc *md_load(const u8 *data, size_t len, unsigned *lost, char *err, size_
     free(b->m.pc);
   }
   buf_free(&b->para); buf_free(&b->m.text); buf_free(&src);
+  {
+    /* (feedback 1, item 5) a code block's lines sit together, and the paragraph after it gets
+       Normal's space after the block's last line */
+    u32 i;
+    for (i = 0; i < b->l.np; i++) {
+      Para *p = b->l.p[i];
+      if (fmt_is_code_style(d, p->pf.style) && (i + 1 == b->l.np || !fmt_is_code_style(d, b->l.p[i + 1]->pf.style)) && p->pf.after < d->styles[0].pf.after)
+        p->pf.after = d->styles[0].pf.after;
+    }
+  }
   if (b->l.oom || !pl_to_body(d, &b->l)) { pl_free(&b->l); free(b); doc_free(d); snprintf(err, errcap, "Not enough memory to open the file."); return NULL; }
   free(b);
   doc_clear_undo(d);

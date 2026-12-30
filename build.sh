@@ -11,6 +11,9 @@ CORE=$(echo core/*.c)
 cc -std=c99 -O1 -g -Wall -Wextra -Wno-unused-parameter -fsanitize=address,undefined $CORE tests/coretest.c tests/test_wp*.c -o /tmp/quill_coretest_$(basename "$(pwd)")
 /tmp/quill_coretest_$(basename "$(pwd)") > /tmp/quill_coretest_$(basename "$(pwd)").txt || { cat /tmp/quill_coretest_$(basename "$(pwd)").txt; echo "native tests failed"; exit 1; }
 tail -3 /tmp/quill_coretest_$(basename "$(pwd)").txt
+# quillconv, the converter for a PC's Shell (README "Converting on a PC"), built and tried once
+cc -std=c99 -O1 -Wall $CORE tools/quillconv.c -o /tmp/quillconv_$(basename "$(pwd)")
+/tmp/quillconv_$(basename "$(pwd)") -q fonts README.md /tmp/quillconv_$(basename "$(pwd)").pdf 2>/dev/null || [ $? -eq 5 ] || { echo "quillconv failed"; exit 1; }
 if [ -f amiga/main.c ]; then
   vc +aos68k -c99 -O2 -cpu=68040 -I. -I"$MUI" -I"$NDK" amiga/*.c amiga/hook.s $CORE -o Quill -lamiga
 fi

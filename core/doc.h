@@ -535,6 +535,11 @@ typedef struct DocImage {
      its alt text's title (wp:docPr title) */
   u8 wrapside, wrapthrough;
   char title[80];
+  /* (Markdown and HTML) the file a picture was read from, as the document named it (relative,
+     UTF-8), and the CRC-32 of its bytes then: Save As Markdown names the file again (rather than
+     a data: URI) while it is still there and the picture is the same. "" for pictures from nowhere */
+  char src[100];
+  u32 srccrc;
 } Image;
 enum { WS_BOTH, WS_LEFT, WS_RIGHT, WS_LARGEST };
 /* an object copied (dst a new entry): its text, objects and outline copied; its picture shared (it

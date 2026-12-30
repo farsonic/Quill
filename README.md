@@ -350,7 +350,7 @@ These come from comparing Quill with WordCraft's Home, Insert, Draw, Design and 
 - **Word 97-2003 (.doc):** opened (Save writes a .docx) with styles, character and paragraph formatting, lists, tables with merged cells, borders and shading, sections and page setup, headers and footers, footnotes and endnotes, links and fields. Pictures, drawings and comments are left out; Word 6/95 files and encrypted .doc files are refused with a message.
 - **Encrypted documents:** a .docx with a password (File > Protect Document > Encrypt with Password) is saved with Office's agile encryption (AES-256, SHA-512), and encrypted .docx files (agile or Office 2007's standard encryption) open after asking for the password; checked both ways with LibreOffice and msoffcrypto-tool.
 - **Web pages (.html, .htm):** opened and saved (**File > Save As Web Page...** for a copy) with headings, styles as CSS, paragraph and character formatting, lists, tables with merged cells, links, bookmarks and footnotes. Pictures are saved inside the page (data: URIs) and read from there or from files next to the page; nothing is fetched from the web. Headers, footers and page setup have no place in a web page.
-- **Markdown (.md):** opened and saved (**File > Save As Markdown...** for a copy): CommonMark with GitHub's tables, strikethrough and footnotes. Headings, bold, italic, code, links, pictures, lists, block quotes and code blocks (in a Code style) come and go; fonts, colours and layout don't exist in Markdown.
+- **Markdown (.md):** opened and saved (**File > Save As Markdown...** for a copy): CommonMark with GitHub's tables, strikethrough and footnotes. Headings, bold, italic, code, links, pictures, lists, block quotes and code blocks (in a Code style) come and go; fonts, colours and layout don't exist in Markdown. Since 0.16: YAML front matter (`---` lines at the top) gives the document's title, subtitle, author, description and keywords, and Title and Subtitle paragraphs, and is written back for a document that starts with its title; code in a line of text takes the HTML Code character style (Courier New two points under the body); a code block keeps its space after; a picture alone in its paragraph gets its alt text as a caption under it; code blocks inside list items keep the item's indent and the list goes on after them; pictures read from files are written back by those files' names while they are unchanged (data: URIs otherwise).
 
 ### Layout like Word's
 
@@ -519,25 +519,32 @@ Bureau's.
 
 ## ARexx
 
-Quill's port is `QUILL.1` (`QUILL.2` for a second copy). Commands act at the caret, as the menus do.
+Quill's ARexx port is `QUILL.1` (`QUILL.2` for a second copy). It has 115 commands of its own and
+every menu and ribbon command by name (821 of them, made from the command tables so they can't fall
+behind). [docs/arexx.md](docs/arexx.md) describes every command: its template, what it gives back and
+its return codes; [docs/arexx-commands.md](docs/arexx-commands.md) lists the menu and ribbon names. The
+`Rexx` drawer has example scripts and `TestAll.rexx`, which runs every command and checks the answers.
 
-| Command | What it does |
-|---|---|
-| `NEW`, `OPEN FILE/A`, `SAVE`, `SAVEAS FILE/A` | Documents |
-| `EXPORTPDF FILE/A`, `PRINT` | PDF and printing (`PRINT` gives RC 10 if the printer can't be used) |
-| `TEXT TEXT/A/F` | Types the text (Latin-1) |
-| `NEWPARAGRAPH`, `LINEBREAK`, `PAGEBREAK` | Breaks |
-| `BOLD`, `ITALIC`, `UNDERLINE` | Toggle, as the buttons do |
-| `FONT NAME/A/F`, `SIZE POINTS/A/N`, `COLOR RGB/A` | Character formatting (`COLOR FF0000`, or `COLOR AUTO`) |
-| `STYLE NAME/A/F`, `ALIGN MODE/A` | Paragraph style (by name, such as `Heading 1`); `LEFT`, `CENTER`, `RIGHT` or `JUSTIFY` |
-| `INSERTTABLE ROWS/A/N COLUMNS/A/N` | A table at the caret |
-| `SELECTALL`, `CUT`, `COPY`, `PASTE`, `DELETE`, `UNDO`, `REDO` | Editing |
-| `GOTOTOP`, `GOTOEND`, `FIND TEXT/A/F` | Moving |
-| `GETTEXT` | RESULT: the selection, or the caret's paragraph |
-| `GETWORDS`, `GETPAGES`, `GETFILENAME` | RESULT: the word count, the page count, the document's file |
-| `ACTIVATE` | Brings the window to the front |
+- **Documents and windows:** `NEW`, `OPEN`, `SAVE`, `SAVEAS FILE FORMAT=...`, `EXPORT` (PDF, ODT, RTF,
+  HTML, Markdown, text...), `EXPORTPDF FROM= TO=`, `CLOSE`, `WINDOWS`, `WINDOW n`, `DOCINFO`,
+  `PROPERTIES TITLE= AUTHOR= SUBJECT=`, `MODIFIED`.
+- **Text and the selection:** `TEXT`, `NEWPARAGRAPH`, `DELETE`, `GETTEXT`, `SELECT`, `GETSELECTION`,
+  `GOTO PARAGRAPH= CHAR= BOOKMARK=`, `MOVE`, `FIND`, `REPLACE ... ALL`, `CUT`, `COPY`, `PASTE`, `UNDO`.
+- **Formatting and styles:** `BOLD ON`, `FONT`, `SIZE`, `COLOR`, `GETFORMAT`, `SETFORMAT`,
+  `SETPARAGRAPH`, `ALIGN`, `STYLE`, `GETSTYLE`, `STYLES`, `NEWSTYLE`, `STYLEPAGEBREAK`, `STYLESET`,
+  `THEMEFONTS`, `COLORSET`.
+- **A book:** `TOC` (and `TOC UPDATE`), `HEADER` and `FOOTER` (`%p` the page, `%n` the pages,
+  `FIRSTPAGE` for a different first page), `PAGEBREAK`.
+- **Tables, fields, review, mail merge:** `INSERTTABLE`, `GETCELL`, `SETCELL`, `TABLESORT`...;
+  `INSERTFIELD`, `UPDATEFIELDS`, `BOOKMARK`, `LINK`, `COMMENT`, `TRACKCHANGES`, `ACCEPTALL`;
+  `MERGEDATA`, `MERGEFIELD`, `MAILMERGE` (to a document or PDFs).
+- **The rest:** `WORDCOUNT`, `CHECKWORD`, `VERSION`, `LASTERROR`, `COMMANDS`, `QUILLHELP`,
+  `REQUESTERS`, and `CMD name` (or the name alone) for any menu or ribbon command.
 
-For example:
+Results come in `RESULT` (with `OPTIONS RESULTS`), or in `VAR name` or `STEM name.`. Return codes: 0
+done, 5 nothing found, 10 an error (`LASTERROR` says which), 20 an unknown command. While a script's
+command runs, Quill shows no requesters (the last button is taken and the text kept for
+`LASTERROR`); `REQUESTERS ON` shows them again.
 
 ```rexx
 /* a letter from a template */
@@ -547,7 +554,27 @@ OPTIONS RESULTS
 'GOTOEND'
 'TEXT Yours sincerely,'
 'EXPORTPDF RAM:Letter.pdf'
+'WORDCOUNT STEM wc.'
+SAY wc.WORDS 'words on' wc.PAGES 'pages'
 ```
+
+## Converting on a PC
+
+`tools/quillconv.c` is Quill's converter for a PC's Shell (Linux, macOS, Windows with a C compiler):
+the same core code as Quill on the Amiga, without the window.
+
+```
+cc -std=c99 -O2 core/*.c tools/quillconv.c -o quillconv
+./quillconv [-from N] [-to N] [-dpi N] [-title T] [-author A] [-subject S] [-q] FONTDIR IN OUT
+./quillconv fonts Guide.md Guide.pdf          # laid out with the TrueType fonts in fonts/
+./quillconv fonts Report.docx Report.odt
+```
+
+It reads every format Quill reads (by its contents, else its name) and writes the format OUT's name
+ends in: `.docx`, `.odt`, `.rtf`, `.html`, `.md`, `.txt` and the rest of Save As, `.pdf` through the
+layout, `.png` or `.iff` page pictures. Exit status 0 when written, 5 when something was left out on
+reading (said on the standard error), 10 when it couldn't be read or written. `build.sh` builds it
+and tries it beside the native tests.
 
 ## Printing
 

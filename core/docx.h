@@ -86,6 +86,9 @@ int  doc_save_file(Doc *d, const char *path);
 /* while doc_load_file reads a file: its path (NULL otherwise), so a format can find the files it
    refers to (an HTML or Markdown file's pictures) */
 extern const char *doc_load_path;
+/* while doc_save_file writes a file: its path (NULL otherwise), so a format can name files beside it
+   (Markdown's pictures by the paths they were read from) */
+extern const char *doc_save_path;
 
 /* ---- for the work packages' .docx parts (see core/docx.c's *_ext hooks) */
 /* what docx_save is building: a package's write hook adds its parts with docx_out_part */

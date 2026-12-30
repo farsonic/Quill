@@ -14,5 +14,13 @@ jobs:
       - name: Run them
         shell: bash   # bash -eo pipefail: a failing test fails the step (a plain pipe into tail hid it)
         run: ./quill_coretest | tail -5
+      - name: quillconv, the converter for a PC (README "Converting on a PC")
+        shell: bash
+        run: |
+          cc -std=c99 -O1 -Wall core/*.c tools/quillconv.c -o quillconv
+          ./quillconv -q fonts README.md readme.pdf || [ $? -eq 5 ]
+          ./quillconv -q fonts README.md readme.docx || [ $? -eq 5 ]
+      - name: The ARexx names are made from the command tables (tools/mkrexx.py)
+        run: python3 tools/mkrexx.py --check
       - name: Every command reaches a handler, has its words and a menu entry; every tab fits 640 pixels
         run: python3 tools/cmdcheck.py
