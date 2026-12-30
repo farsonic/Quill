@@ -228,5 +228,5 @@ build, finish the package as its entry in the gap document describes, test, merg
   combinations don't reach the Amiga in this FS-UAE setup; Execute can't make temp files (put commands in the
   startup-sequence). Running ~15 helpers at once (each compiling with ASan) is likely what restarted the
   container: keep to about 8.
-- Rule reminders: no `rm -f`/`rm -rf` (move aside), no printing, no ARexx/MCP scripting, no network features,
+- Rule reminders: no `rm -f`/`rm -rf` (move aside), no printing, no MCP or network control (ARexx is the scripting: core/rexx.c, docs/arexx.md), no network features,
   menus alongside the ribbon, Quill's own icons, all strings translated (DE/FR/ES/IT), fit 640×480.

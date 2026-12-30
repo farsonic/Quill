@@ -370,6 +370,17 @@ static int edit(Rx *r, unsigned cmd, long arg)
 static void changed(Rx *r) { if (r->h->changed) r->h->changed(r->h->u); }
 static const char *shown(const Doc *d, int k);
 static int nohost(void) { return fail(10, "not available here", NULL); }
+/* a file name for the core's own file calls: the script's (Latin-1 on the Amiga) again, for names
+   rx_run made UTF-8 (two at a time) */
+static const char *fpath(Rx *r, const char *u)
+{
+  static char t[2][600];
+  static int w;
+  char *o = t[w ^= 1];
+  if (!u || !r->h->latin1) return u;
+  utf8_to_latin1(u, strlen(u), o, sizeof t[0]);
+  return o;
+}
 
 /* text without the marks that have no width (fields', comments', bookmarks', content controls'),
    pictures and notes as one character each; '\v' as a line break ("\n" between paragraphs) */
@@ -442,7 +453,7 @@ static int pdf_to(Rx *r, const char *path, long from, long to)
   if (from > 0) o.first = (u32)from;
   if (to > 0) o.last = (u32)to;
   if (!(data = pdf_export_opts(L, &o, &n))) return fail(10, "out of memory", NULL);
-  ok = file_write(path, data, n);
+  ok = file_write(fpath(r, path), data, n);
   free(data);
   return ok ? 0 : fail(10, "%s couldn't be written", path);
 }
@@ -1396,7 +1407,7 @@ static int c_nextchange(Rx *r) { return edit(r, CMD_NEXTCHANGE, 1); }
 static int c_mergedata(Rx *r)
 {
   char err[200] = "";
-  MergeData *m = md_load_file(rx_str(r->a, "FILE"), err, sizeof err);
+  MergeData *m = md_load_file(fpath(r, rx_str(r->a, "FILE")), err, sizeof err);
   MergeInfo *mi;
   if (!m) return fail(10, "%s", err[0] ? err : "the recipients couldn't be read");
   if (!(mi = merge_info(r->d))) { md_free(m); return fail(10, "out of memory", NULL); }
@@ -1460,7 +1471,7 @@ static int c_mailmerge(Rx *r)
     int files = 0;
     struct FontSet *fs = r->h->fonts ? r->h->fonts(r->h->u) : NULL;
     if (!fs) { buf_free(&errs); return nohost(); }
-    if (!merge_to_pdf(r->d, (int)from - 1, (int)to - 1, rx_has(r->a, "EACH"), -1, out, fs, NULL, NULL, &files, &errs)) {
+    if (!merge_to_pdf(r->d, (int)from - 1, (int)to - 1, rx_has(r->a, "EACH"), -1, fpath(r, out), fs, NULL, NULL, &files, &errs)) {
       buf_free(&errs); return fail(10, "%s couldn't be written", out);
     }
     buf_free(&errs);
@@ -1470,7 +1481,7 @@ static int c_mailmerge(Rx *r)
     int ok;
     buf_free(&errs);
     if (!m) return fail(10, "nothing was merged", NULL);
-    ok = doc_save_file(m, out);
+    ok = doc_save_file(m, fpath(r, out));
     doc_free(m);
     if (!ok) return fail(10, "%s couldn't be written", out);
     return givel(r, n);

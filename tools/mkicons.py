@@ -334,9 +334,15 @@ def main(pkg):
         make(os.path.join(q, f + '.info'), 'document', pic_document(), WBPROJECT, deftool='Quill', stack=65536,
              pos=(16 + (i % 6) * 88, 84 + (i // 6) * 76))
     row = 84 + ((len(docs) + 5) // 6) * 76
-    for i, (d, emblem) in enumerate((('Fonts', 'Aa'), ('TrueType', 'TT'), ('Dict', 'abc'), ('Source', '{ }'))):
+    for i, (d, emblem) in enumerate((('Fonts', 'Aa'), ('TrueType', 'TT'), ('Dict', 'abc'), ('Rexx', 'rx'), ('Source', '{ }'))):
         if os.path.isdir(os.path.join(q, d)):
             make(os.path.join(q, d + '.info'), 'drawer-' + d, pic_subdrawer(emblem), WBDRAWER, pos=(16 + i * 88, row), window=(80, 60, 460, 260))
+    # the ARexx scripts: a double-click runs them with RX (SYS:Rexxc/RX, which comes with Workbench)
+    rx = os.path.join(q, 'Rexx')
+    if os.path.isdir(rx):
+        for i, f in enumerate(sorted(f for f in os.listdir(rx) if f.endswith('.rexx'))):
+            make(os.path.join(rx, f + '.info'), 'rexx', pic_document(), WBPROJECT, deftool='SYS:Rexxc/RX', stack=16384,
+                 pos=(16 + (i % 4) * 100, 8 + (i // 4) * 70))
     # previews: each icon and its selected image, on Workbench grey
     names = sorted(pics)
     sheet = Image.new('RGB', (len(names) * (W * 2 + 12) * 3, H * 3 + 8), BG)

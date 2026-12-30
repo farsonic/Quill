@@ -305,10 +305,11 @@ These come from comparing Quill with WordCraft's Home, Insert, Draw, Design and 
 
 | Part | What it is |
 |---|---|
-| `Quill` | The program: 730 KB, for AmigaOS 3.x with MUI 3.8 or later (MUI 5, or AROS's Zune). |
+| `Quill` | The program: 4.2 MB, for AmigaOS 3.x with MUI 3.8 or later (MUI 5, or AROS's Zune). |
 | `Fonts/` | Screen fonts: Amiga bitmap fonts made from the same TrueType fonts the layout measures with. Quill loads them from this drawer itself, so nothing needs installing. |
 | `TrueType/` | The TrueType fonts the layout measures text with, `fonts.list`, and their licence. |
 | `Dict/` | The word list spelling is checked against (British English, from SCOWL), the English thesaurus (`th_en.dat`, from WordNet), the hyphenation patterns (British English, BSD-style licence; German, French, Spanish, Italian, Portuguese, Dutch and Polish from hyph-utf8, MIT or BSD), and their licences. Hunspell dictionaries (`xx_YY.aff`, `xx_YY.dic`) you add here are used for text in their language. |
+| `Rexx/` | ARexx scripts (double-click one, or `rx Rexx/Letter.rexx` in a Shell, with Quill running): Letter, WordCount, FindReplace, MakeBook, Table, MailMerge, ExportAll, and TestAll, which runs every ARexx command and checks what comes back (see "ARexx" below). |
 | `Example.docx` | A sample document. |
 | `Styles.docx` | A sample of 0.6's styles and formatting: the Modern style set, headings numbered through their styles, character styles, a boxed and shaded style of its own, character effects and a multilevel list. |
 | `Objects.docx` | A sample of 0.5's pictures and objects: a floating photograph with the text round it, a cropped and turned CMYK picture, a row of shapes, a text box and a star behind the text. |

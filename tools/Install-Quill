@@ -222,6 +222,18 @@
       (dest #dest)
       (pattern "#?.docx")
       (infos)))
+  (complete 88)
+  ; the ARexx example scripts (docs/arexx.md), always: they are small
+  (if (exists "Rexx" (noreq))
+  (
+    (copyfiles
+      (prompt "Copying the ARexx scripts")
+      (help @copyfiles-help)
+      (source "Rexx")
+      (dest (tackon #dest "Rexx"))
+      (all))
+    (if (exists "Rexx.info" (noreq)) (copyfiles (source "Rexx.info") (dest #dest) (nogauge)))
+  ))
   (complete 90)
   (if (in #parts 1)
   (

@@ -1,0 +1,14 @@
+/* ExportAll.rexx - the document in every format Quill writes, in RAM: (or the drawer given) */
+OPTIONS RESULTS
+PARSE ARG dir
+IF dir = '' THEN dir = 'RAM:'
+IF RIGHT(dir, 1) ~= ':' & RIGHT(dir, 1) ~= '/' THEN dir = dir'/'
+IF ~SHOW('P', 'QUILL.1') THEN DO; SAY 'Start Quill first.'; EXIT 10; END
+ADDRESS 'QUILL.1'
+formats = 'docx odt rtf html md txt pdf'
+DO i = 1 TO WORDS(formats)
+  f = WORD(formats, i)
+  'EXPORT "'dir'Export" FORMAT' f
+  IF rc = 0 THEN SAY dir'Export.'f
+  ELSE DO; 'LASTERROR'; SAY f':' RESULT; END
+END
