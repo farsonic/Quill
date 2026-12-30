@@ -134,4 +134,8 @@ W = [
 ("Spaces", "Leerzeichen", "Espaces", "Espacios", "Spazi"),
 ("Paragraph marks", "Absatzmarken", "Marques de paragraphe", "Marcas de párrafo", "Segni di paragrafo"),
 ("Hidden text", "Ausgeblendeter Text", "Texte masqué", "Texto oculto", "Testo nascosto"),
+("Custom Dictionary...", "Benutzerwörterbuch...", "Dictionnaire personnel...", "Diccionario personalizado...", "Dizionario personalizzato..."),
+("Custom Dictionary", "Benutzerwörterbuch", "Dictionnaire personnel", "Diccionario personalizado", "Dizionario personalizzato"),
+("Words the spelling check takes as right (PROGDIR:Quill.words):", "Wörter, die die Rechtschreibprüfung als richtig ansieht (PROGDIR:Quill.words):", "Mots que la vérification orthographique accepte (PROGDIR:Quill.words) :", "Palabras que la ortografía da por buenas (PROGDIR:Quill.words):", "Parole che il controllo ortografico considera corrette (PROGDIR:Quill.words):"),
+("Word:", "Wort:", "Mot :", "Palabra:", "Parola:"),
 ]

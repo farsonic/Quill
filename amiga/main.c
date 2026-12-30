@@ -1316,6 +1316,8 @@ static void load_spelling(void)
   tb.spell = &spell;
 }
 void *wp_spell(void) { return tb.spell; }       /* (WP8, WP31: wp_proof.h) */
+/* (parity) the user's words changed (the Custom Dictionary window): the dictionary read again, the page redrawn */
+void wp_spell_reload(void) { spell_free(&spell); load_spelling(); if (view) DoMethod(view, MUIM_Quill_Relayout); }
 /* the next word not in the dictionary from the caret (from_end: from the selection's end, past the
    word just dealt with): selected, shown with its suggestions. At the end of the document the
    window says so and its buttons are greyed */

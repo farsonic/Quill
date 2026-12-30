@@ -4279,6 +4279,10 @@
   { { "Spaces", "Leerzeichen", "Espaces", "Espacios", "Spazi" } },
   { { "Paragraph marks", "Absatzmarken", "Marques de paragraphe", "Marcas de p\341rrafo", "Segni di paragrafo" } },
   { { "Hidden text", "Ausgeblendeter Text", "Texte masqu\351", "Texto oculto", "Testo nascosto" } },
+  { { "Custom Dictionary...", "Benutzerw\366rterbuch...", "Dictionnaire personnel...", "Diccionario personalizado...", "Dizionario personalizzato..." } },
+  { { "Custom Dictionary", "Benutzerw\366rterbuch", "Dictionnaire personnel", "Diccionario personalizado", "Dizionario personalizzato" } },
+  { { "Words the spelling check takes as right (PROGDIR:Quill.words):", "W\366rter, die die Rechtschreibpr\374fung als richtig ansieht (PROGDIR:Quill.words):", "Mots que la v\351rification orthographique accepte (PROGDIR:Quill.words) :", "Palabras que la ortograf\355a da por buenas (PROGDIR:Quill.words):", "Parole che il controllo ortografico considera corrette (PROGDIR:Quill.words):" } },
+  { { "Word:", "Wort:", "Mot :", "Palabra:", "Parola:" } },
 /* ---- end WP26 */
 /* ---- begin WP27 (tools/lang/wp27.py) */
   { { "Left-to-Right", "Von links nach rechts", "Gauche \340 droite", "De izquierda a derecha", "Da sinistra a destra" } },

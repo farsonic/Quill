@@ -47,7 +47,8 @@ enum {
   ID_PR_SG_OPTS,
   ID_PR_TH_LOOKUP, ID_PR_TH_MEANING, ID_PR_TH_SYN, ID_PR_TH_INSERT,
   ID_PR_AC_OK, ID_PR_AC_ADD, ID_PR_AC_DEL, ID_PR_AC_PICK, ID_PR_AC_EXC, ID_PR_EX_ADD, ID_PR_EX_DEL, ID_PR_EX_KIND,
-  ID_PR_CTX_SYN, ID_PR_CTX_GSUG, ID_PR_CTX_GIGN, ID_PR_CTX_AC, ID_PR_SPEAK, ID_PR_SG_CLOSE
+  ID_PR_CTX_SYN, ID_PR_CTX_GSUG, ID_PR_CTX_GIGN, ID_PR_CTX_AC, ID_PR_SPEAK, ID_PR_SG_CLOSE,
+  ID_PR_DICT, ID_PR_DICT_OK, ID_PR_DICT_ADD, ID_PR_DICT_DEL         /* (parity: the custom dictionary's window) */
 };
 #define WP8S_READING 1                    /* the state bit: Read Aloud is speaking */
 #define PREFS8 "PROGDIR:Quill.proof"
@@ -525,6 +526,63 @@ static void open_acopts(void)
   ac_fill();
   set(acwin, MUIA_Window_Open, TRUE);
 }
+/* ---- (parity 2026-12, WordCraft's Options > Proofing > Custom Dictionaries) the user's own words,
+   PROGDIR:Quill.words, listed, added to and taken out of; OK writes the file and the spelling check
+   reads its words again (main.c wp_spell_reload) */
+static Object *dictwin, *dict_list, *dict_word;
+void wp_spell_reload(void);
+static void dict_open(void)
+{
+  FILE *f;
+  char line[128];
+  if (!dictwin) {
+    Object *add, *del, *c;
+    c = VGroup, QDLG,
+      Child, TextObject, MUIA_Text_Contents, (ULONG)tr("Words the spelling check takes as right (PROGDIR:Quill.words):"), MUIA_Text_SetMin, FALSE, End,
+      Child, dict_list = mklist(),
+      Child, HGroup, Child, Label2(tr("Word:")), Child, dict_word = StringObject, StringFrame, MUIA_String_MaxLen, 100, MUIA_CycleChain, 1, End,
+        Child, add = QButton(tr("_Add")), Child, del = QButton(tr("_Delete")), End,
+    End;
+    if (!(dictwin = wp_dialog("Custom Dictionary", MAKE_ID('W','0','8','D'), c, "_OK", ID_PR_DICT_OK))) return;
+    bt(add, ID_PR_DICT_ADD); bt(del, ID_PR_DICT_DEL);
+    DoMethod(dict_word, MUIM_Notify, MUIA_String_Acknowledge, MUIV_EveryTime, (ULONG)wp_app(), 2, MUIM_Application_ReturnID, ID_PR_DICT_ADD);
+  }
+  DoMethod(dict_list, MUIM_List_Clear);
+  if ((f = fopen("PROGDIR:Quill.words", "r"))) {
+    while (fgets(line, sizeof line, f)) {
+      char l[128];
+      line[strcspn(line, "\r\n")] = 0;
+      if (!line[0]) continue;
+      lat(line, l, sizeof l);
+      DoMethod(dict_list, MUIM_List_InsertSingle, (ULONG)l, MUIV_List_Insert_Sorted);
+    }
+    fclose(f);
+  }
+  set(dictwin, MUIA_Window_Open, TRUE);
+}
+static void dict_command(ULONG id)
+{
+  if (id == ID_PR_DICT_ADD) {
+    STRPTR w = NULL;
+    get(dict_word, MUIA_String_Contents, &w);
+    if (w && *w) { DoMethod(dict_list, MUIM_List_InsertSingle, (ULONG)w, MUIV_List_Insert_Sorted); set(dict_word, MUIA_String_Contents, (ULONG)""); }
+  } else if (id == ID_PR_DICT_DEL) DoMethod(dict_list, MUIM_List_Remove, MUIV_List_Remove_Active);
+  else if (id == ID_PR_DICT_OK) {
+    FILE *f = fopen("PROGDIR:Quill.words", "w");
+    LONG i, n = 0;
+    get(dict_list, MUIA_List_Entries, &n);
+    if (f) {
+      for (i = 0; i < n; i++) {
+        char *e = NULL, u[400];
+        DoMethod(dict_list, MUIM_List_GetEntry, i, (ULONG)&e);
+        if (e && *e) { wp_latin1_utf8(e, u, sizeof u); fprintf(f, "%s\n", u); }
+      }
+      fclose(f);
+    } else wp_ask("OK", "%s couldn't be saved.", "PROGDIR:Quill.words");
+    set(dictwin, MUIA_Window_Open, FALSE);
+    wp_spell_reload();
+  }
+}
 static void ac_ok(void)
 {
   int i;
@@ -651,7 +709,8 @@ static const WpOption speech_opts[] = {
   { OP_ACCESSIBILITY, OT_CYCLE, "Voice:", "speech.voice", voices, 0, 1, 0, &speech_voice },
   { OP_ACCESSIBILITY, OT_NUMBER, "Speed (words a minute):", "speech.rate", NULL, MINRATE, MAXRATE, DEFRATE, &speech_rate },
   { OP_ACCESSIBILITY, OT_NUMBER, "Pitch (Hz):", "speech.pitch", NULL, MINPITCH, MAXPITCH, DEFPITCH, &speech_pitch },
-  { OP_ACCESSIBILITY, OT_TEXT, "Read Aloud speaks through narrator.device, a sentence at a time." } };
+  { OP_ACCESSIBILITY, OT_TEXT, "Read Aloud speaks through narrator.device, a sentence at a time." },
+  { OP_PROOFING, OT_BUTTON, "Custom Dictionary...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_PR_DICT } };
 static void read_aloud(void)
 {
   Pos a, b;
@@ -809,6 +868,8 @@ int wp8_command(ULONG id, LONG value)
   case ID_PR_TH_INSERT: th_insert(); break;
   case ID_PR_ACOPTS: open_acopts(); return WPR_KEEPFOCUS;
   case ID_PR_AC_OK: ac_ok(); break;
+  case ID_PR_DICT: dict_open(); return WPR_KEEPFOCUS;
+  case ID_PR_DICT_OK: case ID_PR_DICT_ADD: case ID_PR_DICT_DEL: dict_command(id); return id == ID_PR_DICT_OK ? WPR_DONE : WPR_KEEPFOCUS;
   case ID_PR_AC_PICK: {
     LONG a = active(ac_list);
     char l[80];
@@ -917,6 +978,7 @@ static const WpMenu menus8[] = {
   { WM_REVIEW, { NM_SUB, (STRPTR)"Mark Grammar Errors as You Type", 0, CHECKIT | MENUTOGGLE | CHECKED, 0, (APTR)ID_PR_LIVEGRAM } },
   { WM_REVIEW, { NM_SUB, NM_BARLABEL, 0, 0, 0, 0 } },
   { WM_REVIEW, { NM_SUB, (STRPTR)"AutoCorrect Options...", 0, 0, 0, (APTR)ID_PR_ACOPTS } },
+  { WM_REVIEW, { NM_SUB, (STRPTR)"Custom Dictionary...", 0, 0, 0, (APTR)ID_PR_DICT } },
   { WM_FORMAT, { NM_ITEM, NM_BARLABEL, 0, 0, 0, 0 } },
   { WM_FORMAT, { NM_ITEM, (STRPTR)"AutoFormat Now", 0, 0, 0, (APTR)ID_PR_AFNOW } },
 };
