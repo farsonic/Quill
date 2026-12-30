@@ -85,4 +85,13 @@ unsigned wp9_rpr_diff(const CharFmt *f, const CharFmt *base);
 void wp9_write_rpr(Buf *b, const CharFmt *f, const CharFmt *base, unsigned diff, int full, int part);
 void wp9_ulcolor_attr(Buf *b, const CharFmt *f);
 
+/* (WordCraft #8207) text from another program (Paste Special's RTF and HTML) made readable where it
+   lands, before it is pasted at `at` in dst: a run whose colour has a contrast under 1.8 with what is
+   behind it (its highlight or shading, its paragraph's or cell's fill, else the destination
+   paragraph's or cell's, else the page colour, white) goes back to automatic, as does an underline
+   colour; when src has a dark fill anywhere (dark-mode text), greys and other near-neutral colours on
+   the destination's background need 3.0. Colours chosen on purpose (saturated, or readable) stay.
+   Returns how many runs were changed */
+int doc_paste_contrast(const Doc *dst, Pos at, Doc *src);
+
 #endif

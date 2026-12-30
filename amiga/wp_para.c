@@ -522,11 +522,15 @@ static int paste_as_format(const char *ext)
     unsigned lost = 0;
     char err[80];
     Doc *src = f->load((const u8 *)t, (size_t)n, &lost, err, sizeof err);
-    Fragment *fr = src && src->np ? doc_fragment(src, doc_start(src), doc_end_pos(src)) : NULL;
+    Fragment *fr = NULL;
+    Pos a, b;
+    sel_range(&a, &b);
+    if (src && src->np) {
+      doc_paste_contrast(wp_doc(), a, src);          /* dark-mode text made readable here (WordCraft #8207) */
+      fr = doc_fragment(src, doc_start(src), doc_end_pos(src));
+    }
     if (fr) {
       Doc *d = wp_doc();
-      Pos a, b;
-      sel_range(&a, &b);
       doc_begin(d, a);
       if (pos_cmp(a, b)) doc_delete(d, a, b);
       ok = doc_paste(d, &a, fr, PASTE_KEEP);

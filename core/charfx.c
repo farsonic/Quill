@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "charfx.h"
 #include "fonts.h"
+#include "inspect.h"
 
 /* ------------------------------------------------------------------ */
 /* kept run properties: one table for the program, only added to */
@@ -388,4 +389,56 @@ i32 wp9_enclosed_w(i32 w, const CharFmt *f)
   i32 em = (i32)f->size * 10 * QFINE;
   if (f->fx2 & FX2_ENLARGE) return (w > em * 3 / 2 ? w : em * 3 / 2) + em / 6;
   return (w * 7 / 10 > em ? w * 7 / 10 : em) + em / 6;
+}
+
+/* ---- readable pasted colours (WordCraft #8207, crates/engine/src/cmd/paste_contrast.rs's rules) */
+#define PC_ANY 180          /* WCAG ratio x 100: under this, unreadable whatever its hue */
+#define PC_NEUTRAL 300      /* near-neutral text on the destination's background, from a dark source */
+static int pc_dark(u32 rgb) { return acc_contrast(0xFFFFFF, rgb) > acc_contrast(0, rgb); }
+static int pc_neutral(u32 c)
+{
+  int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255);
+  int mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+  return mx - mn <= 48;
+}
+/* a paragraph's own fill, or its cell's: 1 and *rgb if there is one */
+static int pc_fill(const Para *p, u32 *rgb)
+{
+  if (p->pf.shade & HL_ON) { *rgb = p->pf.shade & 0xFFFFFF; return 1; }
+  if (p->pf.cell.table && p->pf.cell.shade != COLOR_AUTO) { *rgb = p->pf.cell.shade & 0xFFFFFF; return 1; }
+  return 0;
+}
+int doc_paste_contrast(const Doc *dst, Pos at, Doc *src)
+{
+  u32 dbg = dst->pagecolor & HL_ON ? dst->pagecolor & 0xFFFFFF : 0xFFFFFF, i, k, rgb;
+  int dark = 0, n = 0;
+  if (at.para < dst->np && pc_fill(dst->p[at.para], &rgb)) dbg = rgb;
+  for (i = 0; i < src->np && !dark; i++) {
+    const Para *p = src->p[i];
+    if (pc_fill(p, &rgb) && pc_dark(rgb)) dark = 1;
+    for (k = 0; k < p->nr && !dark; k++) {
+      if (p->r[k].f.hl & HL_ON && pc_dark(p->r[k].f.hl & 0xFFFFFF)) dark = 1;
+      if (p->r[k].f.shade & HL_ON && pc_dark(p->r[k].f.shade & 0xFFFFFF)) dark = 1;
+    }
+  }
+  for (i = 0; i < src->np; i++) {
+    Para *p = src->p[i];
+    u32 pbg = dbg;
+    int psrc = pc_fill(p, &rgb), ch = 0;
+    if (psrc) pbg = rgb;
+    for (k = 0; k < p->nr; k++) {
+      CharFmt *f = &p->r[k].f;
+      u32 bg = pbg;
+      int fromsrc = psrc;
+      if (f->hl & HL_ON) { bg = f->hl & 0xFFFFFF; fromsrc = 1; }
+      else if (f->shade & HL_ON) { bg = f->shade & 0xFFFFFF; fromsrc = 1; }
+      if (f->color != COLOR_AUTO) {
+        int r = acc_contrast(f->color & 0xFFFFFF, bg);
+        if (r < PC_ANY || (dark && !fromsrc && pc_neutral(f->color & 0xFFFFFF) && r < PC_NEUTRAL)) { f->color = COLOR_AUTO; f->thcolor = 0; ch = 1; n++; }
+      }
+      if (f->ulcolor & HL_ON && acc_contrast(f->ulcolor & 0xFFFFFF, bg) < PC_ANY) { f->ulcolor = 0; ch = 1; }
+    }
+    if (ch) p->ver++;
+  }
+  return n;
 }
