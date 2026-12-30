@@ -30,6 +30,28 @@ u16 rx_add(const char *xml, size_t n)
   return (u16)rx_n;
 }
 const char *rx_text(u16 rx) { return rx && rx <= rx_n ? rx_tab[rx - 1] : ""; }
+/* (parity 2026-12-30) each text's w:kern, read once (the table is only added to: -1 not read yet) */
+static i16 *rx_kerns; static int rx_nkerns;
+int rx_kern(u16 rx)
+{
+  const char *t, *v;
+  int k = 0;
+  if (!rx || rx > rx_n) return 0;
+  if (rx > rx_nkerns) {
+    int nc = rx_cap > rx ? rx_cap : rx, i;
+    i16 *nk = (i16 *)realloc(rx_kerns, (size_t)nc * sizeof(i16));
+    if (!nk) return 0;
+    for (i = rx_nkerns; i < nc; i++) nk[i] = -1;
+    rx_kerns = nk; rx_nkerns = nc;
+  }
+  if (rx_kerns[rx - 1] >= 0) return rx_kerns[rx - 1];
+  t = rx_tab[rx - 1];
+  if ((v = strstr(t, "<w:kern ")) && (v = strstr(v, "w:val=\"")) && v < strchr(strstr(t, "<w:kern "), '>')) k = atoi(v + 7);
+  if (k < 0 || k > 3276) k = 0;
+  rx_kerns[rx - 1] = (i16)k;
+  return k;
+}
+int cf_kerned(const CharFmt *f) { int k = f->rx ? rx_kern(f->rx) : 0; return k > 0 && f->size >= k; }
 /* the end of the element starting at s[0] == '<' (just past its end tag or "/>"), counting nesting */
 static const char *elem_end(const char *s)
 {

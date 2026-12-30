@@ -20,6 +20,10 @@ const char *rx_text(u16 rx);
 /* rx's text with every element named name (with its prefix, "w14:ligatures") taken out, and add
    (if not NULL or empty) appended: the number of the result (0: nothing left) */
 u16  rx_edit(u16 rx, const char *name, const char *add);
+/* (parity 2026-12-30) Word's "Kerning for fonts" (w:kern w:val, kept in rx): from what size on
+   (half-points) the run's letters are kerned, 0 never; and whether f's are (its size that or more) */
+int  rx_kern(u16 rx);
+int  cf_kerned(const CharFmt *f);
 
 /* rx with a typography setting Word 2010 keeps in w14 (TY_): standard ligatures or none, old-style or
    lining numbers; the number of the result */

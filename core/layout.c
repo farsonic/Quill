@@ -106,7 +106,7 @@ static u32 measure(Layout *L, FaceSize *z, const char *s, u32 n, const CharFmt *
       i += (u32)used; chars++;
     }
   } else {
-    w = (long)fonts_text(z, s, n);
+    w = (long)(f && f->rx && cf_kerned(f) ? fonts_text_kern(z, s, n) : fonts_text(z, s, n));   /* (parity 2026-12-30: Kerning for fonts) */
     if (f && f->spacing) for (i = 0; i < n; i++) if (((u8)s[i] & 0xC0) != 0x80) chars++;
   }
   if (f && f->scale && f->scale != 100) w = w * f->scale / 100;

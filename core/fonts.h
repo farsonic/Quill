@@ -36,6 +36,9 @@ typedef struct Face {
   i16 *seg_delta;
   u16 *glyphs; u32 nglyphids;         /* the glyph id array after the segments */
   u16 latin_glyph[256];
+  /* (parity 2026-12-30) kerning between Latin-1 characters, read on first use (fonts_kern): pairs
+     (first << 8 | second, as Latin-1 codes) sorted, and their values in font units */
+  u16 *kpair; i16 *kval; u32 nkern; u8 kernread;
 } Face;
 
 /* one face at one size: widths of Latin-1 characters and the line metrics, in twips (fine) */
@@ -89,6 +92,11 @@ u8   *fonts_face_file(const Face *f, size_t *len);
 int   fonts_embeddable(const Face *f);
 /* reading a TrueType file into a Face (0 if it is not one, or is damaged) */
 int   ttf_load(Face *f);
+/* (parity 2026-12-30) kerning: the adjustment between Latin-1 characters a and b in font units
+   (GPOS pair positioning, else the old kern table; read once, only Latin-1 pairs kept), and the
+   width of n bytes of text with it (fine units; fonts_text plus each pair's adjustment) */
+i32   fonts_kern(Face *f, u32 a, u32 b);
+u32   fonts_text_kern(FaceSize *z, const char *s, u32 n);
 /* the glyph id of a BMP code point (0, .notdef, if the face has none) */
 u16   ttf_glyph(Face *f, u32 cp);
 

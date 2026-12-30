@@ -121,6 +121,7 @@ static void face_drop(Face *f)
 {
   free(f->adv); free(f->seg_end); free(f->seg_start); free(f->seg_off); free(f->seg_delta); free(f->glyphs);
   f->adv = NULL; f->seg_end = f->seg_start = f->seg_off = NULL; f->seg_delta = NULL; f->glyphs = NULL;
+  free(f->kpair); free(f->kval); f->kpair = NULL; f->kval = NULL; f->nkern = 0; f->kernread = 0;
 }
 /* the format 4 subtable (Windows, Unicode BMP) of a cmap */
 /* the format 4 subtable (Windows, Unicode BMP) of a cmap: Windows Unicode preferred, then a
@@ -519,4 +520,254 @@ u32 fonts_text(FaceSize *z, const char *s, u32 n)
     }
   }
   return w;
+}
+
+/* ------------------------------------------------------------------ */
+/* (parity 2026-12-30) kerning. Only pairs of Latin-1 characters are kept (what Quill's text mostly
+   is), as 16-bit keys: a few thousand bytes a face, read the first time a kerned run needs them */
+typedef struct { u16 key; i16 v; } KPair;
+typedef struct { KPair *p; u32 n, cap; u8 inv[65536 / 8]; u32 gl[256]; int ngl; u8 seen[65536 / 8]; } KBuild;     /* inv: the Latin-1 characters' glyphs as a bit set; gl: as a list */
+static void kb_add(KBuild *k, u32 a, u32 b, i32 v)
+{
+  u32 key = a << 8 | b;
+  if (!v || a > 255 || b > 255 || (k->seen[key >> 3] & (1 << (key & 7)))) return;    /* (the first subtable's value wins) */
+  k->seen[key >> 3] |= (u8)(1 << (key & 7));
+  if (k->n >= k->cap) {
+    u32 nc = k->cap ? k->cap * 2 : 256;
+    KPair *np = (KPair *)realloc(k->p, nc * sizeof *np);
+    if (!np) return;
+    k->p = np; k->cap = nc;
+  }
+  k->p[k->n].key = (u16)(a << 8 | b); k->p[k->n].v = (i16)v; k->n++;
+}
+/* the Latin-1 codes whose glyph is g (most glyphs have one; a few two, such as space and nbsp) */
+static int latin_of(const Face *f, u32 g, u32 *out)
+{
+  int n = 0, c;
+  if (!g) return 0;
+  for (c = 32; c < 256 && n < 4; c++) if (f->latin_glyph[c] == g) out[n++] = (u32)c;
+  return n;
+}
+static void kb_glyphs(KBuild *k, const Face *f, u32 g1, u32 g2, i32 v)
+{
+  u32 a[4], b[4];
+  int na, nb, i, j;
+  if (!v || g1 >= 65536 || g2 >= 65536 || !(k->inv[g1 >> 3] & (1 << (g1 & 7))) || !(k->inv[g2 >> 3] & (1 << (g2 & 7)))) return;
+  na = latin_of(f, g1, a); nb = latin_of(f, g2, b);
+  for (i = 0; i < na; i++) for (j = 0; j < nb; j++) kb_add(k, a[i], b[j], v);
+}
+/* a coverage table: the index of glyph g in it, -1 if it isn't there */
+static long coverage(const u8 *t, u32 len, u32 g)
+{
+  u32 n, i;
+  if (len < 4) return -1;
+  n = be16(t + 2);
+  if (be16(t) == 1) {
+    for (i = 0; i < n && 4 + 2 * i + 2 <= len; i++) if (be16(t + 4 + 2 * i) == g) return (long)i;
+  } else if (be16(t) == 2) {
+    for (i = 0; i < n && 4 + 6 * i + 6 <= len; i++) {
+      const u8 *r = t + 4 + 6 * i;
+      if (g >= be16(r) && g <= be16(r + 2)) return (long)(be16(r + 4) + g - be16(r));
+    }
+  }
+  return -1;
+}
+/* a class definition table: glyph g's class (0 if none) */
+static u32 classdef(const u8 *t, u32 len, u32 g)
+{
+  u32 i, n;
+  if (len < 6) return 0;
+  if (be16(t) == 1) {
+    u32 s = be16(t + 2);
+    n = be16(t + 4);
+    if (g >= s && g - s < n && 6 + 2 * (g - s) + 2 <= len) return be16(t + 6 + 2 * (g - s));
+  } else if (be16(t) == 2) {
+    n = be16(t + 2);
+    for (i = 0; i < n && 4 + 6 * i + 6 <= len; i++) {
+      const u8 *r = t + 4 + 6 * i;
+      if (g >= be16(r) && g <= be16(r + 2)) return be16(r + 4);
+    }
+  }
+  return 0;
+}
+/* a value record's size and its x advance */
+static u32 vsize(u32 fmt) { u32 n = 0; while (fmt) { n += fmt & 1; fmt >>= 1; } return 2 * n; }
+static i32 xadv(const u8 *v, u32 fmt)
+{
+  u32 o = 0;
+  if (!(fmt & 4)) return 0;
+  if (fmt & 1) o += 2;
+  if (fmt & 2) o += 2;
+  return sbe16(v + o);
+}
+/* one PairPos subtable (format 1 or 2) at t */
+static void gpos_pairs(KBuild *k, const Face *f, const u8 *t, u32 len)
+{
+  u32 fmt, cov, vf1, vf2, rs, g1, g2;
+  if (len < 10) return;
+  fmt = be16(t); cov = be16(t + 2); vf1 = be16(t + 4); vf2 = be16(t + 6);
+  if (cov >= len) return;
+  rs = vsize(vf1) + vsize(vf2);
+  if (fmt == 1) {
+    u32 nset = be16(t + 8);
+    int a;
+    for (a = 0; a < k->ngl; a++) {
+      long ci;
+      const u8 *ps;
+      u32 po, n, i;
+      g1 = k->gl[a];
+      if ((ci = coverage(t + cov, len - cov, g1)) < 0 || (u32)ci >= nset || 10 + 2 * (u32)ci + 2 > len) continue;
+      po = be16(t + 10 + 2 * ci);
+      if (po + 2 > len) continue;
+      ps = t + po; n = be16(ps);
+      for (i = 0; i < n && po + 2 + (i + 1) * (2 + rs) <= len; i++) {
+        const u8 *r = ps + 2 + i * (2 + rs);
+        kb_glyphs(k, f, g1, be16(r), xadv(r + 2, vf1));
+      }
+    }
+  } else if (fmt == 2 && len >= 16) {
+    u32 cd1 = be16(t + 8), cd2 = be16(t + 10), n1 = be16(t + 12), n2 = be16(t + 14);
+    if (cd1 >= len || cd2 >= len) return;
+    u32 cls2[256];
+    int a, b;
+    for (b = 0; b < k->ngl; b++) cls2[b] = classdef(t + cd2, len - cd2, k->gl[b]);
+    for (a = 0; a < k->ngl; a++) {
+      u32 c1;
+      g1 = k->gl[a];
+      if (coverage(t + cov, len - cov, g1) < 0) continue;
+      c1 = classdef(t + cd1, len - cd1, g1);
+      if (c1 >= n1) continue;
+      for (b = 0; b < k->ngl; b++) {
+        u32 c2, o;
+        g2 = k->gl[b];
+        c2 = cls2[b];
+        if (c2 >= n2) continue;
+        o = 16 + (c1 * n2 + c2) * rs;
+        if (o + rs <= len) kb_glyphs(k, f, g1, g2, xadv(t + o, vf1));
+      }
+    }
+  }
+}
+/* GPOS: the lookups the 'kern' feature names, their PairPos subtables (also inside extensions) */
+static void gpos_kern(KBuild *k, const Face *f, const u8 *g, u32 len)
+{
+  u32 fl, ll, nf, i, nl;
+  if (len < 10) return;
+  fl = be16(g + 6); ll = be16(g + 8);
+  if (fl + 2 > len || ll + 2 > len) return;
+  nf = be16(g + fl); nl = be16(g + ll);
+  for (i = 0; i < nf && fl + 2 + 6 * i + 6 <= len; i++) {
+    const u8 *fr = g + fl + 2 + 6 * i;
+    u32 fo = fl + be16(fr + 4), n, j;
+    if (memcmp(fr, "kern", 4) || fo + 4 > len) continue;
+    n = be16(g + fo + 2);
+    for (j = 0; j < n && fo + 4 + 2 * j + 2 <= len; j++) {
+      u32 li = be16(g + fo + 4 + 2 * j), lo, type, ns, s;
+      if (li >= nl || ll + 2 + 2 * li + 2 > len) continue;
+      lo = ll + be16(g + ll + 2 + 2 * li);
+      if (lo + 6 > len) continue;
+      type = be16(g + lo); ns = be16(g + lo + 4);
+      for (s = 0; s < ns && lo + 6 + 2 * s + 2 <= len; s++) {
+        u32 so = lo + be16(g + lo + 6 + 2 * s);
+        if (so >= len) continue;
+        if (type == 9 && so + 8 <= len && be16(g + so + 2) == 2) {      /* an extension: the real subtable further on */
+          u32 eo = so + be32(g + so + 4);
+          if (eo < len) gpos_pairs(k, f, g + eo, len - eo);
+        } else if (type == 2) gpos_pairs(k, f, g + so, len - so);
+      }
+    }
+  }
+}
+/* the old kern table: horizontal format 0 subtables */
+static void kern_table(KBuild *k, const Face *f, const u8 *t, u32 len)
+{
+  u32 n, i, o = 4;
+  if (len < 4 || be16(t) != 0) return;
+  n = be16(t + 2);
+  for (i = 0; i < n && o + 6 <= len; i++) {
+    u32 sl = be16(t + o + 2), cov = be16(t + o + 4), np, j;
+    if (sl < 6 || o + sl > len) break;
+    if ((cov & 0xFF07) == 0x0001 && sl >= 14) {               /* (format 0, horizontal, not minimum or cross-stream) */
+      np = be16(t + o + 6);
+      for (j = 0; j < np && 14 + 6 * j + 6 <= sl; j++) {
+        const u8 *r = t + o + 14 + 6 * j;
+        kb_glyphs(k, f, be16(r), be16(r + 2), sbe16(r + 4));
+      }
+    }
+    o += sl;
+  }
+}
+static int kp_cmp(const void *a, const void *b) { return (int)((const KPair *)a)->key - (int)((const KPair *)b)->key; }
+static void kern_read(Face *f)
+{
+  FILE *fp;
+  u8 hdr[12], *dir = NULL, *t = NULL;
+  u32 ntab, len = 0, i;
+  long fsize;
+  int cff;
+  KBuild *k;
+  f->kernread = 1;
+  if (!f->loaded || !(k = (KBuild *)calloc(1, sizeof *k))) return;
+  for (i = 32; i < 256; i++) {
+    u32 g = f->latin_glyph[i];
+    if (g && !(k->inv[g >> 3] & (1 << (g & 7)))) { k->inv[g >> 3] |= (u8)(1 << (g & 7)); k->gl[k->ngl++] = g; }
+  }
+  if (!(fp = fopen(f->path, "rb"))) { free(k); return; }
+  fseek(fp, 0, SEEK_END); fsize = ftell(fp); fseek(fp, 0, SEEK_SET);
+  if (sfnt_header(fp, f->index, hdr, &cff, fsize) && (ntab = be16(hdr + 4)) && ntab <= 64 && (dir = (u8 *)malloc(16 * ntab)) &&
+      fread(dir, 16, ntab, fp) == ntab) {
+    if ((t = read_table(fp, dir, (int)ntab, "GPOS", &len, fsize))) { gpos_kern(k, f, t, len); free(t); t = NULL; }
+    if (!k->n && (t = read_table(fp, dir, (int)ntab, "kern", &len, fsize))) { kern_table(k, f, t, len); free(t); }
+  }
+  free(dir);
+  fclose(fp);
+  if (k->n) {
+    qsort(k->p, k->n, sizeof *k->p, kp_cmp);
+    f->kpair = (u16 *)malloc(k->n * sizeof(u16));
+    f->kval = (i16 *)malloc(k->n * sizeof(i16));
+    if (f->kpair && f->kval) {
+      for (i = 0; i < k->n; i++) { f->kpair[i] = k->p[i].key; f->kval[i] = k->p[i].v; }
+      f->nkern = k->n;
+    } else { free(f->kpair); free(f->kval); f->kpair = NULL; f->kval = NULL; }
+  }
+  free(k->p);
+  free(k);
+}
+i32 fonts_kern(Face *f, u32 a, u32 b)
+{
+  u32 lo = 0, hi, key;
+  if (a > 255 || b > 255) return 0;
+  if (!f->kernread) kern_read(f);
+  hi = f->nkern; key = a << 8 | b;
+  while (lo < hi) {
+    u32 mid = (lo + hi) / 2;
+    if (f->kpair[mid] < key) lo = mid + 1; else hi = mid;
+  }
+  return lo < f->nkern && f->kpair[lo] == key ? f->kval[lo] : 0;
+}
+u32 fonts_text_kern(FaceSize *z, const char *s, u32 n)
+{
+  Face *f = z->face;
+  long w = (long)fonts_text(z, s, n), k = 0;
+  u32 i = 0, prev = 0x100;
+  if (!f->kernread) kern_read(f);
+  if (!f->nkern || !f->upm) return (u32)w;
+  while (i < n) {
+    int used = 1;
+    u32 c = (u8)s[i];
+    if (c >= 0x80) c = utf8_get(s + i, n - i, &used);
+    if (prev < 256 && c < 256) k += fonts_kern(f, prev, c);
+    prev = c;
+    i += (u32)used;
+    if (k > 4096 || k < -4096) {                  /* (into fine units before it could overflow 32 bits) */
+      long d = k * (long)z->size * 10L * QFINE;
+      w += d >= 0 ? (d + f->upm / 2) / f->upm : -((-d + f->upm / 2) / f->upm);
+      k = 0;
+    }
+  }
+  if (k) {
+    long d = k * (long)z->size * 10L * QFINE;
+    w += d >= 0 ? (d + f->upm / 2) / f->upm : -((-d + f->upm / 2) / f->upm);
+  }
+  return w < 0 ? 0 : (u32)w;
 }

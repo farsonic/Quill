@@ -36,6 +36,7 @@
 #include "quill.h"
 #include "wp_pages.h"
 #include "../core/pages.h"
+#include "../core/charfx.h"
 /* the dialogs' labels: Quill's in the dark theme (MUI's own are drawn black) */
 #undef Label
 #undef Label1
@@ -2150,7 +2151,7 @@ static void styles_fill(void);
 static int pf_same_g(const ParaFmt *a, const ParaFmt *b, unsigned g);
 /* ---- the Font window */
 static Object *fontwin, *fo_font, *fo_style, *fo_size, *fo_color, *fo_ul, *fo_strike, *fo_dstrike, *fo_super, *fo_sub, *fo_small, *fo_caps,
-              *fo_spc, *fo_spcby, *fo_scale, *fo_pos, *fo_posby;
+              *fo_spc, *fo_spcby, *fo_scale, *fo_pos, *fo_posby, *fo_kern, *fo_kernpt;
 static CharFmt fo_was;
 static const u16 scales[] = { 100, 200, 150, 90, 80, 66, 50, 33 };
 /* the Font window, filled from the caret's formatting (kept in fo_was to compare with on OK) */
@@ -2188,6 +2189,9 @@ static void open_font(void)
         Child, Label1(tr("Scale")), Child, fo_scale = CycleObject, MUIA_Cycle_Entries, (ULONG)scl, MUIA_CycleChain, 1, End, Child, HSpace(0),
         Child, Label1(tr("Position")), Child, fo_pos = CycleObject, MUIA_Cycle_Entries, (ULONG)trl(poss, t_poss), MUIA_CycleChain, 1, End,
         Child, fo_posby = StringObject, StringFrame, MUIA_String_MaxLen, 10, MUIA_CycleChain, 1, End,
+        Child, Label1(tr("Kerning for fonts")), Child, fo_kern = CheckMark(FALSE),        /* (parity 2026-12-30: w:kern) */
+        Child, HGroup, Child, fo_kernpt = StringObject, StringFrame, MUIA_String_MaxLen, 6, MUIA_String_Accept, (ULONG)"0123456789.,", MUIA_CycleChain, 1, End,
+               Child, LLabel1(tr("points and above")), End,
       End,
     End;
     if (!(fontwin = dialog_x("Font", MAKE_ID('F','O','N','T'), c, "_OK", ID_FONTGO, "Set As _Default", ID_FONTDEF))) return;
@@ -2208,6 +2212,11 @@ static void open_font(void)
   set(fo_scale, MUIA_Cycle_Active, i < 8 ? i : 0);
   set(fo_pos, MUIA_Cycle_Active, f->position > 0 ? 1 : f->position < 0 ? 2 : 0);
   pt_text((f->position < 0 ? -f->position : f->position) * 10, b); set_str(fo_posby, f->position ? b : "");
+  {
+    int k = rx_kern(f->rx);
+    set(fo_kern, MUIA_Selected, k > 0);
+    sprintf(b, k & 1 ? "%d.5" : "%d", (k ? k : 2) / 2); set_str(fo_kernpt, b);
+  }
   set(fontwin, MUIA_Window_Open, TRUE);
 }
 /* the Font window's formatting into q (q->mask: what was changed in it). Sizes are in half-points,
@@ -2259,6 +2268,19 @@ static void font_read(struct QCharFmt *qp)
   v = cyc(fo_pos);
   n->position = (i16)(v == 0 ? 0 : (v == 1 ? 1 : -1) * (str_pt(fo_posby) ? str_pt(fo_posby) / 10 : 6));
   if (n->position != w->position) q.mask |= CM_POSITION;
+  {
+    /* (parity 2026-12-30) Kerning for fonts, from what size on (w:kern, kept with the run's other Word properties) */
+    char *ks = NULL;
+    int k = 0;
+    get(fo_kernpt, MUIA_String_Contents, &ks);
+    if (chk(fo_kern)) { k = ks ? parse_pt_s(ks) / 10 : 0; if (k < 1) k = 1; if (k > 3276) k = 3276; }
+    if (k != rx_kern(w->rx)) {
+      char x[40];
+      sprintf(x, "<w:kern w:val=\"%d\"/>", k);
+      n->rx = rx_edit(w->rx, "w:kern", k ? x : NULL);
+      q.mask |= CM_RX;
+    }
+  }
   *qp = q;
 }
 /* the Font window's OK: what was changed in it, on the selection */

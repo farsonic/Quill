@@ -136,6 +136,8 @@ W = [
 ("_Tile|_Stretch|_Cancel", "_Kacheln|_Strecken|_Abbrechen", "_Mosaïque|É_tirer|_Annuler", "_Mosaico|_Estirar|_Cancelar", "_Affianca|A_llunga|A_nnulla"),
 ("That picture can't be read (PNG, JPEG, GIF or BMP).", "Dieses Bild kann nicht gelesen werden (PNG, JPEG, GIF oder BMP).", "Cette image ne peut pas être lue (PNG, JPEG, GIF ou BMP).", "No se puede leer esa imagen (PNG, JPEG, GIF o BMP).", "Impossibile leggere l'immagine (PNG, JPEG, GIF o BMP)."),
 ("Headers, Notes and Comments Too", "Auch Kopfzeilen, Fußnoten und Kommentare", "Aussi en-têtes, notes et commentaires", "También encabezados, notas y comentarios", "Anche intestazioni, note e commenti"),
+("Kerning for fonts", "Unterschneidung für Schriftarten", "Crénage pour les polices", "Interletraje para fuentes", "Crenatura per tipi di carattere"),
+("points and above", "Punkt und mehr", "points et plus", "puntos y más", "punti e oltre"),
 # ---- the WordCraft sync of 2026-12
 ("Change the default page setup? New documents based on the Normal template will use it.", "Standardseiteneinrichtung ändern? Neue Dokumente auf Grundlage der Vorlage Normal verwenden sie.", "Modifier la mise en page par défaut ? Les nouveaux documents basés sur le modèle Normal l'utiliseront.", "¿Cambiar la configuración de página predeterminada? La usarán los documentos nuevos basados en la plantilla Normal.", "Modificare l'impostazione pagina predefinita? La useranno i nuovi documenti basati sul modello Normal."),
 ]

@@ -165,6 +165,38 @@ static u32 glyph_code(const PFont *pf, u16 g) { return pf->cid && g < pf->ncid ?
 /* characters shown in font fi: a hex string of 2-byte glyph codes, or (a simple font) a literal
    string in Windows-1252, then Tj */
 static void pdf_string(Buf *b, const char *s);
+static void show(Pdf *p, Buf *b, int fi, const u32 *cps, u32 n);
+/* (parity 2026-12-30) kerned text: a TJ array, each Latin-1 pair's adjustment between its letters
+   (in thousandths of the size, the other way round: PDF's numbers move the next letter left) */
+static void show_kerned(Pdf *p, Buf *b, int fi, Face *face, const u32 *cps, u32 n)
+{
+  PFont *pf = &p->fonts[fi];
+  u32 i, j = 0;
+  if (!face->upm || !n) { show(p, b, fi, cps, n); return; }
+  buf_addc(b, '[');
+  for (i = 0; i < n; i++) {
+    i32 k = i + 1 < n && cps[i] < 256 && cps[i + 1] < 256 ? fonts_kern(face, cps[i], cps[i + 1]) : 0;
+    if (k || i + 1 == n) {
+      u32 m;
+      if (pf->kind == PF_SIMPLE) {
+        char enc[520];
+        for (m = j; m <= i && m - j + 1 < sizeof enc; m++) enc[m - j] = (char)cp_code(cps[m]);
+        enc[m - j] = 0;
+        pdf_string(b, enc);
+      } else {
+        buf_addc(b, '<');
+        for (m = j; m <= i; m++) { u32 sh; buf_printf(b, "%04lX", (unsigned long)glyph_code(pf, font_glyph(pf, cps[m], &sh))); }
+        buf_addc(b, '>');
+      }
+      if (k) {
+        long t = -(long)k * 10000L / (long)face->upm;          /* (tenths) */
+        buf_printf(b, t < 0 ? " -%ld.%ld " : " %ld.%ld ", (t < 0 ? -t : t) / 10, (t < 0 ? -t : t) % 10);
+      }
+      j = i + 1;
+    }
+  }
+  buf_adds(b, "] TJ ");
+}
 static void show(Pdf *p, Buf *b, int fi, const u32 *cps, u32 n)
 {
   PFont *pf = &p->fonts[fi];
@@ -435,7 +467,8 @@ static void text1(Pdf *p, Buf *b, const CharFmt *f, const char *s, u32 n, i32 x,
         int fi = font_index(p, z->face);
         while (e < k && low[e] == low[j]) e++;
         if (small) { fi = font_index(p, (low[j] && zs ? zs : z)->face); buf_printf(b, "/F%d %ld Tf ", fi, (long)(low[j] ? ssize : size)); }
-        show(p, b, fi, cps + j, e - j);
+        if (!small && !(f->flags & CF_CAPS) && f->rx && cf_kerned(f)) show_kerned(p, b, fi, z->face, cps + j, e - j);
+        else show(p, b, fi, cps + j, e - j);
         j = e;
       }
       buf_adds(b, (synth_b && last) || hollow ? "0 Tr ET\n" : "ET\n");

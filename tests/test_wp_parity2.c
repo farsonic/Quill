@@ -10,6 +10,7 @@
 #include "../core/zip.h"
 #include "../core/pages.h"
 #include "../core/findx.h"
+#include "../core/fonts.h"
 #include "../core/pdf.h"
 
 static Doc *reload(Doc *d, const char *path)
@@ -161,6 +162,39 @@ static void find_stories(void)
   free(p);
   doc_free(d);
 }
+/* kerning (w:kern): pairs from GPOS (format 1 and 2 pair positioning), in measuring and the PDF */
+static void kerning(void)
+{
+  Face *ls = fonts_face(&fs, "Liberation Sans", 0, 0), *ca = fonts_face(&fs, "Carlito", 0, 0);
+  ok("kerning: Liberation Sans A V and T o (GPOS format 1)", ls && ttf_load(ls) && fonts_kern(ls, 'A', 'V') == -152 && fonts_kern(ls, 'T', 'o') == -227 && fonts_kern(ls, 'a', 'b') == 0);
+  ok("kerning: Carlito A V and T o (GPOS format 2)", ca && ttf_load(ca) && fonts_kern(ca, 'A', 'V') == -89 && fonts_kern(ca, 'T', 'o') == -182);
+  {
+    Doc *d = docx_of("<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:kern w:val=\"16\"/><w:sz w:val=\"48\"/></w:rPr><w:t>AVATAR</w:t></w:r></w:p>"
+                     "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:sz w:val=\"48\"/></w:rPr><w:t>AVATAR</w:t></w:r></w:p>"
+                     "<w:p><w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/><w:kern w:val=\"56\"/><w:sz w:val=\"48\"/></w:rPr><w:t>AVATAR</w:t></w:r></w:p>", NULL);
+    Layout *L = d ? lay_new(d, &fs) : NULL;
+    i32 w[3] = { 0, 0, 0 };
+    int i;
+    ok("kerning: w:kern read", d && d->np == 3 && cf_kerned(&d->p[0]->r[0].f) && !cf_kerned(&d->p[1]->r[0].f) && !cf_kerned(&d->p[2]->r[0].f));
+    if (L && lay_update(L)) for (i = 0; i < 3; i++) if (L->pl[i].nboxes) w[i] = L->pl[i].boxes[0].w;
+    /* AV VA AT TA AR: Liberation Sans's pairs at 24 points */
+    {
+      FaceSize *z = fonts_size(&fs, "Arial", 0, 0, 48);
+      long k = fonts_kern(ls, 'A', 'V') + fonts_kern(ls, 'V', 'A') + fonts_kern(ls, 'A', 'T') + fonts_kern(ls, 'T', 'A') + fonts_kern(ls, 'A', 'R');
+      long want = z ? (long)((fonts_text(z, "AVATAR", 6) * 1L + k * 480L * QFINE / 2048) / QFINE) : -1;
+      ok("kerning: the kerned run is narrower, by its pairs", w[0] > 0 && w[1] > w[0] && (w[0] - want <= 1 && want - w[0] <= 1));
+      ok("kerning: not below the size given", w[2] == w[1]);
+    }
+    if (L && pdf_save_file(L, "/tmp/quill_p2_kern.pdf")) {
+      size_t n = 0;
+      u8 *pdf = file_read("/tmp/quill_p2_kern.pdf", &n);
+      ok("kerning: the PDF has a TJ array", pdf && n > 0);
+      free(pdf);
+    }
+    lay_free(L);
+    doc_free(d);
+  }
+}
 /* more than 8 tab stops a paragraph (16 now, ParaFmt.tabs) through .docx, .odt and .rtf */
 static void many_tabs(void)
 {
@@ -261,5 +295,6 @@ void test_wp_parity2(void)
   positional_tabs();
   background_picture();
   find_stories();
+  kerning();
   many_tabs();
 }

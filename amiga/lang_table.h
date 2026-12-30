@@ -3925,6 +3925,8 @@
   { { "_Tile|_Stretch|_Cancel", "_Kacheln|_Strecken|_Abbrechen", "_Mosa\357que|\311_tirer|_Annuler", "_Mosaico|_Estirar|_Cancelar", "_Affianca|A_llunga|A_nnulla" } },
   { { "That picture can't be read (PNG, JPEG, GIF or BMP).", "Dieses Bild kann nicht gelesen werden (PNG, JPEG, GIF oder BMP).", "Cette image ne peut pas \352tre lue (PNG, JPEG, GIF ou BMP).", "No se puede leer esa imagen (PNG, JPEG, GIF o BMP).", "Impossibile leggere l'immagine (PNG, JPEG, GIF o BMP)." } },
   { { "Headers, Notes and Comments Too", "Auch Kopfzeilen, Fu\337noten und Kommentare", "Aussi en-t\352tes, notes et commentaires", "Tambi\351n encabezados, notas y comentarios", "Anche intestazioni, note e commenti" } },
+  { { "Kerning for fonts", "Unterschneidung f\374r Schriftarten", "Cr\351nage pour les polices", "Interletraje para fuentes", "Crenatura per tipi di carattere" } },
+  { { "points and above", "Punkt und mehr", "points et plus", "puntos y m\341s", "punti e oltre" } },
   { { "Change the default page setup? New documents based on the Normal template will use it.", "Standardseiteneinrichtung \344ndern? Neue Dokumente auf Grundlage der Vorlage Normal verwenden sie.", "Modifier la mise en page par d\351faut ? Les nouveaux documents bas\351s sur le mod\350le Normal l'utiliseront.", "\277Cambiar la configuraci\363n de p\341gina predeterminada? La usar\341n los documentos nuevos basados en la plantilla Normal.", "Modificare l'impostazione pagina predefinita? La useranno i nuovi documenti basati sul modello Normal." } },
 /* ---- end WP22a */
 /* ---- begin WP22b (tools/lang/wp22b.py) */
