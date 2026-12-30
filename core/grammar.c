@@ -101,6 +101,8 @@ static int vowel_sound(const Word *w)
 static const char *const abbrevs[] = { "e", "g", "i", "etc", "vs", "mr", "mrs", "ms", "dr", "prof", "st", "no", "fig", "cf", "approx", "dept", "inc", "ltd",
                                         "jr", "sr", "co", "corp", "vol", "pp", "p", "ch", "al", "viz", "ca", "est", "jan", "feb", "mar", "apr", "jun", "jul",
                                         "aug", "sep", "sept", "oct", "nov", "dec", "mon", "tue", "wed", "thu", "fri", "sat", "sun", "rev", "gen", "col", "lt", NULL };
+static const char *const abbrevs_more[] = { "z", "b", "bzw", "ca", "usw", "vgl", "evtl", "ggf", "nr", "str", "sog", "mme", "mlle", "av", "sr", "sra", "srta", "ud", "uds",
+                                             "p\xc3\xa1g", "sig", "ecc", "dott", "ing", "avv", "pag", "art", "ex", "ed", NULL };
 /* commonly confused words: the words as typed (small) and what is meant */
 static const struct { const char *w[4]; const char *with; } confused[] = {
   { { "could", "of" }, "could have" }, { { "should", "of" }, "should have" }, { { "would", "of" }, "would have" },
@@ -165,32 +167,124 @@ static int sentence_end(const char *t, u32 len, u32 i, const Word *w, int nw)
   if (t[i] != '.') return 0;
   if ((i > 0 && t[i - 1] == '.') || (i + 1 < len && t[i + 1] == '.')) return 0;
   for (k = nw - 1; k >= 0; k--) if (w[k].e == i) {
-    if (in_list(w[k].low, abbrevs) || (w[k].e - w[k].s == 1)) return 0;
+    if (in_list(w[k].low, abbrevs) || in_list(w[k].low, abbrevs_more) || (w[k].e - w[k].s == 1)) return 0;
     if (w[k].s > 0 && t[w[k].s - 1] == '.') return 0;          /* "U.S." */
     break;
   }
   return 1;
 }
 
+/* (arexx branch) the other languages' lists */
+static const char *const repeat_ok_de[] = { "die", "das", "der", "den", "dem", "sie", "es", NULL };
+static const char *const repeat_ok_fr[] = { "nous", "vous", NULL };
+static const char *const repeat_ok_it[] = { "ci", NULL };
+static const struct { const char *lang; const char *w[3]; const char *with; } confused_lang[] = {
+  { "fr", { "si", "il" }, "s'il" }, { "fr", { "si", "ils" }, "s'ils" }, { "fr", { "que", "il" }, "qu'il" }, { "fr", { "que", "ils" }, "qu'ils" },
+  { "fr", { "que", "elle" }, "qu'elle" }, { "fr", { "que", "elles" }, "qu'elles" }, { "fr", { "que", "on" }, "qu'on" }, { "fr", { "je", "ai" }, "j'ai" },
+  { "fr", { "ce", "est" }, "c'est" }, { "fr", { "je", "aime" }, "j'aime" }, { "fr", { "parce", "que", "il" }, "parce qu'il" },
+  { "es", { "a", "el" }, "al" }, { "es", { "de", "el" }, "del" },
+  { "it", { "qual'\xc3\xa8" }, "qual \xc3\xa8" }, { "it", { "qual'era" }, "qual era" }, { "it", { "un", "p\xc3\xb2" }, "un po'" }, { "it", { "p\xc3\xb2" }, "po'" },
+  { "it", { "perch\xc3\xa8" }, "perch\xc3\xa9" }, { "it", { "poich\xc3\xa8" }, "poich\xc3\xa9" }, { "it", { "affinch\xc3\xa8" }, "affinch\xc3\xa9" },
+  { "it", { "bench\xc3\xa8" }, "bench\xc3\xa9" }, { "it", { "n\xc3\xa8" }, "n\xc3\xa9" }, { "it", { "s\xc3\xa8" }, "s\xc3\xa9" }, { "it", { "un'altro" }, "un altro" },
+  { "it", { "qualcun'altro" }, "qualcun altro" }, { "it", { "f\xc3\xa0" }, "fa" }, { "it", { "st\xc3\xa0" }, "sta" }, { "it", { "s\xc3\xb9" }, "su" },
+  { "de", { "seid", "langem" }, "seit Langem" }, { "de", { "seid", "gestern" }, "seit gestern" },
+  { "de", { "seid", "wann" }, "seit wann" }, { "de", { "das", "selbe" }, "dasselbe" }, { "de", { "der", "selbe" }, "derselbe" },
+  { "de", { "die", "selbe" }, "dieselbe" }, { "de", { "den", "selben" }, "denselben" }, { "de", { "in", "punkto" }, "in puncto" },
+  { "de", { "wieder", "spiegeln" }, "widerspiegeln" }, { "de", { "wiederspiegeln" }, "widerspiegeln" },
+};
+static const char *const grammar_langs[] = { "en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "nn", "no", NULL };
+
 int grammar_check(const char *t, u32 len, unsigned opts, GramIssue *out, int max)
 {
+  return grammar_check_lang(t, len, opts, "en", out, max);
+}
+/* French: what comes before ; : ! ? and after « (and before ») is a no-break space; a plain space or
+   none is flagged with the no-break space in its place */
+static void french_spaces(const char *t, u32 len, GramIssue *out, int *n, int max)
+{
+  u32 i;
+  char s[8];
+  for (i = 1; i < len; i++) {
+    u8 c = (u8)t[i];
+    int nb_before = i >= 2 && (u8)t[i - 2] == 0xC2 && (u8)t[i - 1] == 0xA0, nnb = i >= 3 && (u8)t[i - 3] == 0xE2 && (u8)t[i - 2] == 0x80 && (u8)t[i - 1] == 0xAF;
+    if (c == ';' || c == ':' || c == '!' || c == '?') {
+      u32 a = i;
+      if (nb_before || nnb) continue;
+      if (t[i - 1] == c || t[i - 1] == '!' || t[i - 1] == '?') continue;               /* (!!, ?!: the space goes before the first) */
+      if (c == ':' && i + 1 < len && t[i + 1] != ' ') continue;                         /* (10:30, http://) */
+      if ((c == '!' || c == '?') && i + 1 < len && t[i + 1] != ' ' && t[i + 1] != '!' && t[i + 1] != '?' && (u8)t[i + 1] != 0xC2) continue;
+      if (t[i - 1] == ' ') { while (a > 0 && t[a - 1] == ' ') a--; if (a == 0 || t[a - 1] == '	') continue; }
+      else if (!letter_at(t, len, i - 1) && !(t[i - 1] >= '0' && t[i - 1] <= '9') && t[i - 1] != ')' && t[i - 1] != '"' && (u8)t[i - 1] != 0xBB) continue;
+      s[0] = (char)0xC2; s[1] = (char)0xA0; s[2] = (char)c; s[3] = 0;
+      add(out, n, max, a, i + 1, GR_NBSP, s);
+    }
+    /* « followed by a plain space or by a letter; » after one */
+    if (c == 0xAB && (u8)t[i - 1] == 0xC2 && i + 1 < len && !((u8)t[i + 1] == 0xC2 && i + 2 < len && (u8)t[i + 2] == 0xA0)) {
+      u32 e = i + 1;
+      while (e < len && t[e] == ' ') e++;
+      if (e < len && t[e] != '	') { s[0] = (char)0xC2; s[1] = (char)0xAB; s[2] = (char)0xC2; s[3] = (char)0xA0; s[4] = 0; add(out, n, max, i - 1, e, GR_NBSP, s); }
+    }
+    if (c == 0xBB && (u8)t[i - 1] == 0xC2 && i >= 2 && !(i >= 3 && (u8)t[i - 3] == 0xC2 && (u8)t[i - 2] == 0xA0)) {
+      u32 a = i - 1;
+      while (a > 0 && t[a - 1] == ' ') a--;
+      if (a > 0 && t[a - 1] != '	') { s[0] = (char)0xC2; s[1] = (char)0xA0; s[2] = (char)0xC2; s[3] = (char)0xBB; s[4] = 0; add(out, n, max, a, i + 1, GR_NBSP, s); }
+    }
+  }
+}
+/* Spanish: a question (exclamation) ending in ? (!) whose sentence has no ¿ (¡): the mark flagged */
+static void spanish_marks(const char *t, u32 len, const Word *w, int nw, GramIssue *out, int *n, int max)
+{
+  u32 i, start = 0;
+  int q = 0, x = 0;
+  for (i = 0; i < len; i++) {
+    u8 c = (u8)t[i];
+    if (c == 0xC2 && i + 1 < len && (u8)t[i + 1] == 0xBF) q = 1;
+    if (c == 0xC2 && i + 1 < len && (u8)t[i + 1] == 0xA1) x = 1;
+    if ((c == '?' && !q) || (c == '!' && !x)) {
+      u32 k;
+      int words = 0;
+      for (k = 0; k < (u32)nw; k++) if (w[k].s >= start && w[k].e <= i) words++;
+      if (words && !(i > 0 && (t[i - 1] == '?' || t[i - 1] == '!'))) add(out, n, max, i, i + 1, GR_INVERTED, NULL);
+    }
+    if (c == '.' || c == '?' || c == '!' || c == '	') {
+      while (i + 1 < len && (t[i + 1] == '?' || t[i + 1] == '!')) i++;
+      start = i + 1; q = x = 0;
+    }
+  }
+}
+int grammar_check_lang(const char *t, u32 len, unsigned opts, const char *lang, GramIssue *out, int max)
+{
   Word *w;
-  int nw, n = 0, i, k;
+  int nw, n = 0, i, k, en, fr;
   char s[64];
+  if (!lang || !in_list(lang, grammar_langs)) return 0;
+  en = !strcmp(lang, "en"); fr = !strcmp(lang, "fr");
   if (!len || max <= 0 || !(w = (Word *)malloc(MAXWORDS * sizeof(Word)))) return 0;
   nw = words_of(t, len, w, MAXWORDS);
   if (opts & GRO_GRAMMAR) {
     for (i = 0; i < nw; i++) {
       /* commonly confused words */
-      for (k = 0; k < (int)(sizeof confused / sizeof confused[0]); k++) {
+      for (k = 0; en && k < (int)(sizeof confused / sizeof confused[0]); k++) {
         int m = phrase_at(t, w, nw, i, confused[k].w, 4);
         if (m) { cased(s, sizeof s, confused[k].with, t, &w[i]); add(out, &n, max, w[i].s, w[i + m - 1].e, GR_CONFUSED, s); break; }
       }
+      for (k = 0; !en && k < (int)(sizeof confused_lang / sizeof confused_lang[0]); k++) {
+        int m;
+        if (strcmp(confused_lang[k].lang, lang)) continue;
+        if ((m = phrase_at(t, w, nw, i, confused_lang[k].w, 3))) {
+          /* (Spanish "a El Salvador", "de El País": a name, left alone) */
+          if (!strcmp(lang, "es") && m == 2 && is_up((u8)t[w[i + 1].s])) continue;
+          cased(s, sizeof s, confused_lang[k].with, t, &w[i]);
+          add(out, &n, max, w[i].s, w[i + m - 1].e, GR_CONFUSED, s);
+          break;
+        }
+      }
       /* a word twice */
-      if (i > 0 && w[i].low[0] && !strcmp(w[i].low, w[i - 1].low) && spaces(t, w[i - 1].e, w[i].s) && !in_list(w[i].low, repeat_ok))
+      if (i > 0 && w[i].low[0] && !strcmp(w[i].low, w[i - 1].low) && spaces(t, w[i - 1].e, w[i].s) && !in_list(w[i].low, repeat_ok)
+          && !(!strcmp(lang, "de") && in_list(w[i].low, repeat_ok_de)) && !(fr && in_list(w[i].low, repeat_ok_fr)) && !(!strcmp(lang, "it") && in_list(w[i].low, repeat_ok_it)))
         add(out, &n, max, w[i - 1].e, w[i].e, GR_REPEAT, "");
       /* a or an */
-      if (i + 1 < nw && (!strcmp(w[i].low, "a") || !strcmp(w[i].low, "an")) && spaces(t, w[i].e, w[i + 1].s) && w[i + 1].letters > 0) {
+      if (en && i + 1 < nw && (!strcmp(w[i].low, "a") || !strcmp(w[i].low, "an")) && spaces(t, w[i].e, w[i + 1].s) && w[i + 1].letters > 0) {
         int an = w[i].low[1] == 'n', v = vowel_sound(&w[i + 1]);
         /* (not "a" as a letter or a list label: "a." "a)") */
         if (!(w[i].e < len && (t[w[i].e] == '.' || t[w[i].e] == ')')) && an != v && !(i > 0 && !strcmp(w[i - 1].low, "letter"))) {
@@ -229,7 +323,7 @@ int grammar_check(const char *t, u32 len, unsigned opts, GramIssue *out, int max
     /* spaces round punctuation */
     for (i = 0; i < (int)len; i++) {
       u8 c = (u8)t[i];
-      if (strchr(",.;:!?", c) && c && i > 0 && t[i - 1] == ' ') {
+      if (strchr(fr ? ",." : ",.;:!?", c) && c && i > 0 && t[i - 1] == ' ') {
         u32 a = (u32)i;
         while (a > 0 && t[a - 1] == ' ') a--;
         if (a > 0 && t[a - 1] != '\t' && !(c == '.' && i + 1 < (int)len && (t[i + 1] == '.' || (t[i + 1] >= '0' && t[i + 1] <= '9')))) {
@@ -256,7 +350,9 @@ int grammar_check(const char *t, u32 len, unsigned opts, GramIssue *out, int max
       }
     }
   }
-  if (opts & GRO_STYLE) {
+  if ((opts & GRO_GRAMMAR) && fr) french_spaces(t, len, out, &n, max);
+  if ((opts & GRO_GRAMMAR) && !strcmp(lang, "es")) spanish_marks(t, len, w, nw, out, &n, max);
+  if ((opts & GRO_STYLE) && en) {
     for (i = 0; i < nw; i++) {
       for (k = 0; k < (int)(sizeof wordy / sizeof wordy[0]); k++) {
         int m = phrase_at(t, w, nw, i, wordy[k].w, 6);
@@ -292,14 +388,33 @@ const char *grammar_message(int kind)
   case GR_CONFUSED: return "Commonly confused words";
   case GR_PASSIVE: return "Passive voice (consider the active)";
   case GR_WORDY: return "Wordy phrase (consider a shorter one)";
+  case GR_NBSP: return "A no-break space goes before this punctuation";
+  case GR_INVERTED: return "A question or exclamation starts with \xc2\xbf or \xc2\xa1";
   }
   return "";
 }
 
-int grammar_applies(Para *q, u32 off)
+const char *grammar_lang(Para *q, u32 off)
 {
   const CharFmt *f = para_fmt_at(q, off);
-  return !f->noproof && plang_primary(plang_of(f), "en");
+  u16 id;
+  int i;
+  if (f->noproof) return NULL;
+  id = plang_of(f);
+  for (i = 0; grammar_langs[i]; i++) if (plang_primary(id, grammar_langs[i])) return grammar_langs[i];
+  return NULL;
+}
+int grammar_applies(Para *q, u32 off) { return grammar_lang(q, off) != NULL; }
+int grammar_para(Para *q, unsigned opts, GramIssue *out, int max)
+{
+  const char *lang = NULL;
+  u32 r;
+  int n, i, o = 0;
+  for (r = 0; r < q->nr && !lang; r++) lang = grammar_lang(q, r ? q->r[r - 1].end : 0);
+  if (!lang) return 0;
+  n = grammar_check_lang(q->t, q->len, opts, lang, out, max);
+  for (i = 0; i < n; i++) { const char *l = grammar_lang(q, out[i].a); if (l && !strcmp(l, lang)) out[o++] = out[i]; }
+  return o;
 }
 
 /* ---- issues ignored this session: their kind and text */
@@ -346,10 +461,10 @@ int grammar_next(Doc *d, Pos p, unsigned opts, Pos *a, Pos *b, GramIssue *gi)
   if (pi >= d->np) { pi = 0; off = 0; }
   for (n = 0; n <= d->np; n++) {
     Para *q = d->p[pi];
-    int k, m = grammar_check(q->t, q->len, opts, is, 64);
+    int k, m = grammar_para(q, opts, is, 64);
     for (k = 0; k < m; k++) {
       if (is[k].a < off || (n == d->np && is[k].a >= p.off)) continue;
-      if (!grammar_applies(q, is[k].a) || grammar_ignored(&is[k], q->t)) continue;
+      if (grammar_ignored(&is[k], q->t)) continue;
       a->para = b->para = pi; a->off = is[k].a; b->off = is[k].b;
       *gi = is[k];
       return 1;

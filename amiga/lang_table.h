@@ -2169,6 +2169,8 @@
   { { "Commonly confused words", "H\344ufig verwechselte W\366rter", "Mots souvent confondus", "Palabras que se confunden a menudo", "Parole spesso confuse" } },
   { { "Passive voice (consider the active)", "Passiv (Aktiv erw\344gen)", "Voix passive (envisager l'actif)", "Voz pasiva (considere la activa)", "Forma passiva (valutare l'attiva)" } },
   { { "Wordy phrase (consider a shorter one)", "Umst\344ndliche Formulierung (k\374rzer fassen)", "Tournure verbeuse (envisager plus court)", "Frase prolija (considere una m\341s corta)", "Frase prolissa (valutarne una pi\371 breve)" } },
+  { { "A no-break space goes before this punctuation", "Vor dieses Satzzeichen geh\366rt ein gesch\374tztes Leerzeichen", "Une espace ins\351cable pr\351c\350de ce signe de ponctuation", "Este signo de puntuaci\363n va precedido de un espacio de no separaci\363n", "Questo segno di punteggiatura va preceduto da uno spazio unificatore" } },
+  { { "A question or exclamation starts with \277 or \241", "Eine Frage oder ein Ausruf beginnt mit \277 oder \241", "Une question ou une exclamation commence par \277 ou \241", "Una pregunta o exclamaci\363n empieza por \277 o \241", "Una domanda o un'esclamazione inizia con \277 o \241" } },
   { { "Change to \"%s\"", "\304ndern in \"%s\"", "Remplacer par \"%s\"", "Cambiar a \"%s\"", "Cambia in \"%s\"" } },
   { { "Delete Repeated Word", "Wiederholtes Wort l\366schen", "Supprimer le mot r\351p\351t\351", "Eliminar palabra repetida", "Elimina parola ripetuta" } },
   { { "Ignore Once", "Einmal ignorieren", "Ignorer une fois", "Omitir una vez", "Ignora una volta" } },

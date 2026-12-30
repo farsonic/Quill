@@ -4,8 +4,8 @@
  * (ids.h); how the hooks below are called: wphooks.h.
  *
  * The Spelling and Grammar window (Review > Spelling & Grammar, F7): from mistake to mistake, each
- * word checked by its own language's dictionary (WP31) and English text by the grammar rules of
- * core/grammar.c; grammar marked as you type with a blue double line (style issues dotted). The
+ * word checked by its own language's dictionary (WP31) and each paragraph by the grammar rules of its
+ * language (core/grammar.c: English, and since the arexx branch French, Spanish, Italian, German...); grammar marked as you type with a blue double line (style issues dotted). The
  * Thesaurus window (Shift-F7) and Synonyms on the right-button menu (core/thesaurus.c, the
  * WordNet-made dict/th_en.dat). AutoCorrect and AutoFormat as you type (core/autocorrect.c) with the
  * AutoCorrect Options window and its exceptions, the AutoCorrect submenu for a misspelt word, and
@@ -172,7 +172,7 @@ int wp8_issues(Para *p, const GramIssue **out)
   GramIssue all[GMAX];
   if (!proof_live_grammar || !gopts() || !p || !p->len) return 0;
   for (i = 0; i < GCACHE; i++) if (gc[i].p == p && gc[i].ver == p->ver && gc[i].gen == gen) { *out = gc[i].is; return gc[i].n; }
-  n = grammar_check(p->t, p->len, gopts(), all, GMAX);
+  n = grammar_para(p, gopts(), all, GMAX);     /* (arexx branch: in the paragraph's language) */
   i = gnext; gnext = (gnext + 1) % GCACHE;
   gc[i].p = p; gc[i].ver = p->ver; gc[i].gen = gen; gc[i].n = 0;
   for (k = 0; k < n; k++) if (grammar_applies(p, all[k].a) && !grammar_ignored(&all[k], p->t)) gc[i].is[gc[i].n++] = all[k];
@@ -791,7 +791,7 @@ static void wp8_ctx(Object *menu, const WpCtx *c)
   /* a grammar issue under the pointer */
   if (gopts()) {
     GramIssue is[GMAX];
-    int n = grammar_check(q->t, q->len, gopts(), is, GMAX), k;
+    int n = grammar_para(q, gopts(), is, GMAX), k;
     for (k = 0; k < n; k++)
       if (is[k].a <= c->caret.off && c->caret.off <= is[k].b && grammar_applies(q, is[k].a) && !grammar_ignored(&is[k], q->t)) {
         static char lab[120], msg[120];

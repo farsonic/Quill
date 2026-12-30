@@ -42,6 +42,8 @@ W = [
 ("Commonly confused words", "Häufig verwechselte Wörter", "Mots souvent confondus", "Palabras que se confunden a menudo", "Parole spesso confuse"),
 ("Passive voice (consider the active)", "Passiv (Aktiv erwägen)", "Voix passive (envisager l'actif)", "Voz pasiva (considere la activa)", "Forma passiva (valutare l'attiva)"),
 ("Wordy phrase (consider a shorter one)", "Umständliche Formulierung (kürzer fassen)", "Tournure verbeuse (envisager plus court)", "Frase prolija (considere una más corta)", "Frase prolissa (valutarne una più breve)"),
+("A no-break space goes before this punctuation", "Vor dieses Satzzeichen gehört ein geschütztes Leerzeichen", "Une espace insécable précède ce signe de ponctuation", "Este signo de puntuación va precedido de un espacio de no separación", "Questo segno di punteggiatura va preceduto da uno spazio unificatore"),
+("A question or exclamation starts with ¿ or ¡", "Eine Frage oder ein Ausruf beginnt mit ¿ oder ¡", "Une question ou une exclamation commence par ¿ ou ¡", "Una pregunta o exclamación empieza por ¿ o ¡", "Una domanda o un'esclamazione inizia con ¿ o ¡"),
 # ---- the right-button menu
 ("Change to \"%s\"", "Ändern in \"%s\"", "Remplacer par \"%s\"", "Cambiar a \"%s\"", "Cambia in \"%s\""),
 ("Delete Repeated Word", "Wiederholtes Wort löschen", "Supprimer le mot répété", "Eliminar palabra repetida", "Elimina parola ripetuta"),
