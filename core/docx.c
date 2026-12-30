@@ -2122,12 +2122,255 @@ static void vml_point(const char *v, i32 *x, i32 *y)
    fill and outline (fillcolor, filled, strokecolor, strokeweight, stroked, v:stroke dashstyle), the
    wrap (w10:wrap), the text box's text (w:txbxContent). They are saved as DrawingML. 0 if raw is
    none of these */
+/* (arexx branch) a group's space: a child's numbers (read as points, so twips / 20) to twips on the page */
+typedef struct { long ox, oy, cw, ch; i32 gx, gy, gw, gh; Image *col; i32 rx, ry; } VGroup;   /* col: the Quill group its shapes go in, rx, ry its top left */
+static i32 vg_x(const VGroup *g, i32 tw) { return g ? g->gx + (i32)(((long long)tw / 20 - g->ox) * g->gw / g->cw) : tw; }
+static i32 vg_y(const VGroup *g, i32 tw) { return g ? g->gy + (i32)(((long long)tw / 20 - g->oy) * g->gh / g->ch) : tw; }
+/* the shape type a VML shape names (type="#_x0000_tNNN", Word's names for its shape types, or its
+   v:shapetype's o:spt), -1 if none */
+static long vml_spt(const char *raw, size_t len, const char *sh, const char *end)
+{
+  char ty[64], v[16];
+  const char *st = raw_tag(raw, len, "v:shapetype");
+  if (!raw_attr(sh, end, "type", ty, sizeof ty) || ty[0] != '#') return -1;
+  if (st && raw_attr(st, end, "o:spt", v, sizeof v)) {
+    char id[64];
+    if (raw_attr(st, end, "id", id, sizeof id) && !strcmp(id, ty + 1)) return strtol(v, NULL, 10);
+  }
+  if (!strncmp(ty + 1, "_x0000_t", 8)) return strtol(ty + 9, NULL, 10);
+  return -1;
+}
+static int vml_shape_g(PCtx *pc, const CharFmt *f, const char *raw, size_t len, const VGroup *grp);
+/* a shape of a VML group put in the Quill group (its place there from the group's top left) */
+static int vg_take(const VGroup *g, Image *im)
+{
+  Image *nk;
+  if (!(nk = (Image *)realloc(g->col->kids, (g->col->nkids + 1) * sizeof(Image)))) { img_release(im); return 0; }
+  im->x -= g->rx; im->y -= g->ry;
+  im->wrap = WRAP_FRONT;
+  g->col->kids = nk;
+  g->col->kids[g->col->nkids++] = *im;
+  return 1;
+}
+/* (arexx branch) VML WordArt (Word 2000-2007's, a v:shape of types 136-175 with a v:textpath): a
+   WordArt text box: the text, its font and size from the text path's style, the letters filled with
+   the shape's fillcolor and outlined with its strokecolor, bent by the type (in the order of
+   DrawingML's text warps). 1 done, 0 out of memory, -1 not WordArt (a watermark's text: read elsewhere) */
+static int vml_wordart(PCtx *pc, const CharFmt *f, const char *raw, size_t len, const char *sh, const VGroup *grp)
+{
+  static const char *const warps[40] = { "textPlain", "textStop", "textTriangle", "textTriangleInverted", "textChevron", "textChevronInverted",
+    "textRingInside", "textRingOutside", "textArchUp", "textArchDown", "textCircle", "textButton", "textArchUpPour", "textArchDownPour",
+    "textCirclePour", "textButtonPour", "textCurveUp", "textCurveDown", "textCascadeUp", "textCascadeDown", "textWave1", "textWave2",
+    "textDoubleWave1", "textWave4", "textInflate", "textDeflate", "textInflateBottom", "textDeflateBottom", "textInflateTop",
+    "textDeflateTop", "textDeflateInflate", "textDeflateInflateDeflate", "textFadeRight", "textFadeLeft", "textFadeUp", "textFadeDown",
+    "textSlantUp", "textSlantDown", "textCanUp", "textCanDown" };
+  Ctx *c = pc->c;
+  const char *end = raw + len, *tp = raw_tag(raw, len, "v:textpath"), *q;
+  static char str[1200], tstyle[400], style[600], xml[2400];
+  char v[64], face[64], t[8];
+  long spt = vml_spt(raw, len, sh, end);
+  Image im;
+  TextFx fx;
+  Xml x;
+  u32 i, k2;
+  int k;
+  i32 pt = 36;
+  if (!raw_attr(tp, end, "string", str, sizeof str) || !str[0]) return -1;
+  style[0] = 0;
+  raw_attr(sh, end, "style", style, sizeof style);
+  if (raw_attr(sh, end, "id", v, sizeof v) && (strstr(v, "WaterMark") || strstr(v, "Watermark"))) return -1;   /* (Word's watermark: its own reader) */
+  tstyle[0] = 0;
+  raw_attr(tp, end, "style", tstyle, sizeof tstyle);
+  face[0] = 0;
+  if ((q = strstr(tstyle, "font-family:"))) {
+    size_t n2 = 0;
+    q += 12;
+    while (*q == ' ' || *q == '"' || *q == '\'' || !strncmp(q, "&quot;", 6)) q += *q == '&' ? 6 : 1;
+    while (q[n2] && q[n2] != ';' && q[n2] != '"' && q[n2] != '&' && n2 < sizeof face - 1) n2++;
+    memcpy(face, q, n2); face[n2] = 0;
+    while (n2 && (face[n2 - 1] == '\'' || face[n2 - 1] == ' ')) face[--n2] = 0;
+  }
+  if (vml_len(tstyle, "font-size") > 0) pt = vml_len(tstyle, "font-size") / 20;
+  if (pt < 1) pt = 1;
+  if (pt > 800) pt = 800;
+  snprintf(xml, sizeof xml, "<w:txbxContent><w:p><w:pPr><w:jc w:val=\"center\"/></w:pPr><w:r><w:rPr>%s%s%s%s<w:sz w:val=\"%ld\"/></w:rPr><w:t xml:space=\"preserve\">%s</w:t></w:r></w:p></w:txbxContent>",
+           face[0] ? "<w:rFonts w:ascii=\"" : "", face, face[0] ? "\" w:hAnsi=\"" : "", face[0] ? "\"/>" : "", (long)pt * 2, str);
+  if (face[0]) {
+    /* (the font's name went in twice: put the second in) */
+    char *h = strstr(xml, "w:hAnsi=\"\"");
+    if (h) { char tmp[2400]; size_t pre = (size_t)(h - xml) + 9; snprintf(tmp, sizeof tmp, "%.*s%s%s", (int)pre, xml, face, h + 9); memcpy(xml, tmp, sizeof xml); }
+  }
+  img_defaults(&im);
+  im.kind = OBJ_TEXTBOX; im.shape = SH_RECT;
+  im.fill = COLOR_AUTO; im.lstyle = PB_NONE;
+  if (spt >= 136 && spt <= 175) im.warp = (u8)wa_warp_from_prst(warps[spt - 136]);
+  xml_init(&x, xml, strlen(xml));
+  if (xml_next(&x) == XT_START && !strcmp(x.name, "txbxContent")) im.text = parse_txbx(&x, c);
+  xml_free(&x);
+  if (!im.text) return 0;
+  /* the letters' fill and outline */
+  memset(&fx, 0, sizeof fx);
+  fx.fill = WF_SOLID; fx.fcol = 0x000000;
+  if (raw_attr(sh, end, "fillcolor", v, sizeof v)) fx.fcol = vml_color(v, 0);
+  if (raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 'f' || v[0] == '0')) fx.fill = WF_NONE;
+  fx.line = WF_NONE;
+  if (!(raw_attr(sh, end, "stroked", v, sizeof v) && (v[0] == 'f' || v[0] == '0'))) {
+    fx.line = WF_SOLID; fx.lcol = 0; fx.lw = 15;
+    if (raw_attr(sh, end, "strokecolor", v, sizeof v)) fx.lcol = vml_color(v, 0);
+    if (raw_attr(sh, end, "strokeweight", v, sizeof v)) { char sw[80]; snprintf(sw, sizeof sw, "x:%s%s", v, strpbrk(v, "aceimnpt") ? "" : "pt"); fx.lw = vml_len(sw, "x"); }
+  }
+  for (i = 0; i < im.text->np; i++)
+    for (k2 = 0; k2 < im.text->p[i]->nr; k2++) im.text->p[i]->r[k2].f.rx = wa_set(im.text->p[i]->r[k2].f.rx, &fx, WA_FILL | WA_LINE);
+  /* size and place, as the other shapes */
+  if (grp) {
+    long l = 0, tp2 = 0, wd = 0, ht = 0;
+    if ((q = strstr(style, "left:"))) l = strtol(q + 5, NULL, 10);
+    if ((q = strstr(style, "top:"))) tp2 = strtol(q + 4, NULL, 10);
+    if ((q = strstr(style, "width:"))) wd = strtol(q + 6, NULL, 10);
+    if ((q = strstr(style, "height:"))) ht = strtol(q + 7, NULL, 10);
+    im.x = vg_x(grp, (i32)(l * 20)); im.y = vg_y(grp, (i32)(tp2 * 20));
+    im.cx = (i32)((long long)wd * grp->gw / grp->cw); im.cy = (i32)((long long)ht * grp->gh / grp->ch);
+    im.wrap = WRAP_FRONT;
+  } else {
+    im.cx = vml_len(style, "width"); im.cy = vml_len(style, "height");
+    if (strstr(style, "position:absolute")) {
+      const char *zi = strstr(style, "z-index:");
+      long z = zi ? strtol(zi + 8, NULL, 10) : 0;
+      im.x = vml_slen(style, "margin-left"); im.y = vml_slen(style, "margin-top");
+      im.wrap = z < 0 ? WRAP_BEHIND : WRAP_FRONT;
+      im.z = (i32)(z < 0 ? -z : z);
+    } else { im.wrap = WRAP_INLINE; im.dl = im.dr = 0; }
+  }
+  if (im.cx <= 0) im.cx = 2880;
+  if (im.cy <= 0) im.cy = 1440;
+  if (im.cx > 31680) im.cx = 31680;
+  if (im.cy > 31680) im.cy = 31680;
+  if (grp && grp->col) return vg_take(grp, &im);
+  if ((k = doc_take_object(c->d, &im)) < 0) { img_release(&im); return 0; }
+  pic_utf8(t, k);
+  run_text(pc, t, 4, f);
+  return 1;
+}
+/* a group at g (to end): each shape in it on its own, placed by the group's coordorigin and
+   coordsize within its parent's space (up, NULL at the top); groups in groups to a depth of 8 */
+static int vml_group(PCtx *pc, const CharFmt *f, const char *g, const char *end, const VGroup *up, int depth)
+{
+  const char *p;
+  char style[600], v[64];
+  VGroup vg;
+  int any = 0;
+  style[0] = 0;
+  raw_attr(g, end, "style", style, sizeof style);
+  memset(&vg, 0, sizeof vg);
+  vg.cw = vg.ch = 1000;
+  if (raw_attr(g, end, "coordorigin", v, sizeof v)) { vg.ox = strtol(v, NULL, 10); if (strchr(v, ',')) vg.oy = strtol(strchr(v, ',') + 1, NULL, 10); }
+  if (raw_attr(g, end, "coordsize", v, sizeof v)) { vg.cw = strtol(v, NULL, 10); if (strchr(v, ',')) vg.ch = strtol(strchr(v, ',') + 1, NULL, 10); }
+  if (vg.cw <= 0) vg.cw = 1000;
+  if (vg.ch <= 0) vg.ch = 1000;
+  if (!up) {
+    vg.gx = vml_slen(style, "margin-left"); if (!vg.gx) vg.gx = vml_slen(style, "left");
+    vg.gy = vml_slen(style, "margin-top"); if (!vg.gy) vg.gy = vml_slen(style, "top");
+    vg.gw = vml_len(style, "width"); vg.gh = vml_len(style, "height");
+  } else {
+    /* (in a group: left, top, width and height are the parent's numbers) */
+    const char *q;
+    long l = 0, tp = 0, wd = 0, ht = 0;
+    if ((q = strstr(style, "left:"))) l = strtol(q + 5, NULL, 10);
+    if ((q = strstr(style, "top:"))) tp = strtol(q + 4, NULL, 10);
+    if ((q = strstr(style, "width:"))) wd = strtol(q + 6, NULL, 10);
+    if ((q = strstr(style, "height:"))) ht = strtol(q + 7, NULL, 10);
+    vg.gx = vg_x(up, (i32)(l * 20)); vg.gy = vg_y(up, (i32)(tp * 20));
+    vg.gw = (i32)((long long)wd * up->gw / up->cw); vg.gh = (i32)((long long)ht * up->gh / up->ch);
+  }
+  if (vg.gw <= 0) vg.gw = (i32)(vg.cw * 20);
+  if (vg.gh <= 0) vg.gh = (i32)(vg.ch * 20);
+  if (up) { vg.col = up->col; vg.rx = up->rx; vg.ry = up->ry; }      /* (a group in a group: its shapes go in the outer one) */
+  else {
+    if (!(vg.col = (Image *)malloc(sizeof(Image)))) return 0;
+    img_defaults(vg.col);
+    vg.rx = vg.gx; vg.ry = vg.gy;
+  }
+  for (p = strchr(g + 1, '>'); p && p < end; ) {
+    static const char *const kinds[] = { "v:rect", "v:roundrect", "v:oval", "v:line", "v:polyline", "v:curve", "v:arc", "v:shape", "v:group" };
+    const char *q = NULL, *ce;
+    size_t i, nl = 0;
+    for (; p < end; p++) {
+      if (*p != '<') continue;
+      if (!strncmp(p, "</v:group", 9)) { p = end; break; }
+      for (i = 0; i < sizeof kinds / sizeof kinds[0]; i++) {
+        nl = strlen(kinds[i]);
+        if (!strncmp(p + 1, kinds[i], nl) && (p[1 + nl] == ' ' || p[1 + nl] == '>' || p[1 + nl] == '/' || p[1 + nl] == '\n')) { q = p; break; }
+      }
+      if (q) break;
+    }
+    if (!q) break;
+    /* the child's end: its own "/>", else its end tag (for a group, the one that closes it) */
+    {
+      const char *gt = q;
+      while (gt < end && *gt != '>') gt++;
+      if (gt < end && gt[-1] == '/') ce = gt + 1;
+      else {
+        char et[16], st[16];
+        int open = 1;
+        snprintf(et, sizeof et, "</%.*s", (int)(nl > 12 ? 12 : nl), q + 1);
+        snprintf(st, sizeof st, "<%.*s", (int)(nl > 12 ? 12 : nl), q + 1);
+        ce = gt;
+        while (ce < end) {
+          if (!strncmp(ce, et, strlen(et)) && !--open) break;
+          if (!strncmp(ce, st, strlen(st)) && (ce[strlen(st)] == ' ' || ce[strlen(st)] == '>')) open++;
+          ce++;
+        }
+        if (ce < end) { while (ce < end && *ce != '>') ce++; if (ce < end) ce++; }
+      }
+    }
+    if (!strncmp(q + 1, "v:group", 7)) { if (depth < 8 && vml_group(pc, f, q, ce, &vg, depth + 1)) any = 1; else pc->c->lost |= LOST_PICTURES; }
+    else if (vml_shape_g(pc, f, q, (size_t)(ce - q), &vg)) any = 1;
+    else pc->c->lost |= LOST_PICTURES;
+    p = ce;
+  }
+  if (!up) {
+    /* the group itself: one object, placed as the VML group is, its child space its size in twips */
+    Image *gi = vg.col;
+    Ctx *c = pc->c;
+    const char *w;
+    char t[8];
+    int k;
+    gi->kind = OBJ_GROUP;
+    gi->cx = gi->chw = vg.gw > 31680 ? 31680 : vg.gw; gi->cy = gi->chh = vg.gh > 31680 ? 31680 : vg.gh;
+    gi->fill = COLOR_AUTO; gi->lstyle = PB_NONE;
+    if (strstr(style, "position:absolute")) {
+      const char *hr = strstr(style, "mso-position-horizontal-relative:"), *vr = strstr(style, "mso-position-vertical-relative:"), *zi = strstr(style, "z-index:");
+      long z = zi ? strtol(zi + 8, NULL, 10) : 0;
+      gi->x = vg.gx; gi->y = vg.gy;
+      gi->hrel = (u8)(hr && !strncmp(hr + 33, "page", 4) ? POS_PAGE : hr && !strncmp(hr + 33, "margin", 6) ? POS_MARGIN : POS_COLUMN);
+      gi->vrel = (u8)(vr && !strncmp(vr + 31, "page", 4) ? POS_PAGE : vr && !strncmp(vr + 31, "margin", 6) ? POS_MARGIN : POS_PARA);
+      gi->wrap = z < 0 ? WRAP_BEHIND : WRAP_FRONT;
+      gi->z = (i32)(z < 0 ? -z : z);
+      if ((w = raw_tag(g, (size_t)(end - g), "w10:wrap")) && raw_attr(w, end, "type", v, sizeof v))
+        gi->wrap = !strcmp(v, "square") ? WRAP_SQUARE : !strcmp(v, "tight") || !strcmp(v, "through") ? WRAP_TIGHT : !strcmp(v, "topAndBottom") ? WRAP_TOPBOTTOM : gi->wrap;
+    } else { gi->wrap = WRAP_INLINE; gi->dl = gi->dr = 0; gi->x = gi->y = 0; }
+    if (!gi->nkids) { img_release(gi); free(gi); return 0; }
+    if ((k = doc_take_object(c->d, gi)) < 0) { img_release(gi); free(gi); return 0; }
+    free(gi);
+    pic_utf8(t, k);
+    run_text(pc, t, 4, f);
+    return 1;
+  }
+  return any;
+}
 static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
+{
+  const char *g = raw_tag(raw, len, "v:group");
+  if (!g) return vml_shape_g(pc, f, raw, len, NULL);
+  return vml_group(pc, f, g, raw + len, NULL, 0);
+}
+static int vml_shape_g(PCtx *pc, const CharFmt *f, const char *raw, size_t len, const VGroup *grp)
 {
   Ctx *c = pc->c;
   const char *end = raw + len, *sh = NULL, *tb, *tx, *w;
   char style[600], v[64], t[8];
-  int kind = -1, k;
+  int kind = -1, k, preset = -1;
+  long spt = -1;
   Image im;
   if ((sh = raw_tag(raw, len, "v:rect"))) kind = SH_RECT;
   else if ((sh = raw_tag(raw, len, "v:roundrect"))) kind = SH_ROUNDRECT;
@@ -2135,21 +2378,141 @@ static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
   else if ((sh = raw_tag(raw, len, "v:line"))) kind = SH_LINE;
   else if ((sh = raw_tag(raw, len, "v:shape")) && raw_tag(raw, len, "v:textbox")) kind = SH_RECT;
   else if ((sh = raw_tag(raw, len, "v:polyline"))) kind = SH_FREEFORM;
+  else if ((sh = raw_tag(raw, len, "v:curve"))) kind = SH_FREEFORM + 1;           /* (arexx branch: curves, arcs, */
+  else if ((sh = raw_tag(raw, len, "v:arc"))) kind = SH_FREEFORM + 2;             /*  paths and Word's shape types) */
+  else if ((sh = raw_tag(raw, len, "v:shape")) && raw_tag(raw, len, "v:textpath") && !raw_tag(raw, len, "v:imagedata")) {
+    int r2 = vml_wordart(pc, f, raw, len, sh, grp);
+    if (r2 >= 0) return r2;
+    kind = SH_RECT;
+  }
+  else if ((sh = raw_tag(raw, len, "v:shape"))) {
+    spt = vml_spt(raw, len, sh, end);
+    if (spt >= 0 && (preset = msospt_shape((u32)spt)) >= 0) kind = SH_RECT;
+    else kind = SH_FREEFORM + 3;
+  }
   if (kind < 0 || raw_tag(raw, len, "v:imagedata")) return 0;
   img_defaults(&im);
   im.kind = OBJ_SHAPE; im.shape = (u8)kind;
   im.fill = 0xFFFFFF; im.lstyle = PB_SINGLE; im.lwidth = 6; im.lcolor = 0;    /* (VML's own defaults: white, a black 0.75 pt line) */
   style[0] = 0;
   raw_attr(sh, end, "style", style, sizeof style);
+  if (grp) {
+    /* in a group: its numbers are the group's; the place and size made the page's, the group's
+       relative positions and z-index kept */
+    char gs[600];
+    long l = 0, tp = 0, wd = 0, ht = 0;
+    const char *q;
+    if ((q = strstr(style, "left:"))) l = strtol(q + 5, NULL, 10);
+    if ((q = strstr(style, "top:"))) tp = strtol(q + 4, NULL, 10);
+    if ((q = strstr(style, "width:"))) wd = strtol(q + 6, NULL, 10);
+    if ((q = strstr(style, "height:"))) ht = strtol(q + 7, NULL, 10);
+    snprintf(gs, sizeof gs, "position:absolute;margin-left:%ldpt;margin-top:%ldpt;width:%ldpt;height:%ldpt;z-index:1",
+             (long)vg_x(grp, (i32)(l * 20)) / 20, (long)vg_y(grp, (i32)(tp * 20)) / 20,
+             (long)((long long)wd * grp->gw / grp->cw / 20), (long)((long long)ht * grp->gh / grp->ch / 20));
+    memcpy(style, gs, sizeof style);
+  }
   im.cx = vml_len(style, "width"); im.cy = vml_len(style, "height");
+  if (preset >= 0) im.shape = (u8)preset;
+  if (kind == SH_FREEFORM + 1 || kind == SH_FREEFORM + 2 || kind == SH_FREEFORM + 3) {
+    Freeform *ff = NULL;
+    if (kind == SH_FREEFORM + 1) {
+      /* a curve: from, two controls, to (points as in a style), in its own box */
+      i32 p[8], minx, miny, maxx, maxy, xy[2 * 9];
+      static const char *const at[4] = { "from", "control1", "control2", "to" };
+      int q;
+      for (q = 0; q < 4; q++) {
+        p[2 * q] = p[2 * q + 1] = 0;
+        if (raw_attr(sh, end, at[q], v, sizeof v)) vml_point(v, &p[2 * q], &p[2 * q + 1]);
+        if (grp) { p[2 * q] = vg_x(grp, p[2 * q]); p[2 * q + 1] = vg_y(grp, p[2 * q + 1]); }
+      }
+      for (q = 0; q <= 8; q++) {
+        long long u = 8 - q, w2 = q;
+        xy[2 * q] = (i32)((u * u * u * p[0] + 3 * u * u * w2 * p[2] + 3 * u * w2 * w2 * p[4] + w2 * w2 * w2 * p[6]) / 512);
+        xy[2 * q + 1] = (i32)((u * u * u * p[1] + 3 * u * u * w2 * p[3] + 3 * u * w2 * w2 * p[5] + w2 * w2 * w2 * p[7]) / 512);
+      }
+      minx = maxx = xy[0]; miny = maxy = xy[1];
+      for (q = 1; q <= 8; q++) {
+        if (xy[2 * q] < minx) minx = xy[2 * q];
+        if (xy[2 * q] > maxx) maxx = xy[2 * q];
+        if (xy[2 * q + 1] < miny) miny = xy[2 * q + 1];
+        if (xy[2 * q + 1] > maxy) maxy = xy[2 * q + 1];
+      }
+      im.cx = maxx - minx > 0 ? maxx - minx : 1; im.cy = maxy - miny > 0 ? maxy - miny : 1;
+      for (q = 0; q <= 8; q++) { xy[2 * q] -= minx; xy[2 * q + 1] -= miny; }
+      if ((ff = ff_new(im.cx, im.cy)) && !ff_add_path(ff, xy, 9, 0)) { ff_unref(ff); ff = NULL; }
+      if (!(raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 't' || v[0] == '1'))) im.fill = COLOR_AUTO;
+      if (!strstr(style, "margin-left")) {
+        char m[700];
+        snprintf(m, sizeof m, "position:absolute;margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)(minx / 20), (long)(miny / 20), style);
+        memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0;
+      }
+    } else if (kind == SH_FREEFORM + 2) {
+      long a0 = 270, a1 = 0;                          /* (v:arc's own defaults: from the left round to the top) */
+      if (raw_attr(sh, end, "startangle", v, sizeof v)) a0 = strtol(v, NULL, 10);
+      if (raw_attr(sh, end, "endangle", v, sizeof v)) a1 = strtol(v, NULL, 10);
+      ff = ff_vml_arc(im.cx > 0 ? im.cx : 1440, im.cy > 0 ? im.cy : 1440, a0, a1);
+      if (!(raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 't' || v[0] == '1'))) im.fill = COLOR_AUTO;
+    } else {
+      /* a path: the shape's own, else its v:shapetype's, in its coordsize (21600 square for a type's) */
+      static char path[4000];
+      const char *st = raw_tag(raw, len, "v:shapetype"), *cs = sh;
+      long cw = 1000, ch = 1000;
+      if (!raw_attr(sh, end, "path", path, sizeof path)) {
+        cs = st;
+        if (!st || !raw_attr(st, end, "path", path, sizeof path)) path[0] = 0;
+        cw = ch = 21600;
+      }
+      if (cs && raw_attr(cs, end, "coordsize", v, sizeof v)) { cw = strtol(v, NULL, 10); if (strchr(v, ',')) ch = strtol(strchr(v, ',') + 1, NULL, 10); }
+      if (path[0] && cw > 0 && ch > 0) {
+        /* its formulas (v:formulas' v:f eqn=, in the element the path came from) with the adjustments
+           (the type's adj, the shape's own where it gives them) */
+        static char eq[64][100];
+        static long vals[64];
+        const char *e2[64], *fs, *lim = cs == st && st && st < sh ? sh : end;
+        long adj[10], ox = 0, oy = 0;
+        int ne = 0, nadj = 0, q2;
+        char av[120];
+        memset(adj, 0, sizeof adj);
+        if (st && raw_attr(st, end, "adj", av, sizeof av)) {
+          const char *a2 = av;
+          for (nadj = 0; nadj < 10 && *a2; nadj++) { adj[nadj] = strtol(a2, (char **)&a2, 10); while (*a2 && *a2 != ',') a2++; if (*a2 == ',') a2++; }
+        }
+        if (raw_attr(sh, end, "adj", av, sizeof av)) {
+          const char *a2 = av;
+          for (q2 = 0; q2 < 10 && *a2; q2++) {
+            if (*a2 != ',') adj[q2] = strtol(a2, (char **)&a2, 10);
+            while (*a2 && *a2 != ',') a2++;
+            if (*a2 == ',') a2++;
+            if (q2 >= nadj) nadj = q2 + 1;
+          }
+        }
+        if (cs && raw_attr(cs, end, "coordorigin", av, sizeof av)) { ox = strtol(av, NULL, 10); if (strchr(av, ',')) oy = strtol(strchr(av, ',') + 1, NULL, 10); }
+        if (cs && (fs = raw_tag(cs, (size_t)(lim - cs), "v:formulas"))) {
+          const char *fe = fs;
+          while (fe < lim && strncmp(fe, "</v:formulas", 12)) fe++;
+          while (ne < 64 && (fs = raw_tag(fs + 1, (size_t)(fe - fs - 1), "v:f"))) { raw_attr(fs, fe, "eqn", eq[ne], sizeof eq[ne]); e2[ne] = eq[ne]; ne++; }
+        }
+        ne = ne ? vml_formulas(e2, ne, adj, nadj, ox, oy, cw, ch, vals) : 0;
+        ff = ff_vml_path(path, (i32)cw, (i32)ch, vals, ne);
+      }
+      if (!ff) {
+        /* (not a path Quill reads: a text box's frame is a rectangle, anything else isn't Quill's) */
+        if (!raw_tag(raw, len, "v:textbox")) return 0;
+      }
+    }
+    if (ff) { im.shape = SH_FREEFORM; im.ff = ff; kind = SH_FREEFORM + 4; }   /* (+ 4: a freeform made) */
+    else if (kind == SH_FREEFORM + 1 || kind == SH_FREEFORM + 2) return 0;
+    else { kind = SH_RECT; im.shape = SH_RECT; }
+  }
   if (kind == SH_LINE) {
     i32 x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     if (raw_attr(sh, end, "from", v, sizeof v)) vml_point(v, &x0, &y0);
     if (raw_attr(sh, end, "to", v, sizeof v)) vml_point(v, &x1, &y1);
+    if (grp) { x0 = vg_x(grp, x0); y0 = vg_y(grp, y0); x1 = vg_x(grp, x1); y1 = vg_y(grp, y1); }
     im.cx = x1 > x0 ? x1 - x0 : x0 - x1; im.cy = y1 > y0 ? y1 - y0 : y0 - y1;
     if ((x1 < x0) != (y1 < y0)) im.flip = 1;
     im.fill = COLOR_AUTO;
-    if (strstr(style, "position:absolute")) { char m[700]; snprintf(m, sizeof m, "margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)((x0 < x1 ? x0 : x1) / 20), (long)((y0 < y1 ? y0 : y1) / 20), style); memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0; }
+    if (strstr(style, "position:absolute")) { char m[700]; if (grp) snprintf(style, sizeof style, "position:absolute;z-index:1"); snprintf(m, sizeof m, "margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)((x0 < x1 ? x0 : x1) / 20), (long)((y0 < y1 ? y0 : y1) / 20), style); memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0; }
     if (raw_tag(raw, len, "v:stroke") && (w = raw_tag(raw, len, "v:stroke")) && raw_attr(w, end, "endarrow", v, sizeof v) && strcmp(v, "none")) im.shape = SH_ARROW;
   }
   if (kind == SH_FREEFORM) {
@@ -2175,6 +2538,7 @@ static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
       snprintf(one, sizeof one, "%.*s,%.*s", (int)(l1 > 30 ? 30 : l1), p, (int)(l2 > 30 ? 30 : l2), q);
       p = q + l2;
       vml_point(one, &xy[2 * n], &xy[2 * n + 1]);
+      if (grp) { xy[2 * n] = vg_x(grp, xy[2 * n]); xy[2 * n + 1] = vg_y(grp, xy[2 * n + 1]); }
       if (!n || xy[2 * n] < minx) minx = xy[2 * n];
       if (!n || xy[2 * n] > maxx) maxx = xy[2 * n];
       if (!n || xy[2 * n + 1] < miny) miny = xy[2 * n + 1];
@@ -2188,8 +2552,9 @@ static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
     if (!ff_add_path(ff, xy, n, n > 2 && xy[0] == xy[2 * n - 2] && xy[1] == xy[2 * n - 1])) { ff_unref(ff); return 0; }
     im.ff = ff;
     if (!(raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 't' || v[0] == '1'))) im.fill = COLOR_AUTO;
-    if (strstr(style, "position:absolute") && !strstr(style, "margin-left")) {
+    if (strstr(style, "position:absolute") && (grp || !strstr(style, "margin-left"))) {
       char m[700];
+      if (grp) snprintf(style, sizeof style, "position:absolute;z-index:1");
       snprintf(m, sizeof m, "margin-left:%ldpt;margin-top:%ldpt;%.560s", (long)(minx / 20), (long)(miny / 20), style);
       memcpy(style, m, sizeof style - 1); style[sizeof style - 1] = 0;
     }
@@ -2199,7 +2564,7 @@ static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
   if (im.cx > 31680) im.cx = 31680;
   if (im.cy > 31680) im.cy = 31680;
   if (raw_attr(sh, end, "filled", v, sizeof v) && (v[0] == 'f' || v[0] == '0')) im.fill = COLOR_AUTO;
-  else if ((kind != SH_FREEFORM || im.fill != COLOR_AUTO) && raw_attr(sh, end, "fillcolor", v, sizeof v)) im.fill = vml_color(v, 0xFFFFFF);
+  else if ((kind < SH_FREEFORM || im.fill != COLOR_AUTO) && raw_attr(sh, end, "fillcolor", v, sizeof v)) im.fill = vml_color(v, 0xFFFFFF);
   if (raw_attr(sh, end, "stroked", v, sizeof v) && (v[0] == 'f' || v[0] == '0')) im.lstyle = PB_NONE;
   if (raw_attr(sh, end, "strokecolor", v, sizeof v)) im.lcolor = vml_color(v, 0);
   if (raw_attr(sh, end, "strokeweight", v, sizeof v)) {
@@ -2235,6 +2600,7 @@ static int vml_shape(PCtx *pc, const CharFmt *f, const char *raw, size_t len)
     xml_free(&x);
     im.kind = OBJ_TEXTBOX;
   }
+  if (grp && grp->col) return vg_take(grp, &im);
   if ((k = doc_take_object(c->d, &im)) < 0) { img_release(&im); return 0; }
   pic_utf8(t, k);
   run_text(pc, t, 4, f);

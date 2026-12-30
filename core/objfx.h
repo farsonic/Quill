@@ -71,6 +71,8 @@ void shapex_range(int cat, int *first, int *end);
 int  shapex_list(int cat, int *ids, int max);
 const char *shapex_label(int shape);      /* its English name ("Flowchart: Decision") */
 const char *shapex_prst(int shape);       /* its a:prstGeom name, NULL if none of these */
+/* (arexx branch) the shape a Word drawing's or VML shape type (msospt, o:spt) is in Quill, -1 if none (core/docbin.c) */
+int msospt_shape(u32 spt);
 int  shapex_from_prst(const char *prst);  /* the shape a name gives (an SH_ of doc.h too), -1 if neither */
 /* its outline as layout.h's shape_points gives others' (0 if not one of these) */
 u32  shapex_points(int shape, i32 w, i32 h, i32 *xy, u32 max, int *closed);

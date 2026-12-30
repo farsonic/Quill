@@ -46,6 +46,19 @@ Freeform *ff_copy(const Freeform *f);      /* a new one (refs 1) with the same p
    to its bottom right, turning at adj (100000ths of the width; Word's bentConnector3/curvedConnector3);
    refs 1, NULL if out of memory */
 Freeform *ff_connector(int curved, i32 w, i32 h, long adj);
+/* (arexx branch) a VML path ("m0,0 l21600,0 c... x e", v:shape's path or its v:shapetype's) in its
+   coordsize space cw x ch, as freeform paths: m l c x e and their relative forms t r v, qx/qy (quarter
+   ellipses), nf/ns ignored. NULL if it has a formula's value (@n), an arc command (at ar wa wr) or no
+   path of two points, or out of memory. vals: the shape's formulas' values (@n), nvals of them */
+Freeform *ff_vml_path(const char *path, i32 cw, i32 ch, const long *vals, int nvals);
+/* (arexx branch) VML's formulas (v:f eqn="sum #0 0 10800" ...: val sum prod mid abs min max if mod
+   atan2 sin cos cosatan2 sinatan2 sqrt sumangle ellipse tan) in order, each able to use the ones
+   before (@n), the adjustments (#n) and the shape's width, height, xcenter, ycenter, xlimo, ylimo
+   (its coordsize w x h from origin ox, oy); out[n] for each; the number worked out */
+int vml_formulas(const char *const *eqn, int n, const long *adj, int nadj, long ox, long oy, long w, long h, long *out);
+/* a VML arc: the ellipse filling w x h, from startangle to endangle (degrees, clockwise from 12
+   o'clock, as v:arc has them); 0 if out of memory */
+Freeform *ff_vml_arc(i32 w, i32 h, long start, long end);
 /* path k's point i in the object's own cx x cy (twips) */
 void ff_point(const Freeform *f, i32 cx, i32 cy, u32 k, u32 i, i32 *u, i32 *v);
 int  ff_is_ink(const Image *im);           /* a stroke of ink (not a freeform shape) */

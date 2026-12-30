@@ -122,6 +122,281 @@ Freeform *ff_connector(int curved, i32 w, i32 h, long adj)
   if (!ff_add_path(f, xy, n, 0)) { ff_unref(f); return NULL; }
   return f;
 }
+/* (arexx branch) VML paths and arcs */
+#define VP_MAX 1024                       /* points in one path */
+typedef struct { Freeform *f; i32 *xy; u32 n; int ok; } VPath;
+static void vp_pt(VPath *p, long x, long y)
+{
+  if (p->n >= VP_MAX) return;
+  p->xy[2 * p->n] = (i32)x; p->xy[2 * p->n + 1] = (i32)y; p->n++;
+}
+static void vp_flush(VPath *p, int closed)
+{
+  if (p->n > 1 && p->ok && !ff_add_path(p->f, p->xy, p->n, closed)) p->ok = 0;
+  p->n = 0;
+}
+/* the next number of a command's list (commas or spaces between, an empty field 0; first: the one
+   right after the command's letter): 2 a number, 1 an empty field, 0 none (the next command) */
+static int vp_numstart(char c) { return (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '@'; }
+static const long *vp_vals;              /* (the formulas' values while a path is read) */
+static int vp_nvals;
+static int vp_num(const char **s, long *v, int *formula, int first)
+{
+  const char *q = *s;
+  int neg = 0, any = 0;
+  long x = 0;
+  while (*q == ' ' || *q == '\t' || *q == '\n' || *q == '\r') q++;
+  if (first && *q == ',') { *v = 0; *s = q; return 1; }
+  if (!first && *q == ',') {
+    q++;
+    while (*q == ' ') q++;
+    if (!vp_numstart(*q)) { *v = 0; *s = q; return 1; }
+  }
+  if (*q == '@') {
+    long n = 0;
+    q++;
+    while (*q >= '0' && *q <= '9') { if (n < 100000) n = n * 10 + (*q - '0'); q++; }
+    if (n >= vp_nvals) { *formula = 1; return 0; }
+    *v = vp_vals[n]; *s = q;
+    return 2;
+  }
+  if (*q == '-' || *q == '+') { neg = *q == '-'; q++; }
+  while (*q >= '0' && *q <= '9') { if (x < 100000000L) x = x * 10 + (*q - '0'); q++; any = 1; }
+  if (!any) return 0;
+  *v = neg ? -x : x; *s = q;
+  return 2;
+}
+/* the next pair or six of a command (n numbers): 1 if read; a later group (more) must start with a
+   number or an empty field followed by a comma; a missing number after the first is 0 */
+static int vp_group(const char **s, long *a, int n, int *formula, int more)
+{
+  const char *s0 = *s;
+  int k, r = vp_num(s, &a[0], formula, !more);
+  if (!r || *formula) { *s = s0; return 0; }
+  if (more && r == 1 && **s != ',') { *s = s0; return 0; }
+  for (k = 1; k < n; k++) if (!vp_num(s, &a[k], formula, 0)) { if (*formula) return 0; a[k] = 0; }
+  return !*formula;
+}
+/* the ellipse's own angle (rx, ry) of the direction dx, dy */
+static int vp_angle(long dx, long dy, long rx, long ry)
+{
+  long long y = (long long)dy * rx, x = (long long)dx * ry;
+  while (y > 0x3FFFFFFFLL || y < -0x3FFFFFFFLL || x > 0x3FFFFFFFLL || x < -0x3FFFFFFFLL) { y /= 2; x /= 2; }
+  return iatan2((i32)y, (i32)x);
+}
+Freeform *ff_vml_path(const char *path, i32 cw, i32 ch, const long *vals, int nvals)
+{
+  VPath p;
+  const char *s = path;
+  long cx = 0, cy = 0, sx = 0, sy = 0;
+  int formula = 0;
+  if (!path || cw <= 0 || ch <= 0) return NULL;
+  vp_vals = vals; vp_nvals = vals ? nvals : 0;
+  if (!(p.f = ff_new(cw, ch))) return NULL;
+  if (!(p.xy = (i32 *)malloc(2 * VP_MAX * sizeof(i32)))) { ff_unref(p.f); return NULL; }
+  p.n = 0; p.ok = 1;
+  while (*s && p.ok && !formula) {
+    char c0 = *s, c1 = s[1];
+    long a[8];
+    int k;
+    if (c0 == ' ' || c0 == '\t' || c0 == '\n' || c0 == '\r' || c0 == ',') { s++; continue; }
+    if (c0 == 'n' && (c1 == 'f' || c1 == 's')) { s += 2; continue; }
+    if ((c0 == 'a' && (c1 == 't' || c1 == 'r')) || (c0 == 'w' && (c1 == 'a' || c1 == 'r'))) {
+      /* arcs of the ellipse in the box l,t,r,b from the direction of x1,y1 to that of x2,y2: at/ar
+         against the clock, wa/wr with it; at/wa draw a line to the arc's start, ar/wr move there */
+      int cwise = c0 == 'w', move = c1 == 'r', more = 0;
+      s += 2;
+      while (vp_group(&s, a, 6, &formula, more) && vp_group(&s, a + 6, 2, &formula, 1)) {
+        long l = a[0], tp = a[1], rr = a[2], bt = a[3], ecx = (l + rr) / 2, ecy = (tp + bt) / 2, rx = (rr - l) / 2, ry = (bt - tp) / 2;
+        long arx = rx < 0 ? -rx : rx, ary = ry < 0 ? -ry : ry;
+        int a0, a1, steps, t;
+        long span;
+        more = 1;
+        if (!arx) arx = 1;
+        if (!ary) ary = 1;
+        if (arx > 0x3FFFFFL || ary > 0x3FFFFFL) { p.ok = 0; break; }
+        a0 = vp_angle(a[4] - ecx, a[5] - ecy, arx, ary);
+        a1 = vp_angle(a[6] - ecx, a[7] - ecy, arx, ary);
+        span = cwise ? (a1 - a0 + 3600) % 3600 : -((a0 - a1 + 3600) % 3600);
+        if (!span) span = cwise ? 3600 : -3600;
+        steps = (int)((span < 0 ? -span : span) / 112) + 1;
+        if (move) vp_flush(&p, 0);
+        else if (!p.n) vp_pt(&p, cx, cy);
+        for (t = 0; t <= steps; t++) {
+          int an = (int)(a0 + span * t / steps);
+          vp_pt(&p, ecx + arx * icos(an) / TRIG_ONE, ecy + ary * isin(an) / TRIG_ONE);
+          if (!t && move) { sx = p.xy[0]; sy = p.xy[1]; }
+        }
+        cx = p.xy[2 * (p.n - 1)]; cy = p.xy[2 * (p.n - 1) + 1];
+      }
+      continue;
+    }
+    if (c0 == 'q' && (c1 == 'x' || c1 == 'y')) {
+      /* quarter ellipses to each point, starting along x (qx) or y (qy), alternating */
+      int alongx = c1 == 'x', more = 0;
+      s += 2;
+      for (;;) {
+        long x, y;
+        int t;
+        if (!vp_group(&s, a, 2, &formula, more)) break;
+        more = 1;
+        x = a[0]; y = a[1];
+        if (!p.n) vp_pt(&p, cx, cy);
+        for (t = 1; t <= 8; t++) {
+          long c = icos(t * 900 / 8), sn = isin(t * 900 / 8);
+          /* along x first: x moves as sine, y as 1 - cosine */
+          if (alongx) vp_pt(&p, cx + (x - cx) * sn / TRIG_ONE, cy + (y - cy) * (TRIG_ONE - c) / TRIG_ONE);
+          else vp_pt(&p, cx + (x - cx) * (TRIG_ONE - c) / TRIG_ONE, cy + (y - cy) * sn / TRIG_ONE);
+        }
+        cx = x; cy = y; alongx = !alongx;
+      }
+      continue;
+    }
+    s++;
+    switch (c0) {
+    case 'm': case 't':
+      if (vp_group(&s, a, 2, &formula, 0)) {
+        vp_flush(&p, 0);
+        if (c0 == 't') { a[0] += cx; a[1] += cy; }
+        cx = sx = a[0]; cy = sy = a[1];
+        vp_pt(&p, cx, cy);
+      }
+      break;
+    case 'l': case 'r':
+      for (k = 0; vp_group(&s, a, 2, &formula, k); k = 1) {
+        if (c0 == 'r') { a[0] += cx; a[1] += cy; }
+        if (!p.n) vp_pt(&p, cx, cy);
+        cx = a[0]; cy = a[1];
+        vp_pt(&p, cx, cy);
+      }
+      break;
+    case 'c': case 'v':
+      for (k = 0; ; k = 1) {
+        int t;
+        if (!vp_group(&s, a, 6, &formula, k)) break;
+        if (c0 == 'v') for (k = 0; k < 6; k += 2) { a[k] += cx; a[k + 1] += cy; }
+        if (!p.n) vp_pt(&p, cx, cy);
+        for (t = 1; t <= 8; t++) {
+          long long u = 8 - t, w = t;
+          vp_pt(&p, (long)((u * u * u * cx + 3 * u * u * w * a[0] + 3 * u * w * w * a[2] + w * w * w * a[4]) / 512),
+                    (long)((u * u * u * cy + 3 * u * u * w * a[1] + 3 * u * w * w * a[3] + w * w * w * a[5]) / 512));
+        }
+        cx = a[4]; cy = a[5];
+      }
+      break;
+    case 'x':
+      vp_flush(&p, 1); cx = sx; cy = sy;
+      break;
+    case 'e':
+      vp_flush(&p, 0);
+      break;
+    default:
+      p.ok = 0;                                      /* (something this reader doesn't know) */
+    }
+  }
+  if (!formula) vp_flush(&p, 0);
+  free(p.xy);
+  if (formula || !p.ok || !p.f->np) { ff_unref(p.f); return NULL; }
+  return p.f;
+}
+static long long vf_sqrt(long long v)
+{
+  long long r = 0, b = 1LL << 62;
+  if (v <= 0) return 0;
+  while (b > v) b >>= 2;
+  while (b) { if (v >= r + b) { v -= r + b; r = (r >> 1) + b; } else r >>= 1; b >>= 2; }
+  return r;
+}
+static long vf_clamp(long long v) { return v > 0x3FFFFFFFLL ? 0x3FFFFFFFL : v < -0x3FFFFFFFLL ? -0x3FFFFFFFL : (long)v; }
+/* an angle of VML's (degrees in 16.16) in tenths of a degree */
+static int vf_tenths(long fd) { long long t = (long long)fd * 10 / 65536; t %= 3600; return (int)(t < 0 ? t + 3600 : t); }
+static long vf_atan2fd(long y, long x)
+{
+  long long yy = y, xx = x;
+  while (yy > 0x3FFFFFFFLL || yy < -0x3FFFFFFFLL || xx > 0x3FFFFFFFLL || xx < -0x3FFFFFFFLL) { yy /= 2; xx /= 2; }
+  return (long)((long long)iatan2((i32)yy, (i32)xx) * 65536 / 10);
+}
+int vml_formulas(const char *const *eqn, int n, const long *adj, int nadj, long ox, long oy, long w, long h, long *out)
+{
+  static const char *const ops[] = { "val", "sum", "prod", "mid", "abs", "min", "max", "if", "mod", "atan2", "sin", "cos",
+                                     "cosatan2", "sinatan2", "sqrt", "sumangle", "ellipse", "tan" };
+  int i, done = 0;
+  for (i = 0; i < n; i++) {
+    const char *q = eqn[i];
+    char op[12];
+    long a[3] = { 0, 0, 0 };
+    long long r = 0;
+    int k = 0, o, j;
+    out[i] = 0;
+    if (!q) break;
+    while (*q == ' ') q++;
+    while (*q && *q != ' ' && k < 11) op[k++] = *q++;
+    op[k] = 0;
+    for (o = 0; o < (int)(sizeof ops / sizeof ops[0]) && strcmp(op, ops[o]); o++) ;
+    if (o == (int)(sizeof ops / sizeof ops[0])) break;
+    for (j = 0; j < 3; j++) {
+      while (*q == ' ' || *q == ',') q++;
+      if (!*q) break;
+      if (*q == '#') { long m = strtol(q + 1, (char **)&q, 10); a[j] = m >= 0 && m < nadj ? adj[m] : 0; }
+      else if (*q == '@') { long m = strtol(q + 1, (char **)&q, 10); a[j] = m >= 0 && m < i ? out[m] : 0; }
+      else if (*q == '-' || (*q >= '0' && *q <= '9')) a[j] = strtol(q, (char **)&q, 10);
+      else {
+        static const char *const nm[] = { "width", "height", "xcenter", "ycenter", "xlimo", "ylimo", "hasstroke", "hasfill", "lineDrawn", "pixelLineWidth", "pixelWidth", "pixelHeight", "emuWidth", "emuHeight", "emuWidth2", "emuHeight2" };
+        size_t l = 0;
+        int m;
+        while (q[l] && q[l] != ' ' && q[l] != ',') l++;
+        for (m = 0; m < 16 && (strlen(nm[m]) != l || strncmp(q, nm[m], l)); m++) ;
+        a[j] = m == 0 ? w : m == 1 ? h : m == 2 ? ox + w / 2 : m == 3 ? oy + h / 2 : m == 4 ? w / 2 : m == 5 ? h / 2 : m < 9 ? 1 : m == 9 ? 1 : m == 10 ? w : m == 11 ? h : m == 12 ? w * 635 : m == 13 ? h * 635 : m == 14 ? w * 317 : m == 15 ? h * 317 : 0;
+        q += l;
+      }
+    }
+    switch (o) {
+    case 0: r = a[0]; break;
+    case 1: r = (long long)a[0] + a[1] - a[2]; break;
+    case 2: r = a[2] ? (long long)a[0] * a[1] / a[2] : 0; break;
+    case 3: r = ((long long)a[0] + a[1]) / 2; break;
+    case 4: r = a[0] < 0 ? -(long long)a[0] : a[0]; break;
+    case 5: r = a[0] < a[1] ? a[0] : a[1]; break;
+    case 6: r = a[0] > a[1] ? a[0] : a[1]; break;
+    case 7: r = a[0] > 0 ? a[1] : a[2]; break;
+    case 8: r = vf_sqrt((long long)a[0] * a[0] + (long long)a[1] * a[1] + (long long)a[2] * a[2]); break;
+    case 9: r = vf_atan2fd(a[1], a[0]); break;
+    case 10: r = (long long)a[0] * isin(vf_tenths(a[1])) / TRIG_ONE; break;
+    case 11: r = (long long)a[0] * icos(vf_tenths(a[1])) / TRIG_ONE; break;
+    case 12: r = (long long)a[0] * icos(vf_tenths(vf_atan2fd(a[2], a[1]))) / TRIG_ONE; break;
+    case 13: r = (long long)a[0] * isin(vf_tenths(vf_atan2fd(a[2], a[1]))) / TRIG_ONE; break;
+    case 14: r = vf_sqrt(a[0]); break;
+    case 15: r = (long long)a[0] + (long long)a[1] * 65536 - (long long)a[2] * 65536; break;
+    case 16: if (a[1]) { long long t = (long long)a[1] * a[1] - (long long)a[0] * a[0]; r = t > 0 ? (long long)a[2] * vf_sqrt(t) / (a[1] < 0 ? -a[1] : a[1]) : 0; } break;
+    case 17: { int t = vf_tenths(a[1]); long long c = icos(t); r = c ? (long long)a[0] * isin(t) / c : 0; } break;
+    }
+    out[i] = vf_clamp(r);
+    done++;
+  }
+  return done;
+}
+Freeform *ff_vml_arc(i32 w, i32 h, long start, long end)
+{
+  i32 xy[2 * 65];
+  Freeform *f;
+  int i, steps;
+  long a0, a1;
+  if (w <= 0) w = 1;
+  if (h <= 0) h = 1;
+  a0 = start * 10 - 900; a1 = end * 10 - 900;            /* (tenths of a degree from 3 o'clock, as isin/icos) */
+  while (a1 <= a0) a1 += 3600;
+  if (a1 - a0 > 3600) a1 = a0 + 3600;
+  steps = (int)((a1 - a0) / 60) + 2;
+  if (steps > 64) steps = 64;
+  for (i = 0; i <= steps; i++) {
+    long a = a0 + (a1 - a0) * i / steps;
+    xy[2 * i] = (i32)(w / 2 + (long)w / 2 * icos((int)a) / TRIG_ONE);
+    xy[2 * i + 1] = (i32)(h / 2 + (long)h / 2 * isin((int)a) / TRIG_ONE);
+  }
+  if (!(f = ff_new(w, h))) return NULL;
+  if (!ff_add_path(f, xy, (u32)steps + 1, 0)) { ff_unref(f); return NULL; }
+  return f;
+}
 void ff_point(const Freeform *f, i32 cx, i32 cy, u32 k, u32 i, i32 *u, i32 *v)
 {
   const i32 *p = f->p[k].xy + 2 * i;

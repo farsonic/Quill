@@ -1420,7 +1420,7 @@ out:
   return f;
 }
 /* the shape types (msospt) Quill draws as its own */
-static int spt_shape(u32 spt)
+int msospt_shape(u32 spt)
 {
   switch (spt) {
   case 1: case 202: case 75: return SH_RECT;
@@ -1467,7 +1467,7 @@ static int drawn_shape(R *r, u32 o, int j)
   Image im;
   i32 x0 = (i32)g32(r->t, r->tn, o + 4), y0 = (i32)g32(r->t, r->tn, o + 8), x1 = (i32)g32(r->t, r->tn, o + 12), y1 = (i32)g32(r->t, r->tn, o + 16);
   u32 a = r->spopt[j], vi = g16(r->t, r->tn, a), l = g32(r->t, r->tn, a + 4), k, np = vi >> 4, fillc = 0xFFFFFF, txid = 0, fl = r->spfl[j];
-  int sh = spt_shape(r->spspt[j]), filled = 1, kk;
+  int sh = msospt_shape(r->spspt[j]), filled = 1, kk;
   if (l > r->tn - a - 8) return -1;
   img_defaults(&im);
   im.kind = OBJ_SHAPE; im.shape = SH_RECT;

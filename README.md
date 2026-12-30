@@ -47,14 +47,14 @@ Quill 0.16-test4 is a native word processor for AmigaOS with a MUI interface. It
 - **Alignment guides:** a picture or shape being moved is caught by the page's edges, centre and margins and by other objects, with dotted guides; Alt moves it freely, and File > Options > Advanced turns them off.
 - **WMF and EMF pictures** (Windows metafiles: what Office uses for clip art, equations' pictures and embedded objects) are drawn by Quill itself, in Insert > Picture, in .docx files and in RTF; they are kept as PNG pictures.
 - **Embedded objects** (a workbook or a file inside a Word document) show their picture and are saved back whole; Edit > Save Embedded File As (also on the object's right-button menu) writes the file they hold.
-- **VML pictures and shapes** (from older Word versions) are read: pictures, rectangles, ovals, lines and arrows, polylines and text boxes, with their fills, outlines and wrapping.
+- **VML pictures and shapes** (from older Word versions) are read: pictures, rectangles, ovals, lines and arrows, polylines, curves, arcs, Word's other shapes (by type, or their outlines worked out from VML's formulas) and text boxes, with their fills, outlines and wrapping; VML groups come in as groups, and Word 2000-2007's WordArt as WordArt.
 - **Elbow and curved connectors** in documents are drawn, and Insert > Shapes inserts them (with or without an arrow).
-- **Shapes:** 61 more of Word's presets (cube, can, smiley, bevel, brackets and braces, arcs, frame, donut, the maths signs, action buttons, line callouts, gears, more flowchart symbols...), arrowheads at either end of lines in Word's six kinds and nine sizes, line caps, and the shapes' adjustments (an arrow's head, a rounded rectangle's corners, a callout's pointer) read and written.
+- **Shapes:** 80 more of Word's presets (cube, can, smiley, bevel, brackets and braces, arcs, frame, donut, the maths signs, action buttons, line callouts, gears, more flowchart symbols, curved and circular arrows, ribbons, scrolls, sun, funnel...), arrowheads at either end of lines in Word's six kinds and nine sizes, line caps, and the shapes' adjustments (an arrow's head, a rounded rectangle's corners, a callout's pointer) read and written.
 - **Fonts embedded in a document** (Word's Save fonts in the file) are used while it is open and kept when it is saved; the font table, latent styles and the settings Quill doesn't use (proof state, drawing grid, document variables...) are kept too.
 - **Tables in headers and footers** are tables (laid out in their cells, with fills and lines), not just their text.
 - **Paragraph marks inserted or deleted** while tracking changes are kept, listed and accepted or rejected (joining the paragraphs).
 - **Restrict Editing's exceptions** in headers, footers and around table rows are kept.
-- **Pictures, shapes and text boxes in Word 97-2003 files** (.doc), in the text and floating, are read, with pictures' cropping and borders; so are comments' dates.
+- **Pictures, shapes and text boxes in Word 97-2003 files** (.doc), in the text and floating, are read, with pictures' cropping and borders; so are comments' dates and numbering that restarts or changes a level part way (in .docx files too: Word's numbering instances and level overrides).
 - **Speed and memory:** see docs/performance.md; laying out, typing, Cut and Redo on long documents, saving .docx and PDF export take much less time, and a long document takes about a quarter of the memory it did.
 
 ## Since 0.15: Set As Default and more from WordCraft (not released yet)

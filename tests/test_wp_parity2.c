@@ -7,6 +7,7 @@
 #include "../core/docx.h"
 #include "../core/image.h"
 #include "../core/ink.h"
+#include "../core/wordart.h"
 #include "../core/layout.h"
 #include "../core/charfx.h"
 #include "../core/raster.h"
@@ -722,6 +723,7 @@ static void perm_ranges(void)
   if (d) doc_free(d);
 }
 static Doc *body_docx(const char *body);
+static unsigned body_lost;               /* what the last body_docx lost */
 /* (parity 2026-12-30) paragraph marks inserted and deleted while tracking */
 static void mark_revisions(void)
 {
@@ -989,6 +991,113 @@ static void vml_shapes(void)
   if (e) doc_free(e);
   doc_free(d);
 }
+/* (arexx branch) VML paths, Word's shape types by name, curves, arcs and groups */
+static void vml_more(void)
+{
+  static const char body[] =
+    "<w:p><w:r><w:pict><v:shape style=\"width:100pt;height:50pt\" coordsize=\"1000,1000\" path=\"m0,0l1000,0,500,1000xe\" fillcolor=\"#00ff00\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:shapetype id=\"_x0000_t5\" coordsize=\"21600,21600\" o:spt=\"5\" adj=\"10800\" path=\"m@0,l,21600r21600,xe\"/>"
+    "<v:shape type=\"#_x0000_t5\" style=\"width:36pt;height:36pt\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:shape type=\"#_x0000_t4\" style=\"width:36pt;height:72pt\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:curve from=\"0,0\" control1=\"36pt,0\" control2=\"72pt,36pt\" to=\"72pt,72pt\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:arc style=\"width:72pt;height:72pt\" startangle=\"0\" endangle=\"90\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:shape style=\"width:72pt;height:72pt\" coordsize=\"21600,21600\" path=\"m@4,l@5,21600xe\"/></w:pict></w:r>"
+    "<w:r><w:pict><v:group style=\"position:absolute;margin-left:10pt;margin-top:20pt;width:200pt;height:100pt;z-index:2\" coordorigin=\"0,0\" coordsize=\"2000,1000\">"
+    "<v:rect style=\"position:absolute;left:0;top:0;width:1000;height:500\" fillcolor=\"red\"/>"
+    "<v:oval style=\"position:absolute;left:1000;top:500;width:1000;height:500\" fillcolor=\"blue\"><v:stroke dashstyle=\"dash\"/></v:oval>"
+    "<v:line from=\"0,1000\" to=\"2000,0\"/>"
+    "</v:group></w:pict></w:r>"
+    "<w:r><w:pict><v:shape style=\"width:50pt;height:50pt\" coordsize=\"100,100\" path=\"m0,50qy50,0,100,50,50,100xe\"/></w:pict></w:r></w:p>";
+  Doc *d = body_docx(body), *e;
+  const Image *p = d ? nth_obj(d, 0) : NULL, *t = d ? nth_obj(d, 1) : NULL, *dm = d ? nth_obj(d, 2) : NULL, *cv = d ? nth_obj(d, 3) : NULL, *ar = d ? nth_obj(d, 4) : NULL;
+  const Image *g1, *g2, *g3, *q;
+  unsigned lost = 0;
+  ok("vml: a path as a freeform", p && p->shape == SH_FREEFORM && p->ff && p->ff->np == 1 && p->ff->p[0].n == 3 && p->ff->p[0].closed && p->ff->w == 1000
+     && p->ff->p[0].xy[2] == 1000 && p->ff->p[0].xy[4] == 500 && p->ff->p[0].xy[5] == 1000 && p->cx == 2000 && p->cy == 1000 && p->fill == 0x00FF00);
+  ok("vml: Word's shape types by their shapetype and by name", t && t->shape == SH_TRIANGLE && t->cx == 720 && dm && dm->shape == SH_DIAMOND && dm->cy == 1440);
+  ok("vml: a curve", cv && cv->shape == SH_FREEFORM && cv->ff && cv->ff->p[0].n == 9 && cv->cx == 1440 && cv->cy == 1440 && cv->ff->p[0].xy[16] == 1440 && cv->ff->p[0].xy[17] == 1440);
+  ok("vml: an arc, from 12 to 3 o'clock", ar && ar->shape == SH_FREEFORM && ar->ff && ar->ff->p[0].n >= 3 && ar->ff->p[0].xy[0] == 720 && ar->ff->p[0].xy[1] == 0
+     && ar->ff->p[0].xy[2 * ar->ff->p[0].n - 2] == 1440 && ar->ff->p[0].xy[2 * ar->ff->p[0].n - 1] == 720 && ar->fill == COLOR_AUTO);
+  /* the path with a formula's value is not Quill's: lost; the group is object 5, a Quill group of three */
+  g1 = d ? nth_obj(d, 5) : NULL; q = d ? nth_obj(d, 6) : NULL;
+  ok("vml: a group as a group", g1 && g1->kind == OBJ_GROUP && g1->nkids == 3 && g1->x == 200 && g1->y == 400 && g1->cx == 4000 && g1->cy == 2000
+     && g1->chw == 4000 && g1->chh == 2000 && g1->wrap == WRAP_FRONT && g1->z == 2);
+  g2 = g1 && g1->nkids == 3 ? &g1->kids[1] : NULL; g3 = g1 && g1->nkids == 3 ? &g1->kids[2] : NULL;
+  ok("vml: a group's shapes placed by its coordinates", g2 && g1->kids[0].shape == SH_RECT && g1->kids[0].x == 0 && g1->kids[0].y == 0 && g1->kids[0].cx == 2000
+     && g1->kids[0].cy == 1000 && g1->kids[0].fill == 0xFF0000 && g2->shape == SH_ELLIPSE && g2->x == 2000 && g2->y == 1000 && g2->cx == 2000 && g2->lstyle == PB_DASHED);
+  ok("vml: a line in a group", g3 && g3->shape == SH_LINE && g3->cx == 4000 && g3->cy == 2000 && g3->x == 0 && g3->y == 0 && g3->flip);
+  ok("vml: quarter ellipses", q && q->shape == SH_FREEFORM && q->ff && q->ff->p[0].n == 25 && q->ff->p[0].closed && q->ff->p[0].xy[16] == 50 && q->ff->p[0].xy[17] == 0);
+  ok("vml: what isn't read is lost", d && (body_lost & LOST_PICTURES));
+  e = d ? docx_again(d, &lost) : NULL;
+  ok("vml: written back as DrawingML", e && nth_obj(e, 0) && nth_obj(e, 0)->shape == SH_FREEFORM && nth_obj(e, 1) && nth_obj(e, 1)->shape == SH_TRIANGLE
+     && nth_obj(e, 5) && nth_obj(e, 5)->kind == OBJ_GROUP && nth_obj(e, 5)->nkids == 3 && nth_obj(e, 5)->kids[1].shape == SH_ELLIPSE && nth_obj(e, 5)->kids[1].x == 2000);
+  if (e) doc_free(e);
+  doc_free(d);
+  /* Word's own way of writing paths: empty fields are 0, r relative */
+  d = body_docx("<w:p><w:r><w:pict><v:shape style=\"width:20pt;height:20pt\" coordsize=\"21600,21600\" path=\"m,l,21600r21600,l21600,xe\"/></w:pict></w:r></w:p>");
+  p = d ? nth_obj(d, 0) : NULL;
+  ok("vml: Word's path with empty numbers", p && p->ff && p->ff->p[0].n == 4 && p->ff->p[0].closed && p->ff->p[0].xy[0] == 0 && p->ff->p[0].xy[1] == 0
+     && p->ff->p[0].xy[2] == 0 && p->ff->p[0].xy[3] == 21600 && p->ff->p[0].xy[4] == 21600 && p->ff->p[0].xy[5] == 21600 && p->ff->p[0].xy[6] == 21600 && p->ff->p[0].xy[7] == 0);
+  doc_free(d);
+  {
+    /* hostile paths: never more than its bounds, never a crash */
+    static const char *const bad[] = { "wa1,1", "at0,0,99999999,99999999,1,1,2,2,ar,,,,,,,,", "m", "l,,,,,,,,", "c1,2,3", "m0,0l99999999999999,-99999999999,1,1", "qx", "m0,0 l1,1 @", "x e x e", "m1,1qy,,,,,,," };
+    int i, fine = 1;
+    for (i = 0; i < 10; i++) { Freeform *f = ff_vml_path(bad[i], 100, 100, NULL, 0); if (f) { u32 k; for (k = 0; k < f->np; k++) if (f->p[k].n > 1024) fine = 0; ff_unref(f); } }
+    ok("vml: hostile paths", fine);
+  }
+  {
+    /* arcs: wa (with the clock) from 9 to 12 o'clock in the box 0,0,200,100; ar against it, a new path */
+    Freeform *f = ff_vml_path("m0,50wa0,0,200,100,0,50,100,0e", 200, 100, NULL, 0), *g = ff_vml_path("ar0,0,200,100,200,50,100,0e", 200, 100, NULL, 0);
+    u32 n = f && f->np == 1 ? f->p[0].n : 0, m = g && g->np == 1 ? g->p[0].n : 0, k;
+    int inside = n > 3 && m > 3;
+    for (k = 0; k < n; k++) if (f->p[0].xy[2 * k] > 101 || f->p[0].xy[2 * k + 1] > 51) inside = 0;      /* the top left quarter */
+    for (k = 0; k < m; k++) if (g->p[0].xy[2 * k] < 99 || g->p[0].xy[2 * k + 1] > 51) inside = 0;      /* the top right quarter */
+    ok("vml: arcs in paths", inside && f->p[0].xy[2 * n - 2] >= 99 && f->p[0].xy[2 * n - 1] <= 1 && g->p[0].xy[0] == 200 && g->p[0].xy[1] == 50
+       && g->p[0].xy[2 * m - 2] <= 101 && g->p[0].xy[2 * m - 1] <= 1);
+    ff_unref(f); ff_unref(g);
+  }
+  {
+    /* formulas: Word's shape types carry their outlines as paths over formulas of the adjustments */
+    static const char *const eq[] = { "val #0", "sum width 0 #0", "prod #0 1 2", "mid @0 @1", "if #1 @0 @1", "mod 3 4 0", "sumangle #0 90 0",
+                                      "cos 1000 @6", "sin 1000 5898240", "ellipse 600 1000 1000", "min @0 @1", "max @0 @1", "abs -7", "sqrt 144", "atan2 100 100",
+                                      "cosatan2 1000 0 100", "sinatan2 1000 0 100", "tan 1000 2949120", "val xcenter", "bogus 1 2" };
+    long adj[2] = { 5400, -1 }, out[20];
+    int n = vml_formulas(eq, 20, adj, 2, 0, 0, 21600, 21600, out);
+    ok("vml: formulas", n == 19 && out[0] == 5400 && out[1] == 16200 && out[2] == 2700 && out[3] == 10800 && out[4] == 16200 && out[5] == 5
+       && out[6] == 5400 + 90L * 65536 && out[8] >= 999 && out[9] == 800 && out[10] == 5400 && out[11] == 16200 && out[12] == 7 && out[13] == 12
+       && out[14] >= 44L * 65536 && out[14] <= 46L * 65536 && out[15] <= 1 && out[16] >= 999 && out[17] >= 999 && out[17] <= 1001 && out[18] == 10800);
+    d = body_docx("<w:p><w:r><w:pict><v:shapetype id=\"_x0000_t100\" coordsize=\"21600,21600\" o:spt=\"100\" adj=\"5400\" path=\"m@0,l0,21600r21600,xe\">"
+                  "<v:formulas><v:f eqn=\"val #0\"/></v:formulas></v:shapetype><v:shape type=\"#_x0000_t100\" adj=\"2700\" style=\"width:20pt;height:20pt\"/></w:pict></w:r></w:p>");
+    p = d ? nth_obj(d, 0) : NULL;
+    ok("vml: a shape type's path over its formulas, the shape's adjustment", p && p->shape == SH_FREEFORM && p->ff && p->ff->p[0].n == 3 && p->ff->p[0].xy[0] == 2700
+       && p->ff->p[0].xy[1] == 0 && p->ff->p[0].xy[2] == 0 && p->ff->p[0].xy[3] == 21600 && p->ff->p[0].xy[4] == 21600);
+    doc_free(d);
+    /* a group in a group: the inner one's numbers are the outer one's */
+    d = body_docx("<w:p><w:r><w:pict><v:group style=\"position:absolute;margin-left:0;margin-top:0;width:100pt;height:100pt\" coordsize=\"100,100\">"
+                  "<v:group style=\"position:absolute;left:50;top:50;width:50;height:50\" coordsize=\"10,10\"><v:rect style=\"position:absolute;left:5;top:0;width:5;height:5\"/></v:group>"
+                  "<v:oval style=\"position:absolute;left:0;top:0;width:10;height:10\"/></v:group></w:pict></w:r></w:p>");
+    p = d ? nth_obj(d, 0) : NULL;
+    ok("vml: a group in a group", p && p->kind == OBJ_GROUP && p->nkids == 2 && p->kids[0].shape == SH_RECT && p->kids[0].x == 1500 && p->kids[0].y == 1000
+       && p->kids[0].cx == 500 && p->kids[0].cy == 500 && p->kids[1].shape == SH_ELLIPSE && p->kids[1].x == 0 && p->kids[1].cx == 200);
+    doc_free(d);
+    /* WordArt as Word 2000-2007 wrote it: a text path shape, bent by its type */
+    d = body_docx("<w:p><w:r><w:pict><v:shapetype id=\"_x0000_t144\" coordsize=\"21600,21600\" o:spt=\"144\" path=\"al10800,10800,10800,10800@3,@15e\"/>"
+                  "<v:shape type=\"#_x0000_t144\" style=\"width:200pt;height:60pt\" fillcolor=\"red\" strokecolor=\"#0000ff\" strokeweight=\"1pt\">"
+                  "<v:textpath style=\"font-family:&quot;Liberation Serif&quot;;font-size:40pt\" string=\"Arch &amp; up\"/></v:shape></w:pict></w:r></w:p>");
+    p = d ? nth_obj(d, 0) : NULL;
+    {
+      const TextFx *fx = p && p->text && p->text->np && p->text->p[0]->nr ? wa_get(p->text->p[0]->r[0].f.rx) : NULL;
+      ok("vml: WordArt from a text path", p && p->kind == OBJ_TEXTBOX && p->warp == wa_warp_from_prst("textArchUp") && p->warp && p->cx == 4000 && p->cy == 1200
+         && p->text->p[0]->len == 9 && !memcmp(p->text->p[0]->t, "Arch & up", 9) && p->text->p[0]->r[0].f.size == 80
+         && !strcmp(d->fonts[p->text->p[0]->r[0].f.font], "Liberation Serif") && fx && fx->fill == WF_SOLID && fx->fcol == 0xFF0000 && fx->line == WF_SOLID && fx->lcol == 0x0000FF && fx->lw == 20);
+      e = d ? docx_again(d, &lost) : NULL;
+      ok("vml: WordArt written back as DrawingML's", e && nth_obj(e, 0) && nth_obj(e, 0)->warp == p->warp && nth_obj(e, 0)->text);
+      if (e) doc_free(e);
+    }
+    doc_free(d);
+  }
+}
 /* (optimisation 2026-12-30) the interface's translations as amiga/lang.c is built with them: the
    hashes sorted and different, each language inflating to one string a row, the words found by hash */
 #include "../amiga/lang_pack.h"
@@ -1046,7 +1155,9 @@ static Doc *body_docx(const char *body)
   buf_adds(&b, "</w:body></w:document>");
   zip_begin(&z);
   zip_add(&z, "word/document.xml", b.data, b.len);
+  lost = 0;
   if (zip_finish(&z)) d = docx_load((const u8 *)z.out.data, z.out.len, &lost, err, sizeof err);
+  body_lost = lost;
   zip_free(&z); buf_free(&b);
   return d;
 }
@@ -1323,6 +1434,7 @@ void test_wp_parity2(void)
   row_exceptions();
   lang_packed();
   vml_shapes();
+  vml_more();
   embedded_fonts();
   latent_styles();
   settings_kept();
