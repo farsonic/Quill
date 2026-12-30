@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "docx.h"
+#include "inspect.h"
 #include "pages.h"
 #include "toc.h"
 #include "xml.h"
@@ -3618,6 +3619,8 @@ static void docx_read_setting_ext(Ctx *c, Xml *x)
   /* WP23: */
   blocks_read_setting(c->d, x);
   /* WP24: */
+  /* (parity 2026-12) */
+  if (!strcmp(x->name, "removePersonalInformation")) { const char *v = xml_attr(x, "val"); c->d->removepi = (u8)(!v || (strcmp(v, "false") && strcmp(v, "0") && strcmp(v, "off"))); }
   /* WP27: */
   wp27_read_setting(c->d, x);
   /* WP31: */
@@ -6232,6 +6235,7 @@ u8 *docx_save(Doc *d, size_t *len)
     buf_adds(&st, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n"
       "<w:settings xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">");
     docx_write_settings_ext(d, &st, 0);
+    if (d->removepi) buf_adds(&st, "<w:removePersonalInformation/>");      /* (after w:zoom, before w:displayBackgroundShape) */
     if (d->pagecolor) buf_adds(&st, "<w:displayBackgroundShape/>");
     pages_write_settings(d, &st, 10);             /* (WP22a: mirror margins, gutter at top...: first after it, as the schema orders them) */
     docx_write_settings_ext(d, &st, 1);
@@ -6647,6 +6651,7 @@ int doc_save_file(Doc *d, const char *path)
   const DocFormat *f = doc_format_for_name(path, 1);
   u8 *data;
   field_set_filename(d, path);          /* (WP1: FILENAME) */
+  if (d->removepi) inspect_remove(d, INS_PROPS);   /* (Options > Save: personal information taken out on each save) */
   data = (f ? f : &fmt_txt)->save(d, &n);
   int ok;
   if (data && f == &fmt_docx) data = prot_save_encrypt(d, data, &n);   /* (WP7: encrypted with its password) */

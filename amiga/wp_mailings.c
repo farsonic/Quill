@@ -261,6 +261,7 @@ static int ask_prompt(void *ctx, const char *prompt, const char *def, char *out,
   set(askwin, MUIA_Window_Open, TRUE);
   set(askwin, MUIA_Window_ActiveObject, (ULONG)ask_str);
   ml_code = 0;
+  if (wp_testing()) { wp_test_window(askwin); set(askwin, MUIA_Window_Open, FALSE); return 0; }   /* (CMDS=: not answered) */
   /* a loop of its own until it is answered (other commands meanwhile are dropped) */
   for (;;) {
     ULONG id = DoMethod(wp_app(), MUIM_Application_NewInput, (ULONG)&sigs);

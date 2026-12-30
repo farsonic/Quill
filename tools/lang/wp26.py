@@ -112,4 +112,15 @@ W = [
 ("Cut, copy, and paste", "Ausschneiden, Kopieren und Einfügen", "Couper, copier et coller", "Cortar, copiar y pegar", "Taglia, copia e incolla"),
 ("Add the missing space when pasting words after a full stop", "Beim Einfügen von Wörtern nach einem Satzende das fehlende Leerzeichen ergänzen", "Ajouter l'espace manquant en collant des mots après un point", "Añadir el espacio que falta al pegar palabras tras un punto", "Aggiungi lo spazio mancante incollando parole dopo un punto"),
 ("Default formatting", "Standardformatierung", "Mise en forme par défaut", "Formato predeterminado", "Formattazione predefinita"),
+# ---- the parity work of 2026-12-30: Options WordCraft has that Quill hadn't
+("Show the File page when Quill starts", "Beim Start von Quill die Seite Datei anzeigen", "Afficher la page Fichier au démarrage de Quill", "Mostrar la página Archivo al iniciar Quill", "Mostra la pagina File all'avvio di Quill"),
+("Preserve fidelity when sharing this document", "Beim Freigeben dieses Dokuments Genauigkeit beibehalten", "Conserver la fidélité lors du partage de ce document", "Mantener la fidelidad al compartir este documento", "Mantieni fedeltà durante la condivisione del documento"),
+("Remove personal information from file properties on save", "Beim Speichern persönliche Daten aus Dateieigenschaften entfernen", "Supprimer les informations personnelles des propriétés du fichier lors de l'enregistrement", "Quitar información personal de las propiedades del archivo al guardar", "Rimuovi informazioni personali dalle proprietà del file al salvataggio"),
+("When correcting spelling", "Bei der Rechtschreibkorrektur", "Lors de la correction orthographique", "Al corregir la ortografía", "Durante la correzione ortografica"),
+("Ignore words in UPPERCASE", "Wörter in GROSSBUCHSTABEN ignorieren", "Ignorer les mots en MAJUSCULES", "Omitir palabras en MAYÚSCULAS", "Ignora parole in MAIUSCOLO"),
+("Ignore Internet and file addresses", "Internet- und Dateiadressen ignorieren", "Ignorer les adresses Internet et de fichier", "Omitir archivos y direcciones de Internet", "Ignora indirizzi Internet e di file"),
+("Words with numbers in them are never marked.", "Wörter mit Zahlen werden nie markiert.", "Les mots contenant des chiffres ne sont jamais signalés.", "Las palabras con números nunca se marcan.", "Le parole che contengono numeri non vengono mai segnalate."),
+("Zoom for documents opened (%; 0: the window's):", "Zoom für geöffnete Dokumente (%; 0: wie das Fenster):", "Zoom des documents ouverts (% ; 0 : celui de la fenêtre) :", "Zoom de los documentos abiertos (%; 0: el de la ventana):", "Zoom dei documenti aperti (%; 0: quello della finestra):"),
+("Show this number of Recent Documents:", "Diese Anzahl zuletzt verwendeter Dokumente anzeigen:", "Afficher ce nombre de documents récents :", "Mostrar este número de documentos recientes:", "Mostra questo numero di documenti recenti:"),
+("Default personal templates location:", "Standardspeicherort für persönliche Vorlagen:", "Emplacement par défaut des modèles personnels :", "Ubicación predeterminada de plantillas personales:", "Percorso predefinito modelli personali:"),
 ]

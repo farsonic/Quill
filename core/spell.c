@@ -156,11 +156,21 @@ static int known(const Spell *s, const char *w, u32 n)
 /* also accepts possessives ('s with a straight or curly apostrophe, and a trailing ') and a
    hyphenated word whose every part is right. Case is ignored throughout. With no list loaded
    everything is right, so a missing dictionary never underlines the whole document */
+int spell_ignore_upper, spell_ignore_addr;
 int spell_ok(const Spell *s, const char *word, u32 n)
 {
   u32 i;
   if (!s->n || !n) return 1;
   for (i = 0; i < n; i++) if (word[i] >= '0' && word[i] <= '9') return 1;        /* "4th", "MP3" */
+  if (spell_ignore_upper && n > 1) {
+    /* (Options > Proofing) words in capitals: "NASA", "ÉCOLE" */
+    int lowers = 0;
+    for (i = 0; i < n; i++) {
+      u8 c = (u8)word[i];
+      if ((c >= 'a' && c <= 'z') || (c == 0xC3 && i + 1 < n && (u8)word[i + 1] >= 0x9F)) { lowers = 1; break; }
+    }
+    if (!lowers) return 1;
+  }
   if (known(s, word, n)) return 1;
   /* possessives: "Amiga's", "Amigas'" */
   if (n > 2 && word[n - 2] == '\'' && lower((u8)word[n - 1]) == 's' && known(s, word, n - 2)) return 1;
@@ -279,12 +289,44 @@ int spell_suggest(const Spell *s, const char *word, u32 n, char **out, int max)
 }
 /* skips to the first letter at or after off; the word may also hold digits, and an apostrophe
    (straight or U+2019) or hyphen followed by a letter. Offsets are bytes into t */
+/* (Options > Proofing) whether the stretch without spaces round t[a..b) is an Internet or file address:
+   a scheme ("https://"), "www.", an e-mail address (a '@' with a dot after it), an AmigaDOS path
+   ("Work:Docs/x") or a Unix one (two slashes). *end: where the stretch ends */
+int spell_is_address(const char *t, u32 len, u32 a, u32 b, u32 *end)
+{
+  u32 s = a, e = b, k, at = 0, slashes = 0, colon = 0, dot_after_at = 0, letters_before_colon = 1;
+  while (s > 0 && t[s - 1] != ' ' && t[s - 1] != '\t' && t[s - 1] != '\v' && (u8)t[s - 1] >= 0x20) s--;
+  while (e < len && t[e] != ' ' && t[e] != '\t' && t[e] != '\v' && (u8)t[e] >= 0x20) e++;
+  *end = e;
+  for (k = s; k < e; k++) {
+    if (t[k] == '@') at = k + 1;
+    else if (t[k] == '.' && at) dot_after_at = 1;
+    else if (t[k] == '/') slashes++;
+    else if (t[k] == ':' && !colon) { colon = k + 1; if (k == s) letters_before_colon = 0; }
+  }
+  if (e - s >= 4 && (!strncmp(t + s, "www.", 4) || !strncmp(t + s, "WWW.", 4))) return 1;
+  for (k = s; k + 3 <= e; k++) if (t[k] == ':' && t[k + 1] == '/' && t[k + 2] == '/') return 1;
+  if (at > s + 1 && dot_after_at) return 1;
+  if (colon && letters_before_colon && colon < e && (slashes || strchr(t + colon, '.') != NULL) && colon - s > 1) {
+    /* "Work:Docs/Report.docx", "RAM:x.txt": a device name of letters, then a path */
+    for (k = s; k < colon - 1; k++) if (!((t[k] >= 'A' && t[k] <= 'Z') || (t[k] >= 'a' && t[k] <= 'z') || (t[k] >= '0' && t[k] <= '9'))) return 0;
+    for (k = colon; k < e; k++) if (t[k] == '/' || t[k] == '.') return 1;
+  }
+  if (slashes >= 2 && (t[s] == '/' || t[s] == '~' || t[s] == '.')) return 1;
+  return 0;
+}
 int spell_word_at(const char *t, u32 len, u32 off, u32 *ws, u32 *we)
 {
   const u8 *u = (const u8 *)t;
   u32 i = off;
+again:
   while (i < len && !is_letter(u + i, len - i)) i = (u32)utf8_next(t, len, i);
   if (i >= len) return 0;
+  if (spell_ignore_addr) {
+    u32 end, j = i;
+    while (j < len && is_letter(u + j, len - j)) j = (u32)utf8_next(t, len, j);
+    if (spell_is_address(t, len, i, j, &end)) { i = end; goto again; }
+  }
   *ws = i;
   while (i < len) {
     if (is_letter(u + i, len - i) || (u[i] >= '0' && u[i] <= '9')) { i = (u32)utf8_next(t, len, i); continue; }

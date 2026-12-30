@@ -177,6 +177,10 @@ void wp_options_open(int pane);                      /* the window on a pane (OP
 const char *wp_pref(const char *key);                /* NULL: not set */
 void wp_pref_set(const char *key, const char *value);   /* saved at once; NULL removes it */
 long wp_pref_num(const char *key, long def);
+/* (main.c, testing) commands are being run one after another (CMDS=): a window with a loop of its own
+   (a modal question) is logged with wp_test_window (its title and size) and cancelled instead */
+int  wp_testing(void);
+void wp_test_window(Object *w);
 /* (main.c) Quill.prefs written now; the menu bar's items in English, before main.c translates them */
 void wp_save_prefs(void);
 void wp_menu_english(const struct NewMenu *nm);

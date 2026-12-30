@@ -19,6 +19,7 @@
 #include <proto/muimaster.h>
 #include <clib/alib_protos.h>
 #include "wphooks.h"
+#include "../core/spell.h"     /* (parity: Options > Proofing) */
 #include "wp_custom.h"
 #include "wp_info.h"
 #include "theme.h"
@@ -110,6 +111,16 @@ static LONG ps_get(void) { return doc_paste_spacing; }          /* (the WordCraf
 static void ps_set(LONG v) { doc_paste_spacing = v != 0; }
 static LONG as_get(void) { return wp24_autosave_on(); }
 static void as_set(LONG v) { wp24_autosave_set((int)v); }
+/* (parity 2026-12) the settings WordCraft's Options have that Quill hadn't */
+static LONG start_fp, zoom_def, recent_cnt = 10;
+static char tpl_folder[200];
+static LONG rpi_get(void) { return wp_doc() ? wp_doc()->removepi : 0; }
+static void rpi_set(LONG v) { Doc *d = wp_doc(); if (d && d->removepi != (v != 0)) { d->removepi = (u8)(v != 0); d->dirty = 1; } }
+static LONG up_get(void) { return spell_ignore_upper; }
+static void up_set(LONG v) { spell_ignore_upper = v != 0; }
+static LONG ad_get(void) { return spell_ignore_addr; }
+static void ad_set(LONG v) { spell_ignore_addr = v != 0; }
+static void proof_changed(void) { if (wp_view()) DoMethod(wp_view(), MUIM_Quill_Relayout); }
 static const WpOption own[] = {
   { OP_GENERAL, OT_HEAD, "Personalize your copy of Quill" },
   { OP_GENERAL, OT_STRING, "User name:", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, ui_name, sizeof ui_name },
@@ -118,15 +129,25 @@ static const WpOption own[] = {
   { OP_GENERAL, OT_CYCLE, "Text size:", NULL, sizes, 0, 1, 0, &ui_large },
   { OP_GENERAL, OT_BUTTON, "Window and screen...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_WINPREFS },
   { OP_GENERAL, OT_HEAD, "User interface options" },
+  { OP_GENERAL, OT_CHECK, "Show the File page when Quill starts", "start.filepage", NULL, 0, 1, 0, &start_fp },
   { OP_SAVE, OT_HEAD, "Save documents" },
   { OP_SAVE, OT_CHECK, "AutoSave a saved document after a pause in typing", NULL, NULL, 0, 1, 0, NULL, as_get, as_set },
   { OP_SAVE, OT_TEXT, "Recovery copies of unsaved documents are kept every minute (File > Info)." },
+  { OP_SAVE, OT_STRING, "Default personal templates location:", "templates.dir", NULL, 0, 0, 0, NULL, NULL, NULL, tpl_folder, sizeof tpl_folder },
+  { OP_SAVE, OT_HEAD, "Preserve fidelity when sharing this document" },
+  { OP_SAVE, OT_CHECK, "Remove personal information from file properties on save", NULL, NULL, 0, 1, 0, NULL, rpi_get, rpi_set },
+  { OP_PROOFING, OT_HEAD, "When correcting spelling" },
+  { OP_PROOFING, OT_CHECK, "Ignore words in UPPERCASE", "spell.upper", NULL, 0, 1, 1, NULL, up_get, up_set, NULL, 0, proof_changed },
+  { OP_PROOFING, OT_CHECK, "Ignore Internet and file addresses", "spell.addr", NULL, 0, 1, 1, NULL, ad_get, ad_set, NULL, 0, proof_changed },
+  { OP_PROOFING, OT_TEXT, "Words with numbers in them are never marked." },
   { OP_LANGUAGE, OT_HEAD, "Office display language" },
   { OP_LANGUAGE, OT_CYCLE, "Interface language:", NULL, langs, 0, UI_NLANG - 1, 0, &ui_lang },
   { OP_ADVANCED, OT_HEAD, "Display" },
   { OP_ADVANCED, OT_CYCLE, "Show measurements in units of:", NULL, units, 0, 1, 1, &ui_metric },
   { OP_ADVANCED, OT_HEAD, "Cut, copy, and paste" },
   { OP_ADVANCED, OT_CHECK, "Add the missing space when pasting words after a full stop", "pastespace", NULL, 0, 1, 1, NULL, ps_get, ps_set },
+  { OP_ADVANCED, OT_NUMBER, "Zoom for documents opened (%; 0: the window's):", "zoom.default", NULL, 0, 500, 0, &zoom_def },
+  { OP_ADVANCED, OT_NUMBER, "Show this number of Recent Documents:", "recent.count", NULL, 0, 25, 10, &recent_cnt },
   { OP_ADVANCED, OT_HEAD, "Default formatting" },
   { OP_ADVANCED, OT_BUTTON, "Reset Default Formatting...", NULL, NULL, 0, 0, 0, NULL, NULL, NULL, NULL, 0, NULL, ID_RESETDEFAULT },
 };

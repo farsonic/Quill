@@ -285,7 +285,7 @@ def handled_set(body):
     for m in re.finditer(r'(\w+) >= (ID_\w+) && \1 < (ID_\w+)', s):
         if m.group(2) in ENUMS and m.group(3) in ENUMS: vals.update(range(ENUMS[m.group(2)], ENUMS[m.group(3)]))
     return vals
-base_handled = handled_set(body_tokens('main', ['command', 'ribbon_pick', 'ribbon_choice', 'backstage_command', 'main', 'obj_choice', 'table_menu', 'dispatch', 'run_id'], 2))
+base_handled = handled_set(body_tokens('main', ['command', 'ribbon_pick', 'ribbon_choice', 'backstage_command', 'main', 'obj_choice', 'table_menu', 'dispatch', 'run_id', 'route'], 2))
 pkg_handled = {}
 for p, fn in pkgfile.items():
     cname = {i: n for i, n in enumerate(order)}[p] + '_command'

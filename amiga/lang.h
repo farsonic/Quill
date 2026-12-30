@@ -11,6 +11,7 @@ enum { LANG_EN, LANG_DE, LANG_FR, LANG_ES, LANG_IT, UI_NLANG };
 extern const char *const ui_languages[UI_NLANG];   /* each language's name in itself */
 
 const char *tr(const char *english);                /* the words in the language chosen (or as given) */
+extern void (*lang_missing_hook)(const char *english);   /* (testing, main.c CMDS=) called for a string with no row */
 /* the same words where they mean something else (the Format menu's title, not the Format Painter):
    the row "ctx:english" if the table has it, else tr(english). (WP26) */
 const char *tr_ctx(const char *ctx, const char *english);

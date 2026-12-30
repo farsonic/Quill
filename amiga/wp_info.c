@@ -248,7 +248,7 @@ static void tick(void)
   info_set_clock(iso);                             /* (what saving writes as modified) */
   info_set_user(wp_username());
   if (!offered && ticks >= 2) { offered = 1; offer_recovery(); return; }
-  if (!d) return;
+  if (!d || wp_testing()) return;                  /* (CMDS=: no AutoSave or recovery copies while commands are run) */
   if (d != lastdoc || d->ver != lastver) { lastdoc = d; lastver = d->ver; lastchange = ticks; }
   get(wp_view(), MUIA_Quill_Layout, &L);
   if (L && L->complete && L->npages && info_get(d)) d->info->pages = L->npages;   /* (app.xml's Pages) */

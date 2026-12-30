@@ -38,11 +38,13 @@ void lang_set(int lang)
 int lang_current(void) { return cur; }
 /* the words in the language chosen: a pointer into the built-in table (not to be freed or
    changed), or english itself when the table hasn't got it or has no translation for it */
+void (*lang_missing_hook)(const char *english);
 const char *tr(const char *english)
 {
   const Words *const *w;
   if (cur == LANG_EN || !english || !*english || !nby) return english;
   w = (const Words *const *)bsearch(english, byen, (size_t)nby, sizeof byen[0], cmp_key);
+  if (!w && lang_missing_hook) lang_missing_hook(english);       /* (testing: a string with no row) */
   return w && (*w)->s[cur] ? (*w)->s[cur] : english;
 }
 /* (see lang.h) a row of its own for words used in two senses: "menu:Format" */

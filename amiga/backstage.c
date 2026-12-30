@@ -45,7 +45,7 @@ static const Side side[] = {
 typedef struct { WORD x0, y0, x1, y1; } BBox;
 enum { H_NONE, H_BACK, H_SIDE, H_TEMPLATE, H_RECENT, H_BROWSE, H_PDF, H_TEXT, H_CM, H_IN, H_NAME, H_THEME, H_LANG, H_SIZE, H_WINDOW,
         H_AUTOSAVE, H_DEVTAB, H_INFO0,
-        H_RECENTDEL = 180, H_RECENTCLR };   /* (a recent document's x: off the list; Clear the list) */   /* (WP24: AutoSave in Options; H_INFO0 + n: the Info page's buttons) */
+        H_RECENTDEL = 180, H_RECENTCLR, H_RECENTCOPY };   /* (a recent document's x: off the list; Clear the list) */   /* (WP24: AutoSave in Options; H_INFO0 + n: the Info page's buttons) */
 /* (WP24) the Info page's commands: Properties, Check for Issues, Version History, Manage Document */
 static const struct { int icon; const char *title, *sub; ULONG id; } infobtn[] = {
   { IC_TRACK, "Protect Document", "Encrypt it, or restrict editing", ID_PROT_DOC },   /* (WP7) */
@@ -213,11 +213,19 @@ static LONG recent_list(struct BData *d, struct RastPort *rp, LONG x, LONG y, LO
     LONG xx = maxx - 14, xy = y + (rh - 12) / 2;      /* the x that takes it off the list */
     if (is_over(d, H_RECENT, i) || is_over(d, H_RECENTDEL, i)) theme_fill(rp, x - 4, y - 2, maxx, y + rh - 4, tpen(T_HOVER));
     theme_icon(rp, IC_NEW, x, y + (rh - 22) / 2, 16, 0);
-    text_fit(rp, theme_bold(), x + 24, y + 1, name, maxx - x - 46, tpen(T_TEXT));
-    text_fit(rp, theme_font(), x + 24, y + fh() + 2, dir[0] ? dir : full, maxx - x - 46, tpen(T_DIM));
+    text_fit(rp, theme_bold(), x + 24, y + 1, name, maxx - x - 64, tpen(T_TEXT));
+    text_fit(rp, theme_font(), x + 24, y + fh() + 2, dir[0] ? dir : full, maxx - x - 64, tpen(T_DIM));
     SetAPen(rp, tpen(is_over(d, H_RECENTDEL, i) ? T_TEXT : T_DIM));
     Move(rp, xx + 2, xy + 2); Draw(rp, xx + 9, xy + 9); Move(rp, xx + 9, xy + 2); Draw(rp, xx + 2, xy + 9);
     add_hot(d, xx - 2, xy - 2, xx + 12, xy + 12, H_RECENTDEL, i);
+    {
+      /* (WordCraft #4913) Copy path: two sheets, left of the x */
+      LONG cx = xx - 18;
+      SetAPen(rp, tpen(is_over(d, H_RECENTCOPY, i) ? T_TEXT : T_DIM));
+      Move(rp, cx + 1, xy + 3); Draw(rp, cx + 1, xy + 10); Draw(rp, cx + 7, xy + 10);
+      Move(rp, cx + 4, xy + 1); Draw(rp, cx + 10, xy + 1); Draw(rp, cx + 10, xy + 8); Draw(rp, cx + 4, xy + 8); Draw(rp, cx + 4, xy + 1);
+      add_hot(d, cx - 2, xy - 2, cx + 12, xy + 12, H_RECENTCOPY, i);
+    }
     add_hot(d, x - 4, y - 2, maxx, y + rh - 4, H_RECENT, i);
     y += rh;
   }
@@ -451,6 +459,7 @@ static ULONG back_events(struct IClass *cl, Object *obj, struct MUIP_HandleEvent
       break;
     case H_TEMPLATE: d->value = ht->n; DoMethod(_app(obj), MUIM_Application_ReturnID, ID_TEMPLATE); break;
     case H_RECENT: d->value = ht->n; DoMethod(_app(obj), MUIM_Application_ReturnID, ID_RECENT); break;
+    case H_RECENTCOPY: d->value = 0x3000 + ht->n; DoMethod(_app(obj), MUIM_Application_ReturnID, ID_RECENT); break;   /* (main.c copies its path) */
     case H_RECENTDEL: case H_RECENTCLR:
       /* off the list here at once; main.c takes it off its own list and the file (value 0x1000 + n: that
          one, 0x2000: all) */

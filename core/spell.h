@@ -24,6 +24,10 @@ void spell_free(Spell *s);                         /* frees everything; s is lef
 void spell_add(Spell *s, const char *word, u32 n); /* known from now on */
 /* is this word (UTF-8, n bytes) spelt right? Words with digits, and capitals of a known word, are */
 int  spell_ok(const Spell *s, const char *word, u32 n);
+/* (Options > Proofing; both off unless the program sets them) words in capitals count as right;
+   Internet and file addresses (spell_is_address) are skipped by spell_word_at */
+extern int spell_ignore_upper, spell_ignore_addr;
+int  spell_is_address(const char *t, u32 len, u32 a, u32 b, u32 *end);
 /* up to max suggestions for a word, best first, each malloc'd into out; returns how many */
 int  spell_suggest(const Spell *s, const char *word, u32 n, char **out, int max);
 /* the word at or after p in d's text that is not spelt right (from p, wrapping once); 0 if none */

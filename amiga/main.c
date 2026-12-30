@@ -24,6 +24,7 @@
 #include <libraries/gadtools.h>
 #include <libraries/iffparse.h>
 #include <graphics/gfxbase.h>
+#include <devices/timer.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -308,7 +309,7 @@ static const u32 symbols[] = { 0xA9, 0xAE, 0x2122, 0xA7, 0xB6, 0x20AC, 0xA3, 0xB
 
 /* the documents opened or saved lately (PROGDIR:Quill.recent, a path a line) and the options
    (PROGDIR:Quill.prefs) */
-#define NRECENT 10
+#define NRECENT 25                       /* (kept at most; Options > Advanced says how many show, 10 at first) */
 static char recent[NRECENT][256];
 static const char *recentp[NRECENT];
 static int nrecent;
@@ -320,6 +321,8 @@ static int pref_win, pref_noaa, pref_nohint;          /* (pref_noaa: aatext=off,
 static LONG win_box[4];                 /* left, top, width, height (width 0: none yet) */
 static signed char pref_look[4] = { -1, -1, -1, -1 };   /* Set as Default: new documents' style set, fonts, spacing, colours */
 char pub_screen[64];
+/* (parity) Options > Advanced: how many recent documents the File page lists */
+static int recent_max(void) { long n = wp_pref_num("recent.count", 10); return n < 0 ? 0 : n > NRECENT ? NRECENT : (int)n; }
 /* the recent list read back from PROGDIR:Quill.recent at startup (a missing file: an empty list) */
 static void load_recent(void)
 {
@@ -327,7 +330,7 @@ static void load_recent(void)
   char line[300];
   nrecent = 0;
   if (!f) return;
-  while (nrecent < NRECENT && fgets(line, sizeof line, f)) {
+  while (nrecent < recent_max() && fgets(line, sizeof line, f)) {
     line[strcspn(line, "\r\n")] = 0;
     if (line[0]) { strncpy(recent[nrecent], line, 255); recent[nrecent][255] = 0; nrecent++; }
   }
@@ -344,7 +347,8 @@ static void add_recent(const char *path)
   if (!l || !NameFromLock(l, (STRPTR)full, sizeof full)) { strncpy(full, path, 255); full[255] = 0; }
   if (l) UnLock(l);
   for (k = 0; k < nrecent && strcmp(recent[k], full); k++) ;
-  if (k == nrecent && nrecent < NRECENT) nrecent++;
+  if (k == nrecent && nrecent < recent_max()) nrecent++;
+  if (!nrecent) return;
   if (k >= nrecent) k = nrecent - 1;
   for (i = k; i > 0; i--) strcpy(recent[i], recent[i - 1]);
   strcpy(recent[0], full);
@@ -496,9 +500,11 @@ static void rebuild_nav(int force)
 static void show_doc(Doc *d)
 {
   Doc *old = doc;
+  long z = wp_pref_num("zoom.default", 0);     /* (parity, WordCraft #2080: Options > Advanced's zoom for new and opened documents) */
   doc = d;
   page_cycles();
   set(view, MUIA_Quill_Doc, (ULONG)d);
+  if (z >= 10 && z <= 500) set(view, MUIA_Quill_Zoom, (ULONG)z);
   set(view, MUIA_Quill_Changed, FALSE);
   if (old && old != d && !win_share_index(old, -2, NULL)) doc_free(old);   /* (WP25: not while another window shows it) */
   rebuild_nav(1);
@@ -506,8 +512,14 @@ static void show_doc(Doc *d)
 }
 /* a requester over the window: gadgets "Save|Don't Save|Cancel" style, fmt with one %s. As
    MUI_Request does, it returns 1 for the first button, 2, 3... and 0 for the last (rightmost) one */
+static int test_running;                 /* (CMDS=) commands run one after another: requesters logged, not shown */
 static int ask(const char *gadgets, const char *fmt, const char *arg)
 {
+  if (test_running) {
+    /* the requester's text in the log; the last button (Cancel, No, OK...) chosen */
+    if (qlog) { fprintf(qlog, "requester [%s]: ", tr(gadgets)); fprintf(qlog, tr(fmt), arg ? arg : ""); fprintf(qlog, "\n"); fflush(qlog); }
+    return 0;
+  }
   return (int)MUI_Request(app, win, 0, (STRPTR)"Quill", (STRPTR)tr(gadgets), (STRPTR)tr(fmt), arg);
 }
 /* the ASL file requester, starting in path's drawer with its file name; path is replaced by the
@@ -519,6 +531,7 @@ static int file_request_pat(int save, const char *titletext, char *path, size_t 
   struct FileRequester *fr;
   char dir[400], file[108], pat[160];
   int ok = 0;
+  if (test_running) { if (qlog) { fprintf(qlog, "file requester: %s (cancelled)\n", tr(titletext)); fflush(qlog); } return 0; }
   if (docs) { doc_format_pattern(save, pat, sizeof pat); pattern = pat; }
   strncpy(dir, path, sizeof dir - 1); dir[sizeof dir - 1] = 0;
   *PathPart((STRPTR)dir) = 0;
@@ -4487,6 +4500,11 @@ static void backstage_command(ULONG id)
     win_new(doc_template((int)v), "");
     break;
   case ID_RECENT:
+    if (v >= 0x3000) {
+      /* (WordCraft #4913) Copy path: the document's full path on the clipboard */
+      if (v - 0x3000 < nrecent) { clip_write(recent[v - 0x3000], (long)strlen(recent[v - 0x3000])); }
+      break;
+    }
     if (v >= 0x1000) { remove_recent(v >= 0x2000 ? -1 : (int)(v - 0x1000)); break; }   /* (off the list: that one, or all) */
     backstage_show(0, 0);
     if (v >= 0 && v < nrecent) { char path[256]; strcpy(path, recent[v]); open_path(path); }
@@ -5022,6 +5040,276 @@ static void free_home(void)
   UnLock(home_lock);
   home_lock = 0;
 }
+/* where an id goes (main()'s loop, the CMD= and CMDS= start arguments): another window's, a menu's
+   ribbon list entry, the File page, a ribbon list, or command(). 1: Quill should end. The id may be
+   cleared (*idp 0) when nothing more is to be done with it */
+static int route(ULONG *idp)
+{
+  ULONG id = *idp;
+    /* another document window clicked into: its document is the one worked on now */
+    if (id >= ID_WINACT && id < ID_WINACT + MAXWIN) { win_switch((int)(id - ID_WINACT)); *idp = id = 0; }
+    else if (id >= ID_WINCLOSE && id < ID_WINCLOSE + MAXWIN) {
+      win_switch((int)(id - ID_WINCLOSE));
+      win_close();
+      if (!win_count()) return 1;
+      *idp = id = 0;
+    }
+    if ((id & 0xC0000000UL) == 0x40000000UL) {
+      /* (wphooks.c menus_ribbon) a ribbon list's entry chosen from the menus: as if chosen on the ribbon */
+      ULONG lid = (id >> 8) & 0x3FFFFFUL;
+      LONG v = ribbon_list_value(ribbon_item_of(lid), (int)(id & 255));
+      if (qlog) { fprintf(qlog, "menu list %lu entry %lu\n", (unsigned long)lid, (unsigned long)(id & 255)); fflush(qlog); }
+      if (doc->edit.kind && story_ends(lid)) story_close(1);
+      wp12_note(lid, v);
+      if (lid >= ID_WP_FIRST && lid <= ID_WP_LAST) wp_focus_kept = wp_run(lid, v) == WPR_KEEPFOCUS;
+      else ribbon_pick(lid, v);
+      *idp = id = 0;
+    }
+    if (id && doc->edit.kind && story_ends(id)) story_close(1);
+    if (id == MUIV_Application_ReturnID_Quit || id == ID_QUIT) { if (win_close_all()) return 1; }
+    else if (id == ID_CLOSE) { win_close(); if (!win_count()) return 1; }
+    else if (id == ID_INTABLE) table_menu();
+    else if (id == ID_FILETAB || id == ID_BACKSTAGE || id == ID_TEMPLATE || id == ID_RECENT || id == ID_OPTIONS) backstage_command(id);
+    else if (id == ID_FONTDD || id == ID_SIZEDD || id == ID_FONTCOLOR || id == ID_HIGHLIGHT || id == ID_CASE || id == ID_SHADINGDD || id == ID_ACCEPTDD || id == ID_REJECTDD || id == ID_SPACINGDD || id == ID_STYLEPICK || id == ID_SELECTDD ||
+             id == ID_MARGINSDD || id == ID_ORIENTDD || id == ID_PAPERDD || id == ID_BREAKSDD || id == ID_INDENTL || id == ID_INDENTR ||
+             id == ID_SPACEB || id == ID_SPACEA || id == ID_ZOOMDD || id == ID_SYMBOLDD || id == ID_DELTABLEDD ||
+             id == ID_COLUMNSDD || id == ID_LINENUMDD || id == ID_HYPHENDD || id == ID_PAGEALIGNDD || id == ID_DROPCAPDD || id == ID_WATERMARKDD || id == ID_BORDERDD ||
+             id == ID_TSTYLEDD || id == ID_PENSTYLE || id == ID_PENWIDTH || id == ID_PENCOLOR || id == ID_TBORDERSDD || id == ID_TSELECTDD ||
+             id == ID_AUTOFITDD || id == ID_ROWH || id == ID_COLW || (id >= ID_SHAPESDD && id <= ID_OBJROTDD && id != ID_TEXTBOX) ||
+             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || id == ID_DELCOMMENTDD || wp_is_list(id) ||
+             id == ID_C_EFFECTS || id == ID_C_ULCOLOR || id == ID_C_SHADE || id == ID_P_BULLETLIB || id == ID_P_NUMLIB || id == ID_P_PTOOLS) ribbon_choice(id);   /* (WP9/WP10's lists in Quill's own groups) */
+    else if (id == ID_TITLE) set_title();
+    else if (id == ID_OUTLINECHG) rebuild_nav(0);
+    else if (id) {
+      /* a command from the File page: back to the document first */
+      if (back_shown && (id == ID_OPEN || id == ID_SAVE || id == ID_SAVEAS || id == ID_PRINT || id == ID_PDF || id == ID_SAVETXT || id == ID_NEW)) backstage_show(0, 0);
+      command(id);
+    }
+  return 0;
+}
+/* ---- (testing) CMDS=file: every command in the file run one after another, with the DEBUG log saying
+   what each did. A line is a command id (ids.h, a package's: tools/cmdcheck.py --list writes them all),
+   optionally followed by anything (its name); "id = v" runs a ribbon list's entry v. A ribbon list
+   whose entries are fixed words runs every entry, as its menu items would. Between commands Quill
+   logs each window the command opened (title, size, and TOO BIG if it doesn't fit 640x480 or the
+   screen), closes it, leaves the File page, a story or another view mode, and undoes what the command
+   changed, so each command starts from the same document. Requesters and file requesters are logged
+   and not shown (the last button is chosen; file requesters are cancelled). Printing is never run.
+   CMDWAIT=ticks (1/50 s, default 100) between commands; CMDFROM=n starts at the n-th (counted from 0
+   in the expanded list) so a run cut short by a crash goes on after it. tests/amiga/runall.py drives it */
+#define MAXTEST 4000
+static ULONG *test_ids; static LONG *test_vals; static UBYTE *test_hasv;
+static int test_n, test_i;
+static LONG test_next, test_wait = 100;
+static int test_from;
+static const char *test_file;
+static int test_skip(ULONG id)
+{
+  return id == ID_QUIT || id == ID_CLOSE || id == ID_PRINT || id == MUIV_Application_ReturnID_Quit || (id >= 1000 && id < ID_WP_FIRST) ||
+         id == ID_NEXTWIN || id == ID_WINPREFSGO;
+}
+static void test_add(ULONG id, LONG v, int hasv)
+{
+  if (test_n >= MAXTEST || test_skip(id)) return;
+  test_ids[test_n] = id; test_vals[test_n] = v; test_hasv[test_n] = (UBYTE)hasv; test_n++;
+}
+static void test_load(const char *path)
+{
+  FILE *f = fopen(path, "r");
+  char line[300];
+  if (!f || !(test_ids = (ULONG *)malloc(MAXTEST * sizeof *test_ids)) || !(test_vals = (LONG *)malloc(MAXTEST * sizeof *test_vals)) ||
+      !(test_hasv = (UBYTE *)malloc(MAXTEST))) { if (f) fclose(f); if (qlog) fprintf(qlog, "test: %s can't be read\n", path); return; }
+  while (fgets(line, sizeof line, f)) {
+    ULONG id = (ULONG)atol(line);
+    const char *eq = strstr(line, " = ");
+    const char *const *labels;
+    int n, k;
+    if (!id) continue;
+    if (eq) { test_add(id, atol(eq + 3), 1); continue; }
+    n = ribbon_list_labels(ribbon_item_of(id), &labels);
+    if (n > 0 && !(ribbon_item_of(id)->flags & F_SPLIT)) for (k = 0; k < n && k < 32; k++) test_add(id, k, 1);
+    else test_add(id, 0, 0);
+  }
+  fclose(f);
+  if (qlog) { fprintf(qlog, "test: %d commands from %s, starting at %d\n", test_n, path, test_from); fflush(qlog); }
+}
+/* a document window's? */
+static int test_docwin(Object *o)
+{
+  int i;
+  for (i = 0; i < MAXWIN; i++) if (wins[i].used && wins[i].win == o) return 1;
+  return o == win;
+}
+/* the windows open besides the documents': logged, then closed */
+static void test_windows(int log)
+{
+  struct List *wl = NULL;
+  APTR st;
+  Object *o;
+  get(app, MUIA_Application_WindowList, &wl);
+  if (!wl) return;
+  st = wl->lh_Head;
+  while ((o = (Object *)NextObject(&st))) {
+    ULONG open = 0;
+    struct Window *w = NULL;
+    char *title = NULL;
+    get(o, MUIA_Window_Open, &open);
+    if (!open || test_docwin(o)) continue;
+    get(o, MUIA_Window_Window, &w);
+    get(o, MUIA_Window_Title, &title);
+    if (log && qlog && w) {
+      int big = w->Width > 640 || w->Height > 480 || w->LeftEdge + w->Width > w->WScreen->Width || w->TopEdge + w->Height > w->WScreen->Height;
+      fprintf(qlog, "  window \"%s\" %dx%d at %d,%d%s\n", title ? title : (w->Title ? (char *)w->Title : ""), (int)w->Width, (int)w->Height,
+              (int)w->LeftEdge, (int)w->TopEdge, big ? " TOO BIG" : "");
+    }
+    set(o, MUIA_Window_Open, FALSE);
+  }
+}
+/* the first picture (pic) or shape in the document selected in ab, if there is one */
+static void test_object(int pic, Pos *ab)
+{
+  u32 i, o;
+  for (i = 0; i < doc->np; i++)
+    for (o = 0; o + 4 <= doc->p[i]->len; o++) {
+      int pk, ispic;
+      if (!IS_PIC(doc->p[i]->t + o)) continue;
+      pk = pic_index(doc->p[i]->t + o);
+      if (pk >= doc->nimages) continue;
+      ispic = doc->images[pk].kind == OBJ_PICTURE;
+      if (ispic != pic) continue;
+      ab[0].para = i; ab[0].off = o; ab[1].para = i; ab[1].off = o + 4;
+      return;
+    }
+}
+/* back to the same document and view before the next command */
+static Object *test_win;                 /* the window of the document the commands are run on */
+static void test_reset(void)
+{
+  ULONG vm = VM_PRINT;
+  int n = 0, i;
+  test_windows(1);
+  /* other document windows (New, Open, a template, a second window) closed unsaved */
+  for (i = 0; i < MAXWIN; i++) {
+    if (!wins[i].used || wins[i].win == test_win) continue;
+    if (i != curwin) win_switch(i);
+    if (win == test_win) continue;
+    if (qlog) { fprintf(qlog, "  document window closed: %s\n", docpath[0] ? docpath : "(untitled)"); fflush(qlog); }
+    set(view, MUIA_Quill_Changed, FALSE);
+    if (doc) doc->dirty = 0;
+    win_close();
+  }
+  for (i = 0; i < MAXWIN; i++) if (wins[i].used && wins[i].win == test_win && i != curwin) win_switch(i);
+  if (back_shown) backstage_show(0, 0);
+  if (doc->edit.kind) story_close(0);
+  get(view, MUIA_Quill_ViewMode, &vm);
+  if (vm != VM_PRINT) { set(view, MUIA_Quill_ViewMode, VM_PRINT); chrome(); }
+  if (focus) { focus = 0; chrome(); }
+  while (doc_undo_count(doc, 0) > 0 && n++ < 80) DoMethod(view, MUIM_Quill_Command, CMD_UNDO, 0);
+  {
+    /* the caret where the next command wants it: a table's cell for the table tabs, a picture for the picture tab, else a word selected */
+    static RibbonCmd cmds[700];
+    static int ncmds = -1;
+    const char *tab = NULL;
+    static Pos ab[2];                    /* (static: vbcc -O2 put it in a register and then took its address) */
+    u32 i;
+    int k;
+    if (ncmds < 0) ncmds = ribbon_commands(cmds, 700);
+    if (test_i < test_n) for (k = 0; k < ncmds; k++) if (cmds[k].id == test_ids[test_i]) { tab = cmds[k].tab; break; }
+    ab[0].para = ab[1].para = 0; ab[0].off = 0; ab[1].off = doc->np && doc->p[0]->len >= 4 ? 4 : 0;
+    if (tab && (!strcmp(tab, "Table Design") || !strcmp(tab, "Table Layout") || !strcmp(tab, "Layout")))
+      for (i = 0; i < doc->np; i++) if (in_table(&doc->p[i]->pf)) { ab[0].para = ab[1].para = i; ab[0].off = ab[1].off = 0; break; }
+    if (tab && (!strcmp(tab, "Picture Format") || !strcmp(tab, "Shape Format") || !strcmp(tab, "Draw"))) test_object(!strcmp(tab, "Picture Format"), ab);
+    DoMethod(view, MUIM_Quill_Command, CMD_SELECT, (ULONG)ab);
+  }
+}
+/* one command of the list: the windows the last one left logged and closed, the next run */
+static int test_step(void)
+{
+  ULONG id;
+  LONG v;
+  if (test_i > test_from || test_i == test_n) {
+    if (qlog) { LONG t = ticks(); fprintf(qlog, "reset (t %ld.%02ld)\n", (long)(t / 50), (long)(t % 50 * 2)); fflush(qlog); }
+    test_reset();
+  }
+  if (test_i >= test_n) {
+    if (qlog) { fprintf(qlog, "test: all %d commands run\n", test_n); fflush(qlog); }
+    test_running = 0; test_n = 0;
+    return 0;
+  }
+  id = test_ids[test_i]; v = test_vals[test_i];
+  if (qlog) {
+    LONG t = ticks();
+    fprintf(qlog, "cmd %d: %lu", test_i, (unsigned long)id);
+    if (test_hasv[test_i]) fprintf(qlog, " = %ld", (long)v);
+    fprintf(qlog, " (t %ld.%02ld)\n", (long)(t / 50), (long)(t % 50 * 2));
+    fflush(qlog);
+  }
+  wp_focus_kept = 0;
+  if (id == ID_OPTIONS) backstage_show(1, 5);                     /* (File > Options: the File page's Options page) */
+  else if (id == ID_TEMPLATE || id == ID_RECENT || id == ID_FILETAB) backstage_show(1, id == ID_TEMPLATE ? 1 : id == ID_RECENT ? 2 : 0);
+  else if (test_hasv[test_i]) {
+    LONG lv = ribbon_list_value(ribbon_item_of(id), (int)v);
+    if (id >= ID_WP_FIRST && id <= ID_WP_LAST) wp_focus_kept = wp_run(id, lv) == WPR_KEEPFOCUS;
+    else ribbon_pick(id, lv);
+  } else {
+    ULONG x = id;
+    if (route(&x)) return 1;
+  }
+  if (qlog) { LONG t = ticks(); fprintf(qlog, "done %d (t %ld.%02ld)\n", test_i, (long)(t / 50), (long)(t % 50 * 2)); fflush(qlog); }
+  test_i++;
+  test_next = ticks() + test_wait;
+  return 0;
+}
+/* a timer.device request of a fifth of a second, so main()'s loop wakes while commands are being run:
+   its signal (0 if the device couldn't be had) */
+static struct MsgPort *test_port;
+static struct timerequest *test_tr;
+static int test_tr_out;
+static ULONG test_timer(void)
+{
+  if (!test_port) {
+    if (!(test_port = CreateMsgPort())) return 0;
+    if (!(test_tr = (struct timerequest *)CreateIORequest(test_port, sizeof *test_tr)) || OpenDevice((STRPTR)TIMERNAME, UNIT_VBLANK, (struct IORequest *)test_tr, 0)) {
+      if (test_tr) DeleteIORequest((struct IORequest *)test_tr);
+      test_tr = NULL;
+      return 1UL << test_port->mp_SigBit;
+    }
+  }
+  if (!test_tr) return 0;
+  if (test_tr_out && CheckIO((struct IORequest *)test_tr)) { WaitIO((struct IORequest *)test_tr); test_tr_out = 0; }
+  if (!test_tr_out) {
+    test_tr->tr_node.io_Command = TR_ADDREQUEST; test_tr->tr_time.tv_secs = 0; test_tr->tr_time.tv_micro = 200000;
+    SendIO((struct IORequest *)test_tr); test_tr_out = 1;
+  }
+  return 1UL << test_port->mp_SigBit;
+}
+static void test_timer_end(void)
+{
+  if (test_tr) {
+    if (test_tr_out) { AbortIO((struct IORequest *)test_tr); WaitIO((struct IORequest *)test_tr); }
+    CloseDevice((struct IORequest *)test_tr); DeleteIORequest((struct IORequest *)test_tr);
+  }
+  if (test_port) DeleteMsgPort(test_port);
+  test_port = NULL; test_tr = NULL;
+}
+int wp_testing(void) { return test_running; }
+void wp_test_window(Object *o)
+{
+  struct Window *w = NULL;
+  char *title = NULL;
+  get(o, MUIA_Window_Window, &w);
+  get(o, MUIA_Window_Title, &title);
+  if (qlog && w) {
+    int big = w->Width > 640 || w->Height > 480 || w->LeftEdge + w->Width > w->WScreen->Width || w->TopEdge + w->Height > w->WScreen->Height;
+    fprintf(qlog, "  window \"%s\" %dx%d at %d,%d%s (a question: cancelled)\n", title ? title : "", (int)w->Width, (int)w->Height, (int)w->LeftEdge, (int)w->TopEdge, big ? " TOO BIG" : "");
+    fflush(qlog);
+  }
+}
+/* lang.c: a string with no row (untranslated) shown while testing */
+static void test_tr_missing(const char *s)
+{
+  if (qlog && test_running) { fprintf(qlog, "untranslated: %s\n", s); fflush(qlog); }
+}
 /* Quill starts: libraries, arguments (a document, DEBUG=file, PUBSCREEN=, CMD=) or a Workbench icon,
    prefs, language and theme, fonts and the dictionary behind a splash window, then the MUI
    application with one document window, and the input loop until the last window closes */
@@ -5095,6 +5383,9 @@ int main(int argc, char **argv)
   for (i = 1; i < argc; i++) {
     if (!strncmp(argv[i], "DEBUG=", 6)) qlog = fopen(argv[i] + 6, "w");
     else if (!strncmp(argv[i], "CMD=", 4)) start_cmd = (ULONG)atol(argv[i] + 4);       /* (testing: a command once the document is open) */
+    else if (!strncmp(argv[i], "CMDS=", 5)) test_file = argv[i] + 5;                   /* (testing: every command in a file, one after another) */
+    else if (!strncmp(argv[i], "CMDWAIT=", 8)) test_wait = atol(argv[i] + 8);
+    else if (!strncmp(argv[i], "CMDFROM=", 8)) test_from = (int)atol(argv[i] + 8);
     else if (!Strnicmp((STRPTR)argv[i], (STRPTR)"PUBSCREEN=", 10)) { strncpy(arg_screen, argv[i] + 10, sizeof arg_screen - 1); arg_screen[sizeof arg_screen - 1] = 0; }
     else if (!start[0]) strncpy(start, argv[i], sizeof start - 1);       /* a document to start with */
   }
@@ -5180,6 +5471,7 @@ int main(int argc, char **argv)
     open_path(start);
   }
   splash_close();
+  if (!start[0] && !start_cmd && !test_file && wp_pref_num("start.filepage", 0)) backstage_show(1, 0);   /* (parity: Options > General, the File page as Quill starts) */
   if (!theme_fonts_ok()) {
     static char fmsg[640];
     snprintf(fmsg, sizeof fmsg, "%s\n\n%s", tr("Quill couldn't open its own screen fonts, so text is drawn in the\nsystem font and won't look as it should.\n\nKeep the Fonts drawer next to Quill (with QuillSans.font,\nQuillSerif.font and the others in it)."), theme_fonts_why());
@@ -5191,7 +5483,18 @@ int main(int argc, char **argv)
     ask("OK", "%s", smsg);
   }
   set(win, MUIA_Window_ActiveObject, (ULONG)view);
-  if (start_cmd) { if (qlog) { fprintf(qlog, "start command %lu\n", (unsigned long)start_cmd); fflush(qlog); } command(start_cmd); }
+  if (start_cmd) {
+    /* (testing) as if chosen from the menus; File > Options and the File page's pages shown */
+    ULONG x = start_cmd;
+    if (qlog) { fprintf(qlog, "start command %lu\n", (unsigned long)start_cmd); fflush(qlog); }
+    if (start_cmd == ID_OPTIONS) backstage_show(1, 5);
+    else if (start_cmd == ID_TEMPLATE || start_cmd == ID_RECENT || start_cmd == ID_FILETAB) backstage_show(1, start_cmd == ID_TEMPLATE ? 1 : start_cmd == ID_RECENT ? 2 : 0);
+    else route(&x);
+  }
+  if (test_file) {
+    test_load(test_file);
+    if (test_n) { test_running = 1; test_win = win; test_i = test_from; test_next = ticks() + 4 * test_wait; lang_missing_hook = test_tr_missing; }
+  }
   /* the input loop. NewInput lets MUI deal with whatever Intuition sent (redraws, typing in the page,
      gadgets) and returns an ID when a menu item or a ReturnID notify fired; sigs gets the signals to
      Wait() for once there is nothing more to do. A window's activation and close gadget carry its slot
@@ -5199,46 +5502,9 @@ int main(int argc, char **argv)
   for (;;) {
     ULONG id = DoMethod(app, MUIM_Application_NewInput, (ULONG)&sigs), a = 0;
     wp_focus_kept = 0;
+    if (test_running && !id && ticks() >= test_next && test_step()) break;      /* (CMDS=: the next command; the view's timer wakes the loop) */
     if (qlog && id) { fprintf(qlog, "return id %lu\n", (unsigned long)id); fflush(qlog); }
-    /* another document window clicked into: its document is the one worked on now */
-    if (id >= ID_WINACT && id < ID_WINACT + MAXWIN) { win_switch((int)(id - ID_WINACT)); id = 0; }
-    else if (id >= ID_WINCLOSE && id < ID_WINCLOSE + MAXWIN) {
-      win_switch((int)(id - ID_WINCLOSE));
-      win_close();
-      if (!win_count()) break;
-      id = 0;
-    }
-    if ((id & 0xC0000000UL) == 0x40000000UL) {
-      /* (wphooks.c menus_ribbon) a ribbon list's entry chosen from the menus: as if chosen on the ribbon */
-      ULONG lid = (id >> 8) & 0x3FFFFFUL;
-      LONG v = ribbon_list_value(ribbon_item_of(lid), (int)(id & 255));
-      if (qlog) { fprintf(qlog, "menu list %lu entry %lu\n", (unsigned long)lid, (unsigned long)(id & 255)); fflush(qlog); }
-      if (doc->edit.kind && story_ends(lid)) story_close(1);
-      wp12_note(lid, v);
-      if (lid >= ID_WP_FIRST && lid <= ID_WP_LAST) wp_focus_kept = wp_run(lid, v) == WPR_KEEPFOCUS;
-      else ribbon_pick(lid, v);
-      id = 0;
-    }
-    if (id && doc->edit.kind && story_ends(id)) story_close(1);
-    if (id == MUIV_Application_ReturnID_Quit || id == ID_QUIT) { if (win_close_all()) break; }
-    else if (id == ID_CLOSE) { win_close(); if (!win_count()) break; }
-    else if (id == ID_INTABLE) table_menu();
-    else if (id == ID_FILETAB || id == ID_BACKSTAGE || id == ID_TEMPLATE || id == ID_RECENT || id == ID_OPTIONS) backstage_command(id);
-    else if (id == ID_FONTDD || id == ID_SIZEDD || id == ID_FONTCOLOR || id == ID_HIGHLIGHT || id == ID_CASE || id == ID_SHADINGDD || id == ID_ACCEPTDD || id == ID_REJECTDD || id == ID_SPACINGDD || id == ID_STYLEPICK || id == ID_SELECTDD ||
-             id == ID_MARGINSDD || id == ID_ORIENTDD || id == ID_PAPERDD || id == ID_BREAKSDD || id == ID_INDENTL || id == ID_INDENTR ||
-             id == ID_SPACEB || id == ID_SPACEA || id == ID_ZOOMDD || id == ID_SYMBOLDD || id == ID_DELTABLEDD ||
-             id == ID_COLUMNSDD || id == ID_LINENUMDD || id == ID_HYPHENDD || id == ID_PAGEALIGNDD || id == ID_DROPCAPDD || id == ID_WATERMARKDD || id == ID_BORDERDD ||
-             id == ID_TSTYLEDD || id == ID_PENSTYLE || id == ID_PENWIDTH || id == ID_PENCOLOR || id == ID_TBORDERSDD || id == ID_TSELECTDD ||
-             id == ID_AUTOFITDD || id == ID_ROWH || id == ID_COLW || (id >= ID_SHAPESDD && id <= ID_OBJROTDD && id != ID_TEXTBOX) ||
-             (id >= ID_PASTESPECDD && id <= ID_PSPACINGDD) || (id >= ID_PASTEDD && id <= ID_FINDDD) || (id >= ID_FORWARDDD && id <= ID_COVERDD) || (id >= ID_THEMEDD && id <= ID_PAGECOLORDD) || id == ID_UNDERLINEDD || id == ID_DELCOMMENTDD || wp_is_list(id) ||
-             id == ID_C_EFFECTS || id == ID_C_ULCOLOR || id == ID_C_SHADE || id == ID_P_BULLETLIB || id == ID_P_NUMLIB || id == ID_P_PTOOLS) ribbon_choice(id);   /* (WP9/WP10's lists in Quill's own groups) */
-    else if (id == ID_TITLE) set_title();
-    else if (id == ID_OUTLINECHG) rebuild_nav(0);
-    else if (id) {
-      /* a command from the File page: back to the document first */
-      if (back_shown && (id == ID_OPEN || id == ID_SAVE || id == ID_SAVEAS || id == ID_PRINT || id == ID_PDF || id == ID_SAVETXT || id == ID_NEW)) backstage_show(0, 0);
-      command(id);
-    }
+    if (id && route(&id)) break;
     /* the keyboard back to the page after a command, except those that open a window whose gadgets
        should have it (Find, Tabs, Spelling, the table and object windows...) */
     if (id && id != ID_TITLE && id != ID_OUTLINECHG && id != ID_FIND && id != ID_TABLE && id != ID_HEADFOOT && id != ID_PICSIZE && id != ID_NOTE && id != ID_ENDNOTE && id != ID_FINDGO && id != ID_FINDPREV && id != ID_REPLACE1 && id != ID_REPLACEALL && (id < ID_TABS || id > ID_TABPICK) && id != ID_COMMENT && id != ID_SPELL && id != ID_SPPICK && (id < ID_SPCHANGE || id > ID_SPADD) &&
@@ -5251,12 +5517,14 @@ int main(int argc, char **argv)
       if (h > 0 && (LONG)v != h) set(vscroll, MUIA_Prop_Visible, h);
     }
     if (sigs) {
-      sigs = Wait(sigs | SIGBREAKF_CTRL_C);
+      ULONG tsig = test_running ? test_timer() : 0;     /* (CMDS=: woken for the next command) */
+      sigs = Wait(sigs | tsig | SIGBREAKF_CTRL_C);
       if (sigs & SIGBREAKF_CTRL_C) break;
     }
   }
   rc = 0;
 done:
+  test_timer_end();
   /* (Ctrl-C leaves windows open: their documents go with them) */
   if (curwin >= 0 && wins[curwin].used) win_save(&wins[curwin]);
   for (i = 0; i < MAXWIN; i++) if (wins[i].used && wins[i].doc) {

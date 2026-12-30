@@ -49,8 +49,18 @@ void wp_backstage_hide(void);
 const char *wp_docpath(void);
 void wp13_organizer(const char *path);   /* (WP13's Organizer, wp_styles.c) */
 
-#define TPLDIR "PROGDIR:Templates"
-#define BBFILE "PROGDIR:Templates/Building Blocks.dotx"
+/* the personal templates folder: PROGDIR:Templates, or (parity, Options > Save) the user's own */
+static const char *tpl_dir(void) { const char *v = wp_pref("templates.dir"); return v && v[0] ? v : "PROGDIR:Templates"; }
+static const char *bb_file(void)
+{
+  static char p[300];
+  const char *d = tpl_dir();
+  strncpy(p, d, sizeof p - 40); p[sizeof p - 40] = 0;
+  AddPart((STRPTR)p, (STRPTR)"Building Blocks.dotx", sizeof p);
+  return p;
+}
+#define TPLDIR tpl_dir()
+#define BBFILE bb_file()
 
 enum {
   ID_TP_QUICK = ID_TP_FIRSTOTHER, ID_TP_AUTOTEXT, ID_TP_OBJECT, ID_TP_TEXTFILE, ID_TP_ORGANIZER, ID_TP_SAVEQP, ID_TP_SAVEAT, ID_TP_DOCPROP,
@@ -777,7 +787,7 @@ int wp23_command(ULONG id, LONG value)
   case ID_TP_TEMPLATES: open_templates(); return WPR_KEEPFOCUS;
   case ID_TP_ATTACH: {
     char path[300];
-    snprintf(path, sizeof path, "%s", get_str(ta_path)[0] ? get_str(ta_path) : TPLDIR "/");
+    snprintf(path, sizeof path, "%s", get_str(ta_path)[0] ? get_str(ta_path) : tpl_dir());
     if (wp_file_request(0, "Attach Template", path, sizeof path, "#?.(dotx|dotm|docx)")) set(ta_path, MUIA_String_Contents, (ULONG)path);
     return WPR_KEEPFOCUS; }
   case ID_TP_TPLORG: { char path[300]; get_utf8(ta_path, path, sizeof path); wp13_organizer(path); return WPR_KEEPFOCUS; }

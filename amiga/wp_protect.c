@@ -111,6 +111,7 @@ static int pw_modal(const char *title, const char *text, int confirm, char *out,
     DoMethod(pwwin, MUIM_Window_ToFront);
     set(pwwin, MUIA_Window_ActiveObject, (ULONG)pw1);
     r = -1;
+    if (wp_testing()) { wp_test_window(pwwin); r = 0; }      /* (CMDS=: not answered) */
     while (r < 0) {
       LONG id = (LONG)DoMethod(wp_app(), MUIM_Application_NewInput, (ULONG)&sigs);
       if (id == ID_PROT_PWOK) r = 1;
