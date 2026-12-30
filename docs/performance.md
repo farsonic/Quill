@@ -68,7 +68,8 @@ the 120 pages took 17.8 MB of it (boxes alone) and now takes 3.7 MB; Export to P
 content uncompressed (6 MB for these pages) and now holds each page deflated.
 
 Files: the .docx is 168,978 bytes (167,284 before: deflate stops a search at a 32-byte match), the
-PDF 824,087 (845,015 before: colours not repeated).
+PDF 824,087 (845,015 before: colours not repeated). Tagged PDF (structure tree and marked content, added
+later on this branch for the gap document) makes the same PDF 1,035,581 bytes.
 
 On the Amiga: see the last section.
 
@@ -133,4 +134,16 @@ paginates the document (1.7 million instructions here, about 0.1 s on a 25 MHz 6
 
 ## On the Amiga
 
-(Copperline, AmigaOS 3.1.4, 68040 without its JIT; filled in below from the run.)
+Copperline (AmigaOS 3.1.4, 68040 at 25 MHz without its JIT, the speed of a real A4000/040), `bench`
+built with vbcc (`-O2 -cpu=68040`) from the branch before this work (`fcaa1b7`) and from this branch,
+run one after the other from Work:Quill (`bench Work:Quill/TrueType 150`); free memory is AvailMem's
+after each step (`Avail` before: 68,829 KB of Fast RAM free).
+
+AMIGA_TIMES_PLACEHOLDER
+
+Memory used at the worst moment (the lowest free memory, against 68,829 KB free before the run): **28.4 MB
+before** (40,378 KB free after Undo), **9.4 MB after** (59,421 KB free at the end). On a 16 MB machine
+the old code couldn't lay out this 120-page document at all; the new one does with room to spare.
+
+The Amiga binary: 4,348,148 bytes before (master), 4,022,176 after (vbcc, the same options); most of the
+difference is the interface's strings (lang_pack.h).

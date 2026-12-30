@@ -14,7 +14,8 @@
  *
  *   vc +aos68k -c99 -O2 -cpu=68040 -I. -I$NDK core/*.c tests/bench.c -o bench -lamiga
  *
- * clock() counts in the C library's ticks: on the Amiga 1/50 s.
+ * Natively clock(); on the Amiga dos.library's DateStamp (1/50 s), in whole numbers (Quill links no
+ * floating-point library there, and vbcc's clock() gave 0 on Copperline).
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,9 +28,25 @@
 #include "../core/fonts.h"
 #include "../core/ttraster.h"
 
+#if defined(__amigaos__) || defined(__VBCC__) || defined(AMIGA)
+#define BENCH_AMIGA 1
+#endif
+#ifdef BENCH_AMIGA
+#include <dos/dos.h>
+#include <proto/dos.h>
+static struct DateStamp t0;
+static void start(void) { DateStamp(&t0); }
+static long ms(void)
+{
+  struct DateStamp t;
+  DateStamp(&t);
+  return (((t.ds_Days - t0.ds_Days) * 1440L + (t.ds_Minute - t0.ds_Minute)) * 3000L + (t.ds_Tick - t0.ds_Tick)) * 20L;
+}
+#else
 static clock_t t0;
 static void start(void) { t0 = clock(); }
-static long ms(void) { return (long)((double)(clock() - t0) * 1000.0 / CLOCKS_PER_SEC); }
+static long ms(void) { return (long)(((long long)(clock() - t0) * 1000) / CLOCKS_PER_SEC); }
+#endif
 /* with -DBENCH_CALLGRIND, under valgrind --tool=callgrind: each step's instructions dumped apart
    (callgrind.out.N.K, named after the step), the measure docs/performance.md uses natively */
 #ifdef BENCH_CALLGRIND
@@ -196,7 +213,7 @@ int main(int argc, char **argv)
   lay_free(L);
   doc_free(d);
   fonts_free(&fs);
-  remove("bench.docx"); remove("bench.pdf");
+  if (!getenv("BENCH_KEEP")) { remove("bench.docx"); remove("bench.pdf"); }
 #ifdef __VBCC__
   CloseLibrary(MathIeeeDoubBasBase);
 #endif
