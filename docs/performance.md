@@ -162,8 +162,9 @@ screen readers, parity work); it is still made 2.7 times quicker. Making the doc
 typed in through the editing calls, each with its undo step) ran at a quarter of the other steps'
 instructions per second: once the undo list was full (300 actions) every new action moved the whole
 list down one place (about 17 KB through vbcc's memmove). It now forgets the oldest 32 at a time
-(core/doc.c, `UNDO_SLACK`): 107.3 million x86 instructions down to 72.1 natively; the Amiga time for it
-is still to be measured with that change. Memory allocation is not what is slow there: the step makes
+(core/doc.c, `UNDO_SLACK`): 107.3 million x86 instructions down to 72.1 natively, and on the Amiga
+**89.6 s down to 23.1 s** (3.9x; the same bench run again with that change: the other steps within 0.1 s
+of the table's). With it the whole run is about 254 s against 572 s before this work. Memory allocation is not what is slow there: the step makes
 about 37,000 blocks (counted natively with a wrapper round malloc).
 (Times are emulated, DateStamp's 50ths of a second; each run was a boot of its own with nothing else
 running. The clipboard steps aren't in this test; see NEXT.md for the menus' overflow that slowed them in
