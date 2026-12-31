@@ -139,11 +139,39 @@ built with vbcc (`-O2 -cpu=68040`) from the branch before this work (`fcaa1b7`) 
 run one after the other from Work:Quill (`bench Work:Quill/TrueType 150`); free memory is AvailMem's
 after each step (`Avail` before: 68,829 KB of Fast RAM free).
 
-AMIGA_TIMES_PLACEHOLDER
+| Step | Before | After | Faster |
+|---|---:|---:|---:|
+| making the document | 93.16 s | 89.60 s | 1.0x |
+| saving .docx | 44.08 s | 34.68 s | 1.3x |
+| reading .docx | 40.80 s | 30.52 s | 1.3x |
+| laying out every page | 28.68 s | 24.78 s | 1.2x |
+| laying out again, nothing changed | 0.88 s | 0.52 s | 1.7x |
+| a key typed (each of 20) | 0.90 s | 0.54 s | 1.7x |
+| a key typed on page 1 | 0.90 s | 0.53 s | 1.7x |
+| copying 200 paragraphs | 2.12 s | 2.22 s | 1.0x |
+| cutting them | 14.76 s | 1.36 s | 10.9x |
+| Undo | 6.02 s | 5.28 s | 1.1x |
+| Redo | 14.04 s | 0.66 s | 21.3x |
+| pasting them back | 8.16 s | 7.40 s | 1.1x |
+| PDF of every page | 309.40 s | 113.82 s | 2.7x |
+| rasterising 376 glyphs (13-37 px) | 8.54 s | 8.54 s | 1.0x |
+| all of it | 572.4 s | 320.4 s | 1.8x |
+
+The PDF is bigger after (1,035,581 bytes against 845,015) because it is tagged now (a structure tree for
+screen readers, parity work); it is still made 2.7 times quicker. Making the document (1,050 paragraphs
+typed in through the editing calls, each with its undo step) ran at a quarter of the other steps'
+instructions per second: once the undo list was full (300 actions) every new action moved the whole
+list down one place (about 17 KB through vbcc's memmove). It now forgets the oldest 32 at a time
+(core/doc.c, `UNDO_SLACK`): 107.3 million x86 instructions down to 72.1 natively; the Amiga time for it
+is still to be measured with that change. Memory allocation is not what is slow there: the step makes
+about 37,000 blocks (counted natively with a wrapper round malloc).
+(Times are emulated, DateStamp's 50ths of a second; each run was a boot of its own with nothing else
+running. The clipboard steps aren't in this test; see NEXT.md for the menus' overflow that slowed them in
+Quill itself.)
 
 Memory used at the worst moment (the lowest free memory, against 68,829 KB free before the run): **28.4 MB
 before** (40,378 KB free after Undo), **9.4 MB after** (59,421 KB free at the end). On a 16 MB machine
 the old code couldn't lay out this 120-page document at all; the new one does with room to spare.
 
-The Amiga binary: 4,348,148 bytes before (master), 4,022,176 after (vbcc, the same options); most of the
+The Amiga binary: 4,348,148 bytes before (master), 4,031,408 after (0.16-test6) (vbcc, the same options); most of the
 difference is the interface's strings (lang_pack.h).

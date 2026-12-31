@@ -40,6 +40,7 @@ typedef struct Undo {
   Pos caret;
 } Undo;
 #define UNDO_MAX 300
+#define UNDO_SLACK 32                   /* (at least UNDO_MAX actions are kept, at most UNDO_MAX + UNDO_SLACK) */
 
 /* a step's saved paragraphs freed: only those it still owns, as replay sets nold to 0 once they
    are back in the document */
@@ -86,10 +87,13 @@ static Group *cur_group(Doc *d, Pos where)
   Group *g;
   if (u->open) return &u->u[u->nu - 1];
   stack_clear(u->r, &u->nr);
-  if (u->nu >= UNDO_MAX) {              /* forget the oldest */
-    group_free(&u->u[0]);
-    memmove(u->u, u->u + 1, (u->nu - 1) * sizeof(Group));
-    u->nu--;
+  if (u->nu >= UNDO_MAX + UNDO_SLACK) {  /* forget the oldest, UNDO_SLACK at a time: moving the whole list
+                                            down for every action once it was full was half the time of
+                                            typing a document in on the 68040 (vbcc's memmove) */
+    int k;
+    for (k = 0; k < UNDO_SLACK; k++) group_free(&u->u[k]);
+    memmove(u->u, u->u + UNDO_SLACK, (size_t)(u->nu - UNDO_SLACK) * sizeof(Group));
+    u->nu -= UNDO_SLACK;
   }
   if (u->nu && !u->u[u->nu - 1].kind) u->u[u->nu - 1].kind = undo_classify(d, &u->u[u->nu - 1]);   /* (WP12: named while the document still shows its result) */
   if (!(g = push_group(&u->u, &u->nu, &u->ucap))) return NULL;
