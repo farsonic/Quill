@@ -1,12 +1,12 @@
 /* TestAll.rexx - runs every one of Quill's ARexx commands and checks what comes back.
-   With Quill running: rx TestAll.rexx [PORT]   (QUILL.1 by default)
+   With Quill running: rx TestAll.rexx [PORT]   (QUILL by default)
    It works in a new document of its own, writes its files to RAM:, logs each check to
    RAM:QuillRexxTest.log and ends with "TestAll: n checks, m failed" (RC 0 when none failed).
    It doesn't print. Requesters are off while it runs (REQUESTERS OFF). */
 OPTIONS RESULTS
 PARSE ARG port .
-IF port = '' THEN port = 'QUILL.1'
-IF ~SHOW('P', port) & SHOW('P', 'QUILL') THEN port = 'QUILL'     /* (Zune doesn't number the port) */
+IF port = '' THEN port = 'QUILL'
+IF ~SHOW('P', port) & SHOW('P', 'QUILL.1') THEN port = 'QUILL.1'     /* (a second copy's port is numbered) */
 IF ~SHOW('P', port) THEN DO; SAY 'TestAll: Quill''s port' port 'isn''t open'; EXIT 20; END
 ADDRESS VALUE port
 CALL OPEN('log', 'RAM:QuillRexxTest.log', 'W')

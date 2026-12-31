@@ -1,6 +1,6 @@
 /* Table.rexx - a table of the squares of 1 to 8, filled cell by cell, sorted largest first */
 OPTIONS RESULTS
-port = 'QUILL.1'; IF ~SHOW('P', port) THEN port = 'QUILL'      /* (MUI numbers the port; Zune doesn't) */
+port = 'QUILL'; IF ~SHOW('P', port) THEN port = 'QUILL.1'      /* (a second copy's port is numbered) */
 IF ~SHOW('P', port) THEN DO; SAY 'Start Quill first.'; EXIT 10; END
 ADDRESS VALUE port
 'GOTOEND'; 'NEWPARAGRAPH'

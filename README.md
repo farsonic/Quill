@@ -555,7 +555,7 @@ Bureau's.
 
 ## ARexx
 
-Quill's ARexx port is `QUILL.1` (`QUILL.2` for a second copy). It has 115 commands of its own and
+Quill's ARexx port is `QUILL` (`QUILL.1` for a second copy). It has 115 commands of its own and
 every menu and ribbon command by name (821 of them, made from the command tables so they can't fall
 behind). [docs/arexx.md](docs/arexx.md) describes every command: its template, what it gives back and
 its return codes; [docs/arexx-commands.md](docs/arexx-commands.md) lists the menu and ribbon names. The
@@ -584,7 +584,7 @@ command runs, Quill shows no requesters (the last button is taken and the text k
 
 ```rexx
 /* a letter from a template */
-ADDRESS 'QUILL.1'
+ADDRESS QUILL
 OPTIONS RESULTS
 'OPEN Work:Letters/Template.docx'
 'GOTOEND'

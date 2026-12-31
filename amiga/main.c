@@ -336,6 +336,7 @@ char pub_screen[64];
 /* (parity) Options > Advanced: how many recent documents the File page lists */
 static int recent_max(void) { long n = wp_pref_num("recent.count", 10); return n < 0 ? 0 : n > NRECENT ? NRECENT : (int)n; }
 /* the recent list read back from PROGDIR:Quill.recent at startup (a missing file: an empty list) */
+static int rexx_first;                   /* (ARexx) the first copy: its port is plain QUILL (see main) */
 static void load_recent(void)
 {
   FILE *f = fopen("PROGDIR:Quill.recent", "r");
@@ -4202,13 +4203,12 @@ static void open_bookmarks(void)
 static int bm_collect(int *idx, int cap)
 {
   Pos at[BM_MAX], a;
-  int n = 0, k, i, j;
+  int n = 0, k, i;
   for (k = 1; k <= doc->nbmarks && n < cap && n < BM_MAX; k++) {
     if (doc->bmarks[k - 1][0] == '_' || !doc_bmark_find(doc, doc->bmarks[k - 1], &a, NULL)) continue;
     for (i = n; i > 0 && pos_cmp(at[i - 1], a) > 0; i--) { at[i] = at[i - 1]; idx[i] = idx[i - 1]; }
     at[i] = a; idx[i] = k; n++;
   }
-  (void)j;
   return n;
 }
 /* the list made again */
@@ -5416,7 +5416,7 @@ Doc *wp_swap_doc(Doc *d, int changed)
 const char *wp_username(void) { return username; }
 Object *wp_window_obj(int i) { return i < 0 || i >= MAXWIN || !wins[i].used ? NULL : i == curwin ? win : wins[i].win; }   /* (WP13) */
 void wp_backstage_hide(void) { if (back_shown) backstage_show(0, 0); }       /* (WP23: the File page put away) */
-/* the ARexx port (QUILL.1, QUILL.2 ... for more copies). MUI keeps its own commands (QUIT, HIDE, SHOW,
+/* the ARexx port (QUILL; QUILL.1, QUILL.2 ... for more copies). MUI keeps its own commands (QUIT, HIDE, SHOW,
    INFO, HELP...); every other line comes to rexx_dispatch through MUIA_Application_RexxHook and is
    done by core/rexx.c (docs/arexx.md), which reaches the window through the RxHost below. While a
    command runs, requesters aren't shown (a script can't answer them): their text becomes LASTERROR
@@ -5685,7 +5685,16 @@ int main(int argc, char **argv)
   hyph_load(res_file(dictfile, sizeof dictfile, dir_dict, "hyph_en_GB.dic"));      /* automatic hyphenation (when a document asks for it) */
   rexx_setup();
   splash_step(62, tr("Building the window"));
+  {
+    /* (ARexx) MUI names the port QUILL.1 unless the application is SingleTask: the first copy asks for
+       that, so scripts can say ADDRESS QUILL as in the suite's other programs; a second copy gets MUI's
+       numbered name. Not on AROS, whose Zune doesn't number ports and whose SingleTask isn't dependable */
+    struct Library *aros = OpenLibrary((STRPTR)"aros.library", 0);
+    if (aros) CloseLibrary(aros);
+    else { Forbid(); rexx_first = FindPort((STRPTR)"QUILL") == NULL; Permit(); }
+  }
   app = ApplicationObject,
+    MUIA_Application_SingleTask, (ULONG)rexx_first,
     MUIA_Application_Title, (ULONG)"Quill",
     MUIA_Application_Version, (ULONG)verstag,
     MUIA_Application_Description, (ULONG)"A word processor",
