@@ -1,7 +1,8 @@
 /* Table.rexx - a table of the squares of 1 to 8, filled cell by cell, sorted largest first */
 OPTIONS RESULTS
-IF ~SHOW('P', 'QUILL.1') THEN DO; SAY 'Start Quill first.'; EXIT 10; END
-ADDRESS 'QUILL.1'
+port = 'QUILL.1'; IF ~SHOW('P', port) THEN port = 'QUILL'      /* (MUI numbers the port; Zune doesn't) */
+IF ~SHOW('P', port) THEN DO; SAY 'Start Quill first.'; EXIT 10; END
+ADDRESS VALUE port
 'GOTOEND'; 'NEWPARAGRAPH'
 'INSERTTABLE ROWS 9 COLUMNS 2'
 'SETCELL 1 1 Number'; 'SETCELL 1 2 Square'

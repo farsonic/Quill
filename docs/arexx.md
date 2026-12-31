@@ -1,6 +1,6 @@
 # Quill's ARexx port
 
-Quill opens an ARexx port named `QUILL.1` when it starts (`QUILL.2`, `QUILL.3`... for more copies).
+Quill opens an ARexx port named `QUILL.1` when it starts (`QUILL.2`, `QUILL.3`... for more copies) on MUI; AROS's Zune is said not to number ports, so there it would be `QUILL` (only MUI 3.8 on Copperline has been checked; `DEBUG=` logs the name). The scripts in Rexx/ try `QUILL.1`, then `QUILL`.
 Scripts send it commands with `ADDRESS 'QUILL.1'`; RexxMast must be running (`SYS:System/RexxMast`, or
 `RexxMast` in the startup-sequence). Run a script from a Shell with `rx script.rexx`, or from Quill's
 own menus where your MUI settings offer it.

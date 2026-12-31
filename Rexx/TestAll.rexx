@@ -6,6 +6,7 @@
 OPTIONS RESULTS
 PARSE ARG port .
 IF port = '' THEN port = 'QUILL.1'
+IF ~SHOW('P', port) & SHOW('P', 'QUILL') THEN port = 'QUILL'     /* (Zune doesn't number the port) */
 IF ~SHOW('P', port) THEN DO; SAY 'TestAll: Quill''s port' port 'isn''t open'; EXIT 20; END
 ADDRESS VALUE port
 CALL OPEN('log', 'RAM:QuillRexxTest.log', 'W')

@@ -67,11 +67,11 @@ def run_from(k, total):
     if os.path.exists(log): os.replace(log, log + '.old')
     with open(os.path.join(a.work, 'autorun'), 'w') as f:
         f.write('Wait 20\nStack 300000\nCD Work:Quill\n')
-        f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d CMDHIDE=%d\n' % (k, a.wait, a.hide))
+        f.write('Quill Work:Quill/commands.docx DEBUG=Work:Quill/run.log CMDS=Work:Quill/commands.txt CMDFROM=%d CMDWAIT=%d CMDHIDE=%d MEMCHECK=1\n' % (k, a.wait, a.hide))
     secs = a.secs or 60 + a.chunk * (a.wait / 50.0 + 6.0)
     # a free emulator slot of the shared machine's (cl-run, four of them), else the one lock
     lock = ['/tmp/claude-0/cl-run'] if os.access('/tmp/claude-0/cl-run', os.X_OK) else ['flock', '/tmp/claude-0/copperline.lock']
-    cmd = lock + ['copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
+    cmd = lock + ['timeout', '%d' % (int(secs) + 900), 'copperline', '--config', a.config, '--noaudio', '--native-screenshots', '--cpu-clock', str(a.mhz)]
     shots = []
     if a.shots and a.shot_every:
         os.makedirs(a.shots, exist_ok=True)
@@ -80,13 +80,14 @@ def run_from(k, total):
             p = os.path.join(a.shots, '%s-%05d-%07.1f.png' % (a.lang, k, t)); cmd += ['--screenshot-after', '%.1f' % t, p]; shots.append(p); t += a.shot_every
     cmd += ['--screenshot-after', '%.1f' % secs, os.path.join(a.out, '%s-end-%05d.png' % (a.lang, k))]
     t0 = time.time()
-    subprocess.run(cmd, cwd=os.path.dirname(a.config), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3600)
+    subprocess.run(cmd, cwd=os.path.dirname(a.config), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)   # (the time limit is on Copperline, not on waiting for a slot)
     print('  run from %d: %.0f s of real time for %.0f emulated' % (k, time.time() - t0, secs), flush=True)
     return open(log, encoding='latin-1').read() if os.path.exists(log) else ''
 
 logs = []
 k = a.start
 stopped = []
+spoilt = []
 total = None
 if a.report:
     for fn in sorted(os.listdir(a.out)):
@@ -170,6 +171,7 @@ for k, text in logs:
             sh = shot_for(k, t0, t1 + 1) if a.shots else ''
             windows.append((what, line.strip() + ('  [' + os.path.basename(sh) + ']' if sh else '')))
             if 'TOO BIG' in line: big.append((what, line.strip()))
+        elif line.startswith('memcheck: SPOILT'): spoilt.append((what, line.strip()))
         elif line.startswith('requester '): reqs.append((what, line))
         elif line.startswith('file requester'): files.append((what, line))
         elif 'untranslated: ' in line:
@@ -184,6 +186,8 @@ with open(os.path.join(a.out, 'report-%s.txt' % a.lang), 'w', encoding='latin-1'
     f.write('commands run: %d of %s\n' % (ran, total))
     f.write('stopped after (crashed or hung): %d\n' % len(stopped))
     for s in stopped: f.write('  command %d\n' % s)
+    f.write('the free memory lists spoilt (MEMCHECK=1): %d\n' % len(spoilt))
+    for w, l in spoilt: f.write('  %s: %s\n' % (w, l))
     f.write('windows opened: %d, too big for 640x480: %d\n' % (len(windows), len(big)))
     for w, l in big: f.write('  %s: %s\n' % (w, l))
     f.write('requesters: %d, file requesters: %d\n' % (len(reqs), len(files)))

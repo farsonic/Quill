@@ -61,6 +61,7 @@
 #include "../core/table.h"
 #include "../core/tstyle.h"
 
+#include "memcheck.h"                 /* (testing) MEMCHECK=1 */
 #include "version.h"                  /* QUILL_NAME, QUILL_DATE: the one place the version is set */
 const char verstag[] = "$VER: " QUILL_NAME " (" QUILL_DATE ") a word processor for the Amiga (MUI)";
 
@@ -5307,6 +5308,7 @@ static int test_step(void)
     if (route(&x)) return 1;
   }
   if (qlog) { LONG t = ticks(); fprintf(qlog, "done %d (t %ld.%02ld)\n", test_i, (long)(t / 50), (long)(t % 50 * 2)); fflush(qlog); }
+  if (memcheck_on) { static char w[40]; sprintf(w, "command %d", test_i); memcheck(w); }
   test_i++;
   test_next = ticks() + test_wait;
   return 0;
@@ -5606,6 +5608,7 @@ int main(int argc, char **argv)
       qlog = fopen(argv[i] + 6, "w");
       if (qlog) { struct Task *me = FindTask(NULL); fprintf(qlog, "%s\nstack: %lu bytes\n", verstag + 6, (unsigned long)((ULONG)me->tc_SPUpper - (ULONG)me->tc_SPLower)); fflush(qlog); }
     }
+    else if (!strncmp(argv[i], "MEMCHECK=", 9)) memcheck_on = atoi(argv[i] + 9) != 0;   /* (testing: the free memory lists checked after each step) */
     else if (!strncmp(argv[i], "CMD=", 4)) start_cmd = (ULONG)atol(argv[i] + 4);       /* (testing: a command once the document is open) */
     else if (!strncmp(argv[i], "CMDS=", 5)) test_file = argv[i] + 5;                   /* (testing: every command in a file, one after another) */
     else if (!strncmp(argv[i], "CMDWAIT=", 8)) test_wait = atol(argv[i] + 8);
@@ -5615,6 +5618,7 @@ int main(int argc, char **argv)
     else if (!Strnicmp((STRPTR)argv[i], (STRPTR)"PUBSCREEN=", 10)) { strncpy(arg_screen, argv[i] + 10, sizeof arg_screen - 1); arg_screen[sizeof arg_screen - 1] = 0; }
     else if (!start[0]) strncpy(start, argv[i], sizeof start - 1);       /* a document to start with */
   }
+  memcheck("the start arguments");
   /* or a project icon from Workbench */
   if (argc == 0 && _WBenchMsg && _WBenchMsg->sm_NumArgs > 1) {
     struct WBArg *wa = &_WBenchMsg->sm_ArgList[1];
@@ -5692,6 +5696,7 @@ int main(int argc, char **argv)
     printf("Quill: the application could not be made (MUI classes missing?)\n");
     goto done;
   }
+  if (qlog) { char *base = NULL; get(app, MUIA_Application_Base, &base); fprintf(qlog, "ARexx port: %s\n", base ? base : "(none)"); fflush(qlog); }
   splash_step(70, tr("Opening the window and loading its fonts"));
   if (!win_new(blank_doc(), "")) {
     printf("Quill: the window could not be made (MUI classes missing?)\n");
@@ -5718,6 +5723,7 @@ int main(int argc, char **argv)
     ask("OK", "%s", smsg);
   }
   set(win, MUIA_Window_ActiveObject, (ULONG)view);
+  memcheck("the window open");
   if (start_cmd) {
     /* (testing) as if chosen from the menus; File > Options and the File page's pages shown */
     ULONG x = start_cmd;
@@ -5739,9 +5745,12 @@ int main(int argc, char **argv)
   for (;;) {
     ULONG id = DoMethod(app, MUIM_Application_NewInput, (ULONG)&sigs), a = 0;
     wp_focus_kept = 0;
+    if (memcheck_on) { static int loops; if (++loops <= 3 || loops == 10 || loops == 100 || loops == 1000) { static char w[40]; sprintf(w, "input %d", loops); memcheck(w); } }
     if (test_running && !id && ticks() >= test_next && test_step()) break;      /* (CMDS=: the next command; the view's timer wakes the loop) */
     if (qlog && id) { fprintf(qlog, "return id %lu\n", (unsigned long)id); fflush(qlog); }
+    if (id && memcheck_on) { static char w[40]; sprintf(w, "return id %lu (before)", (unsigned long)id); memcheck(w); }
     if (id && route(&id)) break;
+    if (id && memcheck_on) { static char w[40]; sprintf(w, "return id %lu", (unsigned long)id); memcheck(w); }
     /* the keyboard back to the page after a command, except those that open a window whose gadgets
        should have it (Find, Tabs, Spelling, the table and object windows...) */
     if (id && id != ID_TITLE && id != ID_OUTLINECHG && id != ID_FIND && id != ID_TABLE && id != ID_HEADFOOT && id != ID_PICSIZE && id != ID_NOTE && id != ID_ENDNOTE && id != ID_FINDGO && id != ID_FINDPREV && id != ID_REPLACE1 && id != ID_REPLACEALL && (id < ID_TABS || id > ID_TABPICK) && id != ID_COMMENT && id != ID_SPELL && id != ID_SPPICK && (id < ID_SPCHANGE || id > ID_SPADD) &&

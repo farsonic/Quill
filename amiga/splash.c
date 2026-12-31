@@ -12,6 +12,7 @@
 #include <proto/graphics.h>
 #include <proto/dos.h>
 #include "splash.h"
+#include "memcheck.h"
 
 extern FILE *qlog;
 /* sw: the window (NULL if it didn't open); sdri: its screen's DrawInfo, for the standard pens;
@@ -56,6 +57,7 @@ void splash_step(int pct, const char *what)
   WORD l, t, r, fh, by, bx;
   UWORD *pens;
   if (qlog) { fprintf(qlog, "startup: %3d%% %s (%ld ticks)\n", pct, what, (long)(now() - t0)); fflush(qlog); }
+  memcheck(what);
   if (!sw || !sdri) return;
   if (pct < last) pct = last;
   last = pct;

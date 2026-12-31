@@ -246,7 +246,10 @@ static struct NewMenu *menus_ribbon(struct NewMenu *base)
       }
     }
   }
-  if (!nadd || !(out = (struct NewMenu *)malloc((size_t)(nbase + nadd + 1) * sizeof *out))) return base;
+  /* (room for the separator put before each menu's added rows too: without it the copy ran up to WM_N
+     entries past the block and spoilt the system's free memory list, which made every program's
+     RAM: and clipboard use take seconds, 0.16-test6) */
+  if (!nadd || !(out = (struct NewMenu *)malloc((size_t)(nbase + nadd + WM_N + 1) * sizeof *out))) return base;
   /* each menu's own items, then the rows added to it, in order; a button row goes after its tab's
      item (the rows of a list come straight after their item already) */
   o = 0; t = -1;

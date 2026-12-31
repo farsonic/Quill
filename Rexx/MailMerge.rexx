@@ -4,8 +4,9 @@ OPTIONS RESULTS
 PARSE ARG data out .
 IF data = '' THEN DO; SAY 'Usage: rx MailMerge.rexx DATA.csv [OUTPUT.pdf]'; EXIT 10; END
 IF out = '' THEN out = 'RAM:Letters.pdf'
-IF ~SHOW('P', 'QUILL.1') THEN DO; SAY 'Start Quill first.'; EXIT 10; END
-ADDRESS 'QUILL.1'
+port = 'QUILL.1'; IF ~SHOW('P', port) THEN port = 'QUILL'      /* (MUI numbers the port; Zune doesn't) */
+IF ~SHOW('P', port) THEN DO; SAY 'Start Quill first.'; EXIT 10; END
+ADDRESS VALUE port
 'NEW'
 'MERGEDATA' '"'data'"'
 IF rc ~= 0 THEN DO; 'LASTERROR'; SAY RESULT; EXIT 10; END

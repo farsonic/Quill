@@ -3,8 +3,9 @@
 OPTIONS RESULTS
 PARSE ARG out
 IF out = '' THEN out = 'RAM:Book.docx'
-IF ~SHOW('P', 'QUILL.1') THEN DO; SAY 'Start Quill first.'; EXIT 10; END
-ADDRESS 'QUILL.1'
+port = 'QUILL.1'; IF ~SHOW('P', port) THEN port = 'QUILL'      /* (MUI numbers the port; Zune doesn't) */
+IF ~SHOW('P', port) THEN DO; SAY 'Start Quill first.'; EXIT 10; END
+ADDRESS VALUE port
 'NEW'
 'STYLE Title'; 'TEXT A Short Book'; 'NEWPARAGRAPH'
 'STYLE Subtitle'; 'TEXT Made by an ARexx script'; 'NEWPARAGRAPH'

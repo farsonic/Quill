@@ -85,9 +85,11 @@ or off the screen (the largest, the equation galleries' pop-ups, 360x439); 35 re
 logged. The German run found strings shown in English (fixed: the Symbol window's "from", the Field and Index
 windows' labels, the roman numeral list names, Word's built-in style names in the style lists; the
 Options keyboard list still shows command help cut short untranslated in places, and KeyTips' letters show as
-they are). Cut, Copy and Redo took 12-45 emulated seconds each (clipboard.device in the emulator). Two runs
-earlier in the day stopped at "Building the window" and a later identical one didn't: not understood (the
-emulator lock was shared with another session then). Not yet re-run after the German fixes.
+they are). Cut, Copy and Redo took 12-45 emulated seconds each, and two runs stopped at "Building the window": found on
+the `arexx` branch (2026-12-31): the menus' copy in amiga/wphooks.c (menus_ribbon) ran past its block by a
+separator per menu, spoiling exec's free memory list (Avail showed a free chunk larger than all memory); from
+then on every program's RAM: and clipboard.device requests took about 11 s each. `MEMCHECK=1` (amiga/memcheck.c)
+now checks the lists after each startup step and command, and runall.py reports any spoilt list. Not yet re-run after the German fixes.
 
 ## Merged into master (done)
 
