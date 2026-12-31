@@ -3509,7 +3509,7 @@ static void command(ULONG id)
     break;
   case ID_PASTENEST: DoMethod(view, MUIM_Quill_Command, CMD_PASTEAS, 3); break;
   case ID_SETDEFAULT:
-    if (ask(tr("Yes|No"), tr("Make this document's style set, fonts, paragraph spacing and colours\nthe default for new documents?"), NULL) == 1)
+    if (ask("Yes|No", "Make this document's style set, fonts, paragraph spacing and colours\nthe default for new documents?", NULL) == 1)
       { memcpy(pref_look, doc->look, sizeof pref_look); save_prefs(); }
     break;
   case ID_BLANKPAGE: DoMethod(view, MUIM_Quill_Command, CMD_BLANKPAGE, 0); break;

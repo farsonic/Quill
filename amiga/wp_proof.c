@@ -721,13 +721,13 @@ static void read_aloud(void)
   Pos a, b;
   if (reading) { speech_close(); wp_refresh(); return; }
   if (!(TranslatorBase = OpenLibrary((STRPTR)"translator.library", 0))) {
-    wp_ask("OK", "%s", "Read Aloud needs translator.library in LIBS: and narrator.device\nin DEVS: (from Workbench 1.3 or 2.0), which this Amiga hasn't.");
+    wp_ask("OK", "%s", tr("Read Aloud needs translator.library in LIBS: and narrator.device\nin DEVS: (from Workbench 1.3 or 2.0), which this Amiga hasn't."));
     return;
   }
   if (!(nport = CreateMsgPort()) || !(nreq = (struct narrator_rb *)CreateIORequest(nport, sizeof(struct narrator_rb))) ||
       OpenDevice((STRPTR)"narrator.device", 0, (struct IORequest *)nreq, 0)) {
     speech_close();
-    wp_ask("OK", "%s", "Read Aloud needs translator.library in LIBS: and narrator.device\nin DEVS: (from Workbench 1.3 or 2.0), which this Amiga hasn't.");
+    wp_ask("OK", "%s", tr("Read Aloud needs translator.library in LIBS: and narrator.device\nin DEVS: (from Workbench 1.3 or 2.0), which this Amiga hasn't."));
     return;
   }
   ndev_open = 1;

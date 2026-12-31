@@ -72,7 +72,7 @@ enum {
 typedef struct { ULONG id; const char *name, *tab, *group; const Item *it; } Cmd;
 static Cmd cmds[MAXCMD];
 static int ncmd, cmds_made;
-static char cmdname[MAXCMD][48];
+static char cmdname[MAXCMD][100];        /* (whole, so the name shown is translated: CmdRef keeps 47 letters of it) */
 /* the menus' items as main.c had them in English (wp_menu_english) */
 #define MAXMENU 700
 static struct { ULONG id; const char *label, *title; } menuitems[MAXMENU];
@@ -127,7 +127,7 @@ static ULONG cmd_resolve(const CmdRef *r)
 {
   int i;
   make_cmds();
-  if (r->name[0]) for (i = 0; i < ncmd; i++) if (!strcmp(cmds[i].name, r->name)) return cmds[i].id;
+  if (r->name[0]) for (i = 0; i < ncmd; i++) if (!strncmp(cmds[i].name, r->name, sizeof r->name - 1)) return cmds[i].id;
   return cmd_index(r->id) >= 0 ? r->id : 0;
 }
 static void cmd_ref(ULONG id, CmdRef *r)

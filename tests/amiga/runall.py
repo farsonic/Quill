@@ -111,7 +111,10 @@ while not a.report:
         print('  Quill did not start (see the log and the end screenshot)'); break
     last = started[-1]
     if 'test: all' in text: break
-    if last not in done:
+    lt = re.findall(r'^cmd %d: \d+.*\(t ([\d.]+)\)' % last, text, re.M)
+    if last not in done and lt and float(lt[-1]) > (a.secs or 60 + a.chunk * (a.wait / 50.0 + 6.0)) - 20:
+        print('  the run ended during command %d: it is run again' % last, flush=True); k = last   # (the run's time ran out, not Quill)
+    elif last not in done:
         stopped.append(last); print('  stopped at command %d' % last, flush=True); k = last + 1
     else:
         k = last + 1

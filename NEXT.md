@@ -46,7 +46,17 @@ Left 🟨: .doc (custom shapes from pGuides formulas, empty bookmarks, OLE equat
 Word-made samples, LibreOffice's own exports lose them), Read Aloud (narrator.device never heard in an
 emulator), interface languages (WP30), Text Effects' 3-D depth.
 
-**Amiga runs.** AMIGA_RUNS_PLACEHOLDER
+**Amiga runs.** Copperline (AmigaOS 3.1.4, MUI 3.8, PrismRTG at 640x480, 68040
+at 100 MHz with JIT), 0.16-test6 with the menus' overflow fixed (b1e0aea) and `MEMCHECK=1`: all 1179 expanded
+commands ran in English and in German. English: none stopped Quill, free memory lists never spoilt, 208
+windows, none past 640x480, no string untranslated; Cut, Copy, Redo, Paste and Undo take 0.7-0.8 s each with
+the command wait (they took 12-45 s before the fix); the slowest command is 5.4 s (Split window). German: the
+same, except command 1074 (View > Column Width: Narrow) was cut off by the run's time limit, not by Quill
+(runall.py now runs such a command again); strings still English: Read Aloud's requester (fixed: tr()),
+two Options-list command names cut at 47 letters before translating (fixed: names kept whole), KeyTips'
+letters (as designed). ARexx: Rexx/TestAll.rexx through RexxMast, 206 checks, 0 failed, by `ADDRESS QUILL`
+(the first copy's port; a second copy answered as QUILL.1). Benchmark at 25 MHz without the JIT:
+docs/performance.md.
 
 ## Parity and testing every command (branch `parity`, 2026-12-30)
 
