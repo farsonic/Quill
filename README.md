@@ -2,7 +2,7 @@
 
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-farsonic-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/farsonic)
 
-Quill 0.16-test6 is a native word processor for AmigaOS with a MUI interface. It reads and writes Word documents (.docx) and lays them out the way Word does. It is written in C for a 68040 or better with plenty of RAM. Its design and look follow WordCraft, an open-source word processor in Rust (see "Why C, not a port").
+Quill 0.16-test7 is a native word processor for AmigaOS with a MUI interface. It reads and writes Word documents (.docx) and lays them out the way Word does. It is written in C for a 68040 or better with plenty of RAM. Its design and look follow WordCraft, an open-source word processor in Rust (see "Why C, not a port").
 
 ![Quill with the Welcome template](docs/quill-home.png)
 
@@ -470,7 +470,7 @@ Quill draws its own window, as WordCraft does, in WordCraft's light colours, wit
 
 ## Setting up
 
-1. Unpack the archive (`lha x Quill-0.16-test6.lha`). You get a **Quill** drawer with its own icon. Open it and either:
+1. Unpack the archive (`lha x Quill-0.16-test7.lha`). You get a **Quill** drawer with its own icon. Open it and either:
    - **double-click Install-Quill** (it needs Installer, which comes with Workbench 3.x and AROS). It asks where to put Quill, makes a Quill drawer there and copies everything with its icons. The example documents and the source code are optional. Installing over an older Quill updates it and keeps your settings and spelling words. It can also remove an installed Quill. If Workbench can't find Installer, select the Install-Quill icon, choose **Icons > Information...** and set its Default Tool to where Installer is (`C:Installer`, `SYS:Utilities/Installer` or `SYS:System/Installer`). On AROS, start it from a Shell in the Quill drawer instead: `Installer SCRIPT Install-Quill APPNAME Quill`;
    - or just use the drawer where it is, or drag it anywhere. Quill needs `Quill`, `Fonts`, `TrueType` and `Dict` kept together (`Dict` holds the spelling list and the hyphenation patterns).
 

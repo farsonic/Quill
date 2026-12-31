@@ -6,7 +6,7 @@
  */
 #ifndef QUILL_VERSION_H
 #define QUILL_VERSION_H
-#define QUILL_VERSION "0.16-test6"
-#define QUILL_DATE    "30.12.2026"
+#define QUILL_VERSION "0.16-test7"
+#define QUILL_DATE    "31.12.2026"
 #define QUILL_NAME    "Quill " QUILL_VERSION
 #endif
